@@ -4,7 +4,7 @@ function check(grid: BeatGrid): void {
   if (grid.beatTimes.length < 2 || grid.meters.length < 1) throw new Error('Grille invalide')
 }
 
-/** Index de l'intervalle [i, i+1] contenant `beat`, borné aux intervalles existants (extrapolation hors bornes). */
+/** Index of the interval [i, i+1] containing `beat`, clamped to existing intervals (edge intervals are extrapolated outside the range). */
 function intervalIndex(grid: BeatGrid, beat: Beat): number {
   const i = Math.floor(beat)
   const max = grid.beatTimes.length - 2
@@ -22,7 +22,7 @@ export function secondsToBeat(grid: BeatGrid, sec: number): Beat {
   check(grid)
   const t = grid.beatTimes
   const max = t.length - 2
-  // plus grand i dans [0, max] tel que t[i] <= sec
+  // largest i in [0, max] such that t[i] <= sec
   let lo = 0
   let hi = max
   while (lo < hi) {
@@ -33,7 +33,7 @@ export function secondsToBeat(grid: BeatGrid, sec: number): Beat {
   return lo + (sec - t[lo]) / (t[lo + 1] - t[lo])
 }
 
-/** Index de la métrique en vigueur au beat donné (la 1re pour les beats négatifs). */
+/** Index of the meter in effect at the given beat (the first one for negative beats). */
 function meterIndexAt(meters: MeterChange[], beat: Beat): number {
   let lo = 0
   let hi = meters.length - 1
@@ -50,7 +50,7 @@ export function beatsPerBarAt(grid: BeatGrid, beat: Beat): number {
   return grid.meters[meterIndexAt(grid.meters, beat)].beatsPerBar
 }
 
-/** Nombre de mesures (la dernière éventuellement raccourcie) dans le segment de métrique k. Infini pour le dernier segment. */
+/** Number of bars in meter segment k (the last one possibly shortened). Infinite for the last segment. */
 function segmentBars(meters: MeterChange[], k: number): number {
   if (k >= meters.length - 1) return Infinity
   return Math.ceil((meters[k + 1].atBeat - meters[k].atBeat) / meters[k].beatsPerBar)
@@ -82,7 +82,7 @@ export function barStartBeat(grid: BeatGrid, bar: number): Beat {
     if (remaining < n) return meters[k].atBeat + remaining * meters[k].beatsPerBar
     remaining -= n
   }
-  /* inatteignable : le dernier segment est infini */
+  /* unreachable: the last segment is infinite */
   return NaN
 }
 
