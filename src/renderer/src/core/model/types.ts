@@ -1,0 +1,33 @@
+export type Id = string
+export type Beat = number
+export interface Vec3 { x: number; y: number; z: number }  // mètres ; x gauche→droite vu du public, y hauteur, z = 0 au nez de scène, négatif vers le fond
+export interface RGB { r: number; g: number; b: number }    // 0..1
+export interface PanTilt { pan: number; tilt: number }       // degrés
+export type VenueKind = 'club' | 'salle' | 'plein-air'
+export type Decor = 'noir' | 'briques' | 'rideau'
+export interface Stage { venue: VenueKind; width: number; depth: number; trussHeight: number; haze: number; decor: Decor; crowdEnabled: boolean }
+export type Instrument = 'chant' | 'guitare' | 'basse' | 'batterie' | 'clavier' | 'autre'
+export interface Member { id: Id; name: string; instrument: Instrument; position: Vec3; rotationY: number }
+export type FixtureTypeId = 'par-led' | 'wash-led' | 'lyre-wash' | 'lyre-spot' | 'lyre-beam' | 'strobe' | 'blinder' | 'barre-led'
+export type FixtureRole = 'face' | 'contre-jour' | 'mobile-wash' | 'mobile-spot' | 'mobile-beam' | 'strobe' | 'blinder' | 'decor'
+export type Mount = 'sol' | 'pont' | 'perche'
+export interface Fixture { id: Id; typeId: FixtureTypeId; name: string; role: FixtureRole; position: Vec3; aim: PanTilt; mount: Mount; dmx: { universe: number; address: number; modeId: string } }
+export interface FixtureGroup { id: Id; name: string; fixtureIds: Id[] }
+export type MoodId = 'energique' | 'sombre' | 'melancolique' | 'joyeux' | 'planant' | 'agressif' | 'romantique'
+export interface Section { id: Id; name: string; start: Beat; end: Beat; free: boolean }
+export interface MeterChange { atBeat: number; beatsPerBar: number; denominator: 2 | 4 | 8 }   // atBeat entier
+export interface TempoMarker { id: Id; atBeat: Beat; ratio: number }
+export interface BeatGrid { beatTimes: number[]; meters: MeterChange[]; tempoMarkers: TempoMarker[] }
+export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur' }
+export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe'
+export type ParamValue = number | RGB | PanTilt
+export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' }
+export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage'
+export interface Clip { id: Id; effectId: EffectId; start: Beat; length: Beat; params: Record<string, number | string | RGB> }
+export interface Lane { param: ParamId; clips: Clip[]; keyframes: Keyframe[] }
+export interface Track { id: Id; target: { kind: 'fixture' | 'group'; id: Id }; lanes: Lane[]; expanded: boolean }
+export interface Program { tracks: Track[] }
+export type TabId = 'scene' | 'studio' | 'programmation' | 'live' | 'rendu'
+export type Quality = 'basse' | 'moyenne' | 'haute'
+export interface Project { schemaVersion: 1; id: Id; name: string; stage: Stage; members: Member[]; fixtures: Fixture[]; groups: FixtureGroup[]; song: Song | null; program: Program; ui: { lastTab: TabId; quality: Quality } }
+export interface FixtureState { intensity: number; color: RGB; colorTemp: number | null; pan: number; tilt: number; zoom: number; strobeHz: number }
