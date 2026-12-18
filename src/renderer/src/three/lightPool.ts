@@ -102,9 +102,23 @@ export function pickPoolBeams(
 }
 
 /**
- * Level (0.3..1) of the house/work light given the summed level of the lit beams: full when
- * the rig is dark so the stage stays readable, dimmed when the show lights take over.
+ * House/work light (hemisphere + front fill), in three's physical units. Chosen so that, with
+ * ACES tone mapping, an unlit rig still shows the stage deck at ~35-60/255 in Face view.
+ * `minLevel` is the fraction kept when the rig is fully lit, so beams still pop.
  */
-export function houseLightLevel(litSum: number): number {
-  return 1 - 0.7 * Math.min(1, Math.max(0, litSum) / 3)
+export const HOUSE_LIGHT = { hemisphere: 4.5, fill: 5.5, minLevel: 0.2 }
+
+/** Summed level of the visible beams (0 with no fixtures or a dark rig). */
+export function rigLevel(registry: BeamRegistry): number {
+  let sum = 0
+  for (const s of registry.slots) sum += s.score
+  return sum
+}
+
+/**
+ * Level (minLevel..1) of the house light given the rig level: full when the rig is dark so the
+ * stage stays readable, dimmed when the show lights take over.
+ */
+export function houseLightLevel(rig: number): number {
+  return 1 - (1 - HOUSE_LIGHT.minLevel) * Math.min(1, Math.max(0, rig) / 3)
 }

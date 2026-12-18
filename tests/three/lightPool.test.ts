@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   BeamRegistry,
   createBeamSlot,
+  HOUSE_LIGHT,
   houseLightLevel,
   pickPoolBeams,
+  rigLevel,
   TYPE_PRIORITY
 } from '../../src/renderer/src/three/lightPool'
 import { LIGHT_POOL } from '../../src/renderer/src/three/quality'
@@ -73,9 +75,36 @@ describe('BeamRegistry', () => {
 })
 
 describe('houseLightLevel', () => {
-  it('is full when the rig is dark and dims as the rig lights up', () => {
-    expect(houseLightLevel(0)).toBe(1)
-    expect(houseLightLevel(1)).toBeLessThan(1)
-    expect(houseLightLevel(100)).toBeCloseTo(0.3)
+  it('is full for a dark rig: no fixtures, or fixtures all at 0', () => {
+    const r = new BeamRegistry()
+    expect(houseLightLevel(rigLevel(r))).toBe(1)
+    r.add(createBeamSlot())
+    r.add(createBeamSlot())
+    expect(houseLightLevel(rigLevel(r))).toBe(1)
+  })
+
+  it('dims as the rig lights up, down to the minimum level', () => {
+    expect(houseLightLevel(0.5)).toBeLessThan(1)
+    expect(houseLightLevel(2)).toBeLessThan(houseLightLevel(1))
+    expect(houseLightLevel(26)).toBeCloseTo(HOUSE_LIGHT.minLevel)
+    expect(houseLightLevel(-1)).toBe(1)
+  })
+
+  it('keeps the house light strong enough for a readable dark stage', () => {
+    // Values chosen for a deck pixel of ~35-60/255 in Face view (see the task 12 report).
+    expect(HOUSE_LIGHT).toEqual({ hemisphere: 4.5, fill: 5.5, minLevel: 0.2 })
+  })
+})
+
+describe('rigLevel', () => {
+  it('sums the levels of the visible beams', () => {
+    const r = new BeamRegistry()
+    const a = createBeamSlot()
+    const b = createBeamSlot()
+    a.score = 0.5
+    b.score = 0.25
+    r.add(a)
+    r.add(b)
+    expect(rigLevel(r)).toBeCloseTo(0.75)
   })
 })

@@ -17,15 +17,16 @@ import {
 const noRaycast = (): void => {}
 
 // ---------------------------------------------------------------------------------------------
-// Materials and textures shared by every venue instance
+// Materials and textures shared by every venue instance. Albedos are dark but not near zero:
+// ACES tone mapping crushes very dark values, and the house light must keep the stage readable.
 
 const trussMaterial = new THREE.MeshStandardMaterial({
   color: '#b9bec5',
   metalness: 0.7,
   roughness: 0.32
 })
-const blackVelour = new THREE.MeshStandardMaterial({ color: '#08080a', roughness: 1 })
-const roomWall = new THREE.MeshStandardMaterial({ color: '#0d0e11', roughness: 0.95 })
+const blackVelour = new THREE.MeshStandardMaterial({ color: '#222226', roughness: 1 })
+const roomWall = new THREE.MeshStandardMaterial({ color: '#3e4046', roughness: 0.95 })
 const deckEdge = new THREE.MeshStandardMaterial({ color: '#1a1b1f', roughness: 0.6 })
 const tapeMaterial = new THREE.MeshStandardMaterial({ color: '#d8d8d0', roughness: 0.8 })
 
@@ -308,17 +309,17 @@ function VenueImpl({ stage, fixtures, settings }: VenueProps): React.JSX.Element
             resolution={settings.dpr >= 2 ? 1024 : 512}
             blur={[400, 100]}
             mixBlur={1}
-            mixStrength={28}
+            mixStrength={4.5}
             mixContrast={1}
             roughness={0.7}
             metalness={0}
             depthScale={1}
             minDepthThreshold={0.4}
             maxDepthThreshold={1.4}
-            color="#121317"
+            color="#303237"
           />
         ) : (
-          <meshStandardMaterial color="#141519" roughness={0.38} metalness={0.1} />
+          <meshStandardMaterial color="#303237" roughness={0.38} metalness={0.1} />
         )}
       </mesh>
       {/* Front edge of the stage and a gaffer line. */}
@@ -342,12 +343,12 @@ function VenueImpl({ stage, fixtures, settings }: VenueProps): React.JSX.Element
         raycast={noRaycast}
       >
         <planeGeometry args={[outdoor ? roomW * 3 : roomW, audienceDepth + (outdoor ? 30 : 0)]} />
-        <meshStandardMaterial color={outdoor ? '#0b0d0a' : '#0e0f12'} roughness={0.92} />
+        <meshStandardMaterial color={outdoor ? '#16190f' : '#1e2024'} roughness={0.92} />
       </mesh>
       {/* Floor around the stage (sides and behind). */}
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.003, -deckDepth / 2]} raycast={noRaycast}>
         <planeGeometry args={[outdoor ? roomW * 3 : roomW, deckDepth + 0.2]} />
-        <meshStandardMaterial color={outdoor ? '#0b0d0a' : '#0c0d10'} roughness={0.95} />
+        <meshStandardMaterial color={outdoor ? '#14170e' : '#1a1c20'} roughness={0.95} />
       </mesh>
 
       {/* Back wall and decor. */}
@@ -362,7 +363,13 @@ function VenueImpl({ stage, fixtures, settings }: VenueProps): React.JSX.Element
       {brickMap && (
         <mesh position={[0, wallH / 2, backZ]} receiveShadow raycast={noRaycast}>
           <planeGeometry args={[roomW, wallH]} />
-          <meshStandardMaterial map={brickMap} bumpMap={brickMap} bumpScale={2} roughness={0.95} />
+          <meshStandardMaterial
+            map={brickMap}
+            color="#8a8a8a"
+            bumpMap={brickMap}
+            bumpScale={2}
+            roughness={0.95}
+          />
         </mesh>
       )}
       {curtain && (

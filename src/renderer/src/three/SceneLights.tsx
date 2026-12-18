@@ -1,7 +1,13 @@
 import { useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
-import { houseLightLevel, pickPoolBeams, type BeamRegistry } from './lightPool'
+import {
+  HOUSE_LIGHT,
+  houseLightLevel,
+  pickPoolBeams,
+  rigLevel,
+  type BeamRegistry
+} from './lightPool'
 
 interface PoolProps {
   registry: BeamRegistry
@@ -105,8 +111,6 @@ export function LightPool({ registry, lights, shadowCasters }: PoolProps): React
   )
 }
 
-const HEMISPHERE_INTENSITY = 2.2
-const FILL_INTENSITY = 2.5
 /** Time constant of the house light fade, seconds (keeps strobes from pumping it). */
 const HOUSE_FADE = 0.6
 
@@ -120,21 +124,19 @@ export function HouseLights({ registry }: { registry: BeamRegistry }): React.JSX
   const level = useRef(1)
 
   useFrame((_, delta) => {
-    let sum = 0
-    for (const s of registry.slots) sum += s.score
-    const target = houseLightLevel(sum)
+    const target = houseLightLevel(rigLevel(registry))
     level.current += (target - level.current) * (1 - Math.exp(-delta / HOUSE_FADE))
-    if (hemi.current) hemi.current.intensity = HEMISPHERE_INTENSITY * level.current
-    if (fill.current) fill.current.intensity = FILL_INTENSITY * level.current
+    if (hemi.current) hemi.current.intensity = HOUSE_LIGHT.hemisphere * level.current
+    if (fill.current) fill.current.intensity = HOUSE_LIGHT.fill * level.current
   })
 
   return (
     <>
-      <hemisphereLight ref={hemi} args={['#aab4d0', '#202026', HEMISPHERE_INTENSITY]} />
+      <hemisphereLight ref={hemi} args={['#aab4d0', '#202026', HOUSE_LIGHT.hemisphere]} />
       <directionalLight
         ref={fill}
         position={[2, 8, 14]}
-        intensity={FILL_INTENSITY}
+        intensity={HOUSE_LIGHT.fill}
         color="#c4ccff"
       />
     </>
