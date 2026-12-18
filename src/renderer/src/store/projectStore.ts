@@ -1,0 +1,429 @@
+import { createStore, type StoreApi } from 'zustand/vanilla'
+import { useStore } from 'zustand'
+import type {
+  Beat, Clip, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
+  Program, Project, Section, Song, Stage, Track, Vec3
+} from '@core/model/types'
+import { createEmptyProject } from '@core/model/defaults'
+import { newId } from '@core/model/ids'
+import { FIXTURE_TYPES } from '@core/fixtures/library'
+import { buildKit, type KitLevel } from '@core/fixtures/kits'
+import { setMeterFrom } from '@core/time/beatGrid'
+import { generateProgram } from '@core/autoprog/generate'
+
+export const MAX_HISTORY = 200
+
+export interface AudioData { name: string; bytes: Uint8Array }
+
+export interface ProjectState {
+  project: Project
+  audio: AudioData | null
+  filePath: string | null
+  dirty: boolean
+  past: Project[]
+  future: Project[]
+
+  setStage(patch: Partial<Stage>): void
+  addMember(m: Member): void
+  updateMember(id: Id, patch: Partial<Member>): void
+  removeMember(id: Id): void
+  addFixture(typeId: FixtureTypeId, position: Vec3): Id
+  updateFixture(id: Id, patch: Partial<Fixture>): void
+  removeFixture(id: Id): void
+  applyKit(level: KitLevel): void
+  createGroup(name: string, fixtureIds: Id[]): Id
+  updateGroup(id: Id, patch: Partial<FixtureGroup>): void
+  removeGroup(id: Id): void
+  setSong(song: Song | null, audio: AudioData | null): void
+  updateSong(patch: Partial<Song>): void
+  renameSection(id: Id, name: string): void
+  moveSectionBoundary(id: Id, newStart: Beat): void
+  splitSection(atBeat: Beat): void
+  removeSection(id: Id): void
+  setSectionFree(id: Id, free: boolean): void
+  setMeter(atBeat: number, beatsPerBar: number, denominator: 2 | 4 | 8): void
+  addTempoMarker(atBeat: Beat, ratio: number): Id
+  removeTempoMarker(id: Id): void
+  setProgram(p: Program): void
+  regenerateProgram(): void
+  addClip(trackId: Id, param: ParamId, clip: Clip): void
+  updateClip(clipId: Id, patch: Partial<Clip>): void
+  removeClip(clipId: Id): void
+  addKeyframe(trackId: Id, param: ParamId, kf: Keyframe): void
+  updateKeyframe(id: Id, patch: Partial<Keyframe>): void
+  removeKeyframe(id: Id): void
+  toggleTrackExpanded(trackId: Id): void
+  addTrackFor(target: Track['target']): Id
+  undo(): void
+  redo(): void
+  loadFrom(project: Project, audio: AudioData | null, filePath: string | null): void
+  markSaved(filePath: string | null): void
+}
+
+export type ProjectStore = StoreApi<ProjectState>
+
+const CANCELLED = Symbol('cancelled')
+
+/** Aborts the current mutation: no history entry, project not dirty. */
+function cancel(): never {
+  throw CANCELLED
+}
+
+function sameTarget(a: Track['target'], b: Track['target']): boolean {
+  return a.kind === b.kind && a.id === b.id
+}
+
+/** Removes tracks whose target fixture/group no longer exists. */
+function pruneTracks(p: Project): void {
+  p.program.tracks = p.program.tracks.filter((t) =>
+    t.target.kind === 'fixture'
+      ? p.fixtures.some((f) => f.id === t.target.id)
+      : p.groups.some((g) => g.id === t.target.id)
+  )
+}
+
+function nextFreeAddress(p: Project): number {
+  let next = 1
+  for (const f of p.fixtures) {
+    if (f.dmx.universe !== 1) continue
+    const type = FIXTURE_TYPES[f.typeId]
+    const mode = type.dmxModes.find((m) => m.id === f.dmx.modeId) ?? type.dmxModes[0]
+    const width = mode.channels.length
+    next = Math.max(next, f.dmx.address + width)
+  }
+  return next
+}
+
+function findClip(p: Project, clipId: Id): { lane: Lane; index: number } | null {
+  for (const t of p.program.tracks) {
+    for (const lane of t.lanes) {
+      const index = lane.clips.findIndex((c) => c.id === clipId)
+      if (index >= 0) return { lane, index }
+    }
+  }
+  return null
+}
+
+function findKeyframe(p: Project, id: Id): { lane: Lane; index: number } | null {
+  for (const t of p.program.tracks) {
+    for (const lane of t.lanes) {
+      const index = lane.keyframes.findIndex((k) => k.id === id)
+      if (index >= 0) return { lane, index }
+    }
+  }
+  return null
+}
+
+function ensureLane(p: Project, trackId: Id, param: ParamId): Lane | null {
+  const track = p.program.tracks.find((t) => t.id === trackId)
+  if (!track) return null
+  let lane = track.lanes.find((l) => l.param === param)
+  if (!lane) {
+    lane = { param, clips: [], keyframes: [] }
+    track.lanes.push(lane)
+  }
+  return lane
+}
+
+export function createProjectStore(initial?: Project): ProjectStore {
+  return createStore<ProjectState>()((set, get) => {
+    /**
+     * Applies `fn` to a deep copy of the project. Calling `cancel()` in `fn`
+     * aborts the change (no history entry, not dirty).
+     */
+    const mutate = (fn: (draft: Project) => void): boolean => {
+      const prev = get().project
+      const draft = structuredClone(prev)
+      try {
+        fn(draft)
+      } catch (e) {
+        if (e === CANCELLED) return false
+        throw e
+      }
+      set((s) => ({
+        project: draft,
+        past: [...s.past, prev].slice(-MAX_HISTORY),
+        future: [],
+        dirty: true
+      }))
+      return true
+    }
+
+    return {
+      project: initial ?? createEmptyProject('Sans titre'),
+      audio: null,
+      filePath: null,
+      dirty: false,
+      past: [],
+      future: [],
+
+      setStage: (patch) => { mutate((p) => { Object.assign(p.stage, patch) }) },
+
+      addMember: (m) => { mutate((p) => { p.members.push(structuredClone(m)) }) },
+      updateMember: (id, patch) => {
+        mutate((p) => {
+          const m = p.members.find((x) => x.id === id)
+          if (!m) return cancel()
+          Object.assign(m, structuredClone(patch))
+        })
+      },
+      removeMember: (id) => {
+        mutate((p) => {
+          if (!p.members.some((m) => m.id === id)) return cancel()
+          p.members = p.members.filter((m) => m.id !== id)
+        })
+      },
+
+      addFixture: (typeId, position) => {
+        const id = newId()
+        mutate((p) => {
+          const type = FIXTURE_TYPES[typeId]
+          const count = p.fixtures.filter((f) => f.typeId === typeId).length
+          const mount = position.y > 1 ? 'pont' : 'sol'
+          p.fixtures.push({
+            id,
+            typeId,
+            name: `${type.label} ${count + 1}`,
+            role: type.defaultRole,
+            position: { ...position },
+            aim: mount === 'pont' ? { pan: 0, tilt: -90 } : { pan: 0, tilt: -45 },
+            mount,
+            dmx: { universe: 1, address: nextFreeAddress(p), modeId: type.dmxModes[0].id }
+          })
+        })
+        return id
+      },
+      updateFixture: (id, patch) => {
+        mutate((p) => {
+          const f = p.fixtures.find((x) => x.id === id)
+          if (!f) return cancel()
+          Object.assign(f, structuredClone(patch))
+        })
+      },
+      removeFixture: (id) => {
+        mutate((p) => {
+          if (!p.fixtures.some((f) => f.id === id)) return cancel()
+          p.fixtures = p.fixtures.filter((f) => f.id !== id)
+          for (const g of p.groups) g.fixtureIds = g.fixtureIds.filter((x) => x !== id)
+          pruneTracks(p)
+        })
+      },
+
+      applyKit: (level) => {
+        mutate((p) => {
+          const kit = buildKit(level, p.stage)
+          p.fixtures = structuredClone(kit.fixtures)
+          p.groups = structuredClone(kit.groups)
+          pruneTracks(p)
+        })
+      },
+
+      createGroup: (name, fixtureIds) => {
+        const id = newId()
+        mutate((p) => { p.groups.push({ id, name, fixtureIds: [...fixtureIds] }) })
+        return id
+      },
+      updateGroup: (id, patch) => {
+        mutate((p) => {
+          const g = p.groups.find((x) => x.id === id)
+          if (!g) return cancel()
+          Object.assign(g, structuredClone(patch))
+        })
+      },
+      removeGroup: (id) => {
+        mutate((p) => {
+          if (!p.groups.some((g) => g.id === id)) return cancel()
+          p.groups = p.groups.filter((g) => g.id !== id)
+          pruneTracks(p)
+        })
+      },
+
+      setSong: (song, audio) => {
+        mutate((p) => { p.song = song ? structuredClone(song) : null })
+        set({ audio })
+      },
+      updateSong: (patch) => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          Object.assign(p.song, structuredClone(patch))
+        })
+      },
+
+      renameSection: (id, name) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s) return cancel()
+          s.name = name
+        })
+      },
+      moveSectionBoundary: (id, newStart) => {
+        mutate((p) => {
+          const sections = p.song?.sections
+          if (!sections) return cancel()
+          const i = sections.findIndex((s) => s.id === id)
+          if (i <= 0) return cancel()
+          const prev = sections[i - 1]
+          const cur = sections[i]
+          const clamped = Math.min(Math.max(newStart, prev.start + 1), cur.end - 1)
+          if (clamped === cur.start) return cancel()
+          prev.end = clamped
+          cur.start = clamped
+        })
+      },
+      splitSection: (atBeat) => {
+        mutate((p) => {
+          const sections = p.song?.sections
+          if (!sections) return cancel()
+          const i = sections.findIndex((s) => atBeat >= s.start && atBeat < s.end)
+          if (i < 0) return cancel()
+          const sec = sections[i]
+          const at = Math.round(atBeat)
+          if (at <= sec.start || at >= sec.end) return cancel()
+          const right: Section = { id: newId(), name: `${sec.name} (suite)`, start: at, end: sec.end, free: sec.free }
+          sec.end = at
+          sections.splice(i + 1, 0, right)
+        })
+      },
+      removeSection: (id) => {
+        mutate((p) => {
+          const sections = p.song?.sections
+          if (!sections || sections.length < 2) return cancel()
+          const i = sections.findIndex((s) => s.id === id)
+          if (i < 0) return cancel()
+          if (i === 0) sections[1].start = sections[0].start
+          else sections[i - 1].end = sections[i].end
+          sections.splice(i, 1)
+        })
+      },
+      setSectionFree: (id, free) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s) return cancel()
+          s.free = free
+        })
+      },
+
+      setMeter: (atBeat, beatsPerBar, denominator) => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          p.song.grid = setMeterFrom(p.song.grid, atBeat, beatsPerBar, denominator)
+        })
+      },
+      addTempoMarker: (atBeat, ratio) => {
+        const id = newId()
+        mutate((p) => {
+          if (!p.song) return cancel()
+          p.song.grid.tempoMarkers.push({ id, atBeat, ratio })
+          p.song.grid.tempoMarkers.sort((a, b) => a.atBeat - b.atBeat)
+        })
+        return id
+      },
+      removeTempoMarker: (id) => {
+        mutate((p) => {
+          if (!p.song || !p.song.grid.tempoMarkers.some((m) => m.id === id)) return cancel()
+          p.song.grid.tempoMarkers = p.song.grid.tempoMarkers.filter((m) => m.id !== id)
+        })
+      },
+
+      setProgram: (program) => { mutate((p) => { p.program = structuredClone(program) }) },
+      regenerateProgram: () => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          p.program = structuredClone(generateProgram(p))
+        })
+      },
+      addClip: (trackId, param, clip) => {
+        mutate((p) => {
+          const lane = ensureLane(p, trackId, param)
+          if (!lane) return cancel()
+          lane.clips.push(structuredClone(clip))
+        })
+      },
+      updateClip: (clipId, patch) => {
+        mutate((p) => {
+          const hit = findClip(p, clipId)
+          if (!hit) return cancel()
+          Object.assign(hit.lane.clips[hit.index], structuredClone(patch))
+        })
+      },
+      removeClip: (clipId) => {
+        mutate((p) => {
+          const hit = findClip(p, clipId)
+          if (!hit) return cancel()
+          hit.lane.clips.splice(hit.index, 1)
+        })
+      },
+      addKeyframe: (trackId, param, kf) => {
+        mutate((p) => {
+          const lane = ensureLane(p, trackId, param)
+          if (!lane) return cancel()
+          lane.keyframes.push(structuredClone(kf))
+          lane.keyframes.sort((a, b) => a.beat - b.beat)
+        })
+      },
+      updateKeyframe: (id, patch) => {
+        mutate((p) => {
+          const hit = findKeyframe(p, id)
+          if (!hit) return cancel()
+          Object.assign(hit.lane.keyframes[hit.index], structuredClone(patch))
+          hit.lane.keyframes.sort((a, b) => a.beat - b.beat)
+        })
+      },
+      removeKeyframe: (id) => {
+        mutate((p) => {
+          const hit = findKeyframe(p, id)
+          if (!hit) return cancel()
+          hit.lane.keyframes.splice(hit.index, 1)
+        })
+      },
+      toggleTrackExpanded: (trackId) => {
+        mutate((p) => {
+          const t = p.program.tracks.find((x) => x.id === trackId)
+          if (!t) return cancel()
+          t.expanded = !t.expanded
+        })
+      },
+      addTrackFor: (target) => {
+        const existing = get().project.program.tracks.find((t) => sameTarget(t.target, target))
+        if (existing) return existing.id
+        const id = newId()
+        mutate((p) => {
+          p.program.tracks.push({ id, target: { ...target }, lanes: [], expanded: true })
+        })
+        return id
+      },
+
+      undo: () => {
+        const { past, project, future } = get()
+        if (past.length === 0) return
+        set({
+          project: past[past.length - 1],
+          past: past.slice(0, -1),
+          future: [...future, project],
+          dirty: true
+        })
+      },
+      redo: () => {
+        const { past, project, future } = get()
+        if (future.length === 0) return
+        set({
+          project: future[future.length - 1],
+          future: future.slice(0, -1),
+          past: [...past, project].slice(-MAX_HISTORY),
+          dirty: true
+        })
+      },
+
+      loadFrom: (project, audio, filePath) => {
+        set({ project, audio, filePath, dirty: false, past: [], future: [] })
+      },
+      markSaved: (filePath) => { set({ filePath, dirty: false }) }
+    }
+  })
+}
+
+export const projectStore = createProjectStore()
+
+export function useProjectStore<T>(selector: (s: ProjectState) => T): T {
+  return useStore(projectStore, selector)
+}
