@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { evaluateFixtureState } from '@core/effects/evaluate'
 import { EFFECTS } from '@core/effects/registry'
 import { buildKit } from '@core/fixtures/kits'
+import { constantGrid, setMeterFrom } from '@core/time/beatGrid'
 import { createEmptyProject } from '@core/model/defaults'
 import type { Clip, EffectId, Keyframe, Lane, ParamId, Project, Track } from '@core/model/types'
 
@@ -162,12 +163,141 @@ describe('evaluateFixtureState', () => {
   })
 })
 
+describe('keyframe interpolation and precedence', () => {
+  it('interpolates colors and pan/tilt, with ease on non-numbers', () => {
+    const p = makeProject()
+    const f = p.fixtures[0].id
+    const red = { r: 1, g: 0, b: 0 }
+    const blue = { r: 0, g: 0, b: 1 }
+    p.program.tracks = [track('fixture', f, [
+      lane('color', [], [kf(0, red), kf(4, blue)]),
+      lane('movement', [], [kf(0, { pan: 0, tilt: -90 }), kf(4, { pan: 40, tilt: 0 })])
+    ])]
+    let s = evaluateFixtureState(p, f, 2)
+    expect(s.color).toEqual({ r: 0.5, g: 0, b: 0.5 })
+    expect(s.pan).toBeCloseTo(20)
+    expect(s.tilt).toBeCloseTo(-45)
+    p.program.tracks = [track('fixture', f, [
+      lane('color', [], [kf(0, red, 'ease'), kf(4, blue)]),
+      lane('movement', [], [kf(0, { pan: 0, tilt: -90 }, 'ease'), kf(4, { pan: 40, tilt: 0 })])
+    ])]
+    s = evaluateFixtureState(p, f, 1) // smoothstep(0.25) = 0.15625
+    expect(s.color.r).toBeCloseTo(1 - 0.15625)
+    expect(s.color.b).toBeCloseTo(0.15625)
+    expect(s.pan).toBeCloseTo(40 * 0.15625)
+    expect(s.tilt).toBeCloseTo(-90 + 90 * 0.15625)
+  })
+
+  it('resolves each parameter independently between fixture and group', () => {
+    const p = makeProject()
+    const g = p.groups[0]
+    const f = g.fixtureIds[0]
+    const green = { r: 0, g: 1, b: 0 }
+    p.program.tracks = [
+      track('group', g.id, [
+        lane('intensity', [clip('niveau', 0, 8, { level: 0.5 })]),
+        lane('color', [clip('couleur-fixe', 0, 8, { color: green })])
+      ]),
+      track('fixture', f, [lane('intensity', [clip('niveau', 0, 8, { level: 0.9 })])])
+    ]
+    const s = evaluateFixtureState(p, f, 1)
+    expect(s.intensity).toBeCloseTo(0.9)
+    expect(s.color).toEqual(green)
+  })
+
+  it('falls through to the group before the fixture keyframes start', () => {
+    const p = makeProject()
+    const g = p.groups[0]
+    const f = g.fixtureIds[0]
+    p.program.tracks = [
+      track('group', g.id, [lane('intensity', [clip('niveau', 0, 16, { level: 0.4 })])]),
+      track('fixture', f, [lane('intensity', [], [kf(8, 1)])])
+    ]
+    expect(evaluateFixtureState(p, f, 2).intensity).toBeCloseTo(0.4)
+    expect(evaluateFixtureState(p, f, 9).intensity).toBe(1)
+  })
+})
+
 describe('EFFECTS', () => {
-  it('has a usable definition for every effect with defaults', () => {
+  function ev(id: EffectId, over: Partial<Parameters<typeof EFFECTS.niveau.evaluate>[0]> = {}) {
+    const def = EFFECTS[id]
+    return def.evaluate({
+      t: 0, length: 8, beatsPerBar: 4, index: 0, count: 4, kicksInClip: [],
+      ...over, params: { ...def.defaults, ...(over.params ?? {}) }
+    })
+  }
+
+  it('has a usable, NaN-free definition for every effect with defaults', () => {
     for (const [id, def] of Object.entries(EFFECTS)) {
       expect(def.id).toBe(id)
-      const v = def.evaluate({ t: 1, length: 8, beatsPerBar: 4, index: 1, count: 4, kicksInClip: [], params: { ...def.defaults } })
-      expect(v).toBeDefined()
+      for (const t of [0, 0.5, 3.3, 7.9]) {
+        const v = ev(id as EffectId, { t, index: 1 })
+        const nums = typeof v === 'number' ? [v] : Object.values(v)
+        for (const x of nums) expect(Number.isFinite(x)).toBe(true)
+      }
     }
+  })
+
+  it('montee ramps linearly over the clip', () => {
+    expect(ev('montee', { t: 0 })).toBeCloseTo(0)
+    expect(ev('montee', { t: 4, params: { from: 0.2, to: 1 } })).toBeCloseTo(0.6)
+    expect(ev('montee', { t: 8 })).toBeCloseTo(1)
+  })
+
+  it('pulsation-temps peaks on each beat and decays toward 1 - depth', () => {
+    expect(ev('pulsation-temps', { t: 0, params: { depth: 0.6 } })).toBeCloseTo(1)
+    expect(ev('pulsation-temps', { t: 2, params: { depth: 0.6 } })).toBeCloseTo(1)
+    const late = ev('pulsation-temps', { t: 2.99, params: { depth: 0.6 } }) as number
+    expect(late).toBeGreaterThan(0.4)
+    expect(late).toBeLessThan(0.5)
+  })
+
+  it('flash is 1 at the start and 0 after one beat', () => {
+    expect(ev('flash', { t: 0 })).toBe(1)
+    expect(ev('flash', { t: 0.5 })).toBeCloseTo(0.5)
+    expect(ev('flash', { t: 1 })).toBe(0)
+    expect(ev('flash', { t: 3 })).toBe(0)
+  })
+
+  it('cercle follows a circle with a per-index phase shift', () => {
+    const a = ev('cercle', { t: 0, params: { amplitude: 20, barsPerTurn: 1, spread: 0.25 } }) as { pan: number; tilt: number }
+    expect(a.pan).toBeCloseTo(20)
+    expect(a.tilt).toBeCloseTo(0)
+    const q = ev('cercle', { t: 1, params: { amplitude: 20, barsPerTurn: 1, spread: 0.25 } }) as { pan: number; tilt: number }
+    expect(q.pan).toBeCloseTo(0)
+    expect(q.tilt).toBeCloseTo(20)
+    const shifted = ev('cercle', { t: 0, index: 1, params: { amplitude: 20, spread: 0.25 } }) as { pan: number; tilt: number }
+    expect(shifted.pan).toBeCloseTo(0)
+    expect(shifted.tilt).toBeCloseTo(20)
+  })
+
+  it('croises alternates sign by index parity and flips every `bars` bars', () => {
+    const p = { amplitude: 25, bars: 1 }
+    expect(ev('croises', { t: 0, index: 0, params: p })).toEqual({ pan: 25, tilt: 0 })
+    expect(ev('croises', { t: 0, index: 1, params: p })).toEqual({ pan: -25, tilt: 0 })
+    expect(ev('croises', { t: 3.9, index: 0, params: p })).toEqual({ pan: 25, tilt: 0 })
+    expect(ev('croises', { t: 4, index: 0, params: p })).toEqual({ pan: -25, tilt: 0 })
+  })
+
+  it('balayage is a sinusoidal pan over barsPerSweep bars', () => {
+    const p = { amplitude: 30, barsPerSweep: 1 }
+    expect((ev('balayage', { t: 0, params: p }) as { pan: number }).pan).toBeCloseTo(0)
+    expect((ev('balayage', { t: 1, params: p }) as { pan: number }).pan).toBeCloseTo(30)
+    expect((ev('balayage', { t: 3, params: p }) as { pan: number }).pan).toBeCloseTo(-30)
+    expect((ev('balayage', { t: 4, params: p }) as { pan: number }).pan).toBeCloseTo(0)
+  })
+
+  it('takes beatsPerBar from the song meter at the clip start (3/4)', () => {
+    const p = makeProject()
+    const f = p.fixtures[0].id
+    p.song = {
+      kind: 'compo', title: 's', artist: null, mood: 'energique', audioFileName: 'a.wav', durationSec: 30,
+      grid: setMeterFrom(constantGrid(120, 30), 0, 3, 4),
+      sections: [], energyPerBeat: [], kicks: [], mode: 'majeur'
+    }
+    p.program.tracks = [track('fixture', f, [lane('movement', [clip('croises', 0, 16, { bars: 1, amplitude: 25 })])])]
+    const aim = p.fixtures[0].aim
+    expect(evaluateFixtureState(p, f, 2.9).pan).toBeCloseTo(aim.pan + 25)
+    expect(evaluateFixtureState(p, f, 3).pan).toBeCloseTo(aim.pan - 25)
   })
 })
