@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import type { MoodId } from '@core/model/types'
+import type { MonoAudio } from '@core/analysis/wav'
 import { MOODS, suggestMood } from '@core/analysis/mood'
 import { detectMode } from '@core/analysis/keyMode'
 import { segmentSections } from '@core/analysis/sections'
-import { analyzeSong, type AnalysisResult } from '@core/analysis/analyzeSong'
+import { analyzeSong, loudnessEnergy, type AnalysisResult } from '@core/analysis/analyzeSong'
 import { clickTrack, loudnessSteps, silence } from '../../helpers/synth'
 
 const C = 0,
@@ -147,6 +148,30 @@ describe('segmentSections', () => {
   })
 })
 
+describe('loudnessEnergy', () => {
+  it('reflète le niveau absolu : 0,8 plus énergique que 0,05', () => {
+    const loud = loudnessEnergy(clickTrack({ bpm: 120, bars: 4, amplitude: 0.8 }))
+    const quiet = loudnessEnergy(clickTrack({ bpm: 120, bars: 4, amplitude: 0.05 }))
+    expect(loud).toBeGreaterThan(quiet)
+    expect(loud).toBeGreaterThan(0)
+    expect(loud).toBeLessThanOrEqual(1)
+    expect(quiet).toBeGreaterThanOrEqual(0)
+  })
+
+  it('−30 dBFS → 0, −8 dBFS → 1, silence → 0', () => {
+    const square = (db: number): MonoAudio => ({
+      samples: Float32Array.from({ length: 1000 }, (_, i) => (i % 2 ? 1 : -1) * 10 ** (db / 20)),
+      sampleRate: 44100
+    })
+    expect(loudnessEnergy(square(-30))).toBeCloseTo(0, 4)
+    expect(loudnessEnergy(square(-19))).toBeCloseTo(0.5, 4)
+    expect(loudnessEnergy(square(-8))).toBeCloseTo(1, 4)
+    expect(loudnessEnergy(square(-40))).toBe(0)
+    expect(loudnessEnergy(square(0))).toBe(1)
+    expect(loudnessEnergy(silence(1))).toBe(0)
+  })
+})
+
 describe('analyzeSong', () => {
   const steps = analyzeSong(loudnessSteps({ bpm: 120, barsPerStep: 16, levels: [0.2, 1, 0.2, 1] }))
 
@@ -229,7 +254,12 @@ describe('analyzeSong', () => {
     const r = analyzeSong(loudnessSteps({ bpm: 120, barsPerStep: 8, levels: [0.03, 1] }))
     expect(r.usedFallback).toBe(false)
     expect(r.grid.beatTimes[0]).toBeLessThan(0.6)
-    expect(Math.abs(r.grid.beatTimes[0])).toBeLessThan(0.05) // the true first downbeat is at 0 s
+    // The DP tracks nothing in the 8-bar intro: those 32 beats are extrapolated and must stay
+    // within 20 ms of the true clicks (every 0.5 s from 0 s).
+    const intro = r.grid.beatTimes.filter((t) => t < 16)
+    expect(intro.length).toBeGreaterThanOrEqual(32)
+    for (const t of intro) expect(Math.abs(t - Math.round(t / 0.5) * 0.5)).toBeLessThan(0.02)
+    expect(Math.abs(r.grid.beatTimes[0])).toBeLessThan(0.02) // the true first downbeat is at 0 s
     expect(r.bpm).toBeGreaterThanOrEqual(119)
     expect(r.bpm).toBeLessThanOrEqual(121)
     expect(r.grid.beatTimes[r.grid.beatTimes.length - 1]).toBeGreaterThanOrEqual(

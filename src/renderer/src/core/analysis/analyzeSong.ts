@@ -18,16 +18,8 @@ export type AnalysisResult = Pick<
 const BEATS_PER_BAR = 4
 const FALLBACK_BPM = 120
 const FALLBACK_PART_BARS = 8
-/** Intervals used to estimate the local period when extending the tracked beats. */
-const EDGE_INTERVALS = 8
 const BASS_LO_HZ = 30
 const BASS_HI_HZ = 150
-
-function median(values: number[]): number {
-  const v = [...values].sort((a, b) => a - b)
-  const mid = v.length >> 1
-  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2
-}
 
 function intervals(times: number[]): number[] {
   return times.slice(1).map((t, i) => t - times[i])
@@ -35,20 +27,20 @@ function intervals(times: number[]): number[] {
 
 /**
  * The tracker finds no beats in very quiet passages (intros, endings): extend the tracked
- * beats at the local period (median of the first/last 8 intervals) backwards until one
- * beat is at or before 0 s, and forwards until one is at or after the end of the audio.
+ * beats at the tempo period 60 / bpm (sub-frame precise, unlike the tracked intervals, which
+ * are quantised to the analysis hop) backwards until one beat is at or before 0 s, and
+ * forwards until one is at or after the end of the audio.
  */
-function extendBeats(beats: number[], durationSec: number): number[] {
-  const head = median(intervals(beats.slice(0, EDGE_INTERVALS + 1)))
-  const tail = median(intervals(beats.slice(-(EDGE_INTERVALS + 1))))
+function extendBeats(beats: number[], bpm: number, durationSec: number): number[] {
+  const period = 60 / bpm
   const before: number[] = []
   for (let t = beats[0]; t > 0;) {
-    t -= head
+    t -= period
     before.push(t)
   }
   const out = [...before.reverse(), ...beats]
   for (let t = out[out.length - 1]; t < durationSec;) {
-    t += tail
+    t += period
     out.push(t)
   }
   return out
@@ -147,6 +139,21 @@ function barFeatures(
   return { features: rest.map((r, i) => [normalised[i], ...r]), energy }
 }
 
+/** dBFS mapped to 0..1 by loudnessEnergy. */
+const LOUDNESS_FLOOR_DB = -30
+const LOUDNESS_RANGE_DB = 22
+
+/**
+ * Absolute loudness of the whole input for mood suggestion: global RMS in dBFS mapped
+ * linearly from −30 dBFS (0) to −8 dBFS (1), clamped; silence gives 0.
+ */
+export function loudnessEnergy(audio: MonoAudio): number {
+  const level = rms(audio.samples, 0, audio.samples.length)
+  if (!(level > 0)) return 0
+  const db = 20 * Math.log10(level)
+  return Math.min(1, Math.max(0, (db - LOUDNESS_FLOOR_DB) / LOUDNESS_RANGE_DB))
+}
+
 function fallback(
   audio: MonoAudio,
   durationSec: number,
@@ -191,7 +198,7 @@ export function analyzeSong(audio: MonoAudio, opts?: { forcedBpm?: number }): An
 
   const tracked = trackBeats(onset, hopSec, bpm)
   if (tracked.length < 2) return fallback(audio, durationSec, low, hopSec, forced ?? FALLBACK_BPM)
-  const extended = extendBeats(tracked, durationSec)
+  const extended = extendBeats(tracked, bpm, durationSec)
   const beatTimes = extended.slice(findDownbeatPhase(extended, low, hopSec, BEATS_PER_BAR))
   if (beatTimes.length < 2) return fallback(audio, durationSec, low, hopSec, forced ?? FALLBACK_BPM)
 
@@ -200,7 +207,7 @@ export function analyzeSong(audio: MonoAudio, opts?: { forcedBpm?: number }): An
   const chroma = chromaPerFrame(spectra)
   const bars = barFeatures(audio, spectra, chroma, grid)
   const mode = detectMode(chroma)
-  const meanEnergy = energy.reduce((s, v) => s + v, 0) / Math.max(1, energy.length)
+  const meanEnergy = loudnessEnergy(audio)
   return {
     durationSec,
     grid,
