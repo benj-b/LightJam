@@ -1,9 +1,11 @@
 import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { readFile, writeFile } from 'fs/promises'
 import { basename, join } from 'path'
+import { createPathGuard } from './pathGuard'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
+const knownPaths = createPathGuard()
 let dirty = false
 let closeConfirmed = false
 
@@ -37,12 +39,13 @@ function registerIpc(): void {
     })
     if (r.canceled || r.filePaths.length === 0) return null
     const path = r.filePaths[0]
+    knownPaths.allow(path)
     return { path, bytes: new Uint8Array(await readFile(path)) }
   })
   ipcMain.handle(
     'show:save',
     async (_e, bytes: Uint8Array, path: string | null, defaultName?: string) => {
-      let target = path
+      let target = knownPaths.isAllowed(path) ? path : null
       if (!target) {
         const r = await dialog.showSaveDialog({
           defaultPath: `${defaultName || 'Sans titre'}.show`,
@@ -50,6 +53,7 @@ function registerIpc(): void {
         })
         if (r.canceled || !r.filePath) return null
         target = r.filePath
+        knownPaths.allow(target)
       }
       await writeFile(target, bytes)
       return target

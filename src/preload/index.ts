@@ -7,7 +7,11 @@ const api: LightJamApi = {
   pickAudio: () => ipcRenderer.invoke('audio:pick'),
   setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),
   onCloseRequested: (cb) => {
-    ipcRenderer.on('app:close-requested', () => cb())
+    const listener = (): void => cb()
+    ipcRenderer.on('app:close-requested', listener)
+    return () => {
+      ipcRenderer.removeListener('app:close-requested', listener)
+    }
   },
   confirmClose: () => ipcRenderer.send('app:confirm-close'),
   askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes')

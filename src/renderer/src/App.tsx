@@ -32,11 +32,19 @@ function App(): React.JSX.Element {
   }, [])
 
   // The main process intercepts the window close while the project is dirty.
+  const closing = useRef(false)
   useEffect(() => {
-    window.api.onCloseRequested(() => {
-      void confirmDiscardChanges().then((ok) => {
-        if (ok) window.api.confirmClose()
-      })
+    return window.api.onCloseRequested(() => {
+      if (closing.current) return
+      closing.current = true
+      void confirmDiscardChanges(setError)
+        .then((ok) => {
+          if (ok) window.api.confirmClose()
+        })
+        .catch(() => setError('Échec de la fermeture'))
+        .finally(() => {
+          closing.current = false
+        })
     })
   }, [])
 
@@ -77,11 +85,13 @@ function App(): React.JSX.Element {
   }
 
   const handleOpen = async (): Promise<void> => {
-    const message = await openProject()
-    setError(message)
-    if (!message) {
+    const result = await openProject(setError)
+    if (result.status === 'loaded') {
+      setError(null)
       setPending(null)
       setSong(null)
+    } else if (result.status === 'error') {
+      setError(result.message)
     }
   }
 
@@ -123,7 +133,7 @@ function App(): React.JSX.Element {
         canSave={hasSong}
         onImport={() => void handleImportClick()}
         onOpen={() => void handleOpen()}
-        onSave={() => void saveProject()}
+        onSave={() => void saveProject(setError)}
       />
       <AnalysisStatus analyzing={analyzing} usedFallback={usedFallback} error={error} />
       {pending && !song && (

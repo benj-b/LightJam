@@ -7,8 +7,8 @@ declare global {
     saveShow(bytes: Uint8Array, path: string | null, defaultName?: string): Promise<string | null>
     pickAudio(): Promise<{ name: string; bytes: Uint8Array } | null>
     setDirty(dirty: boolean): void
-    /** The main process asks the renderer to handle closing while the project is dirty. */
-    onCloseRequested(cb: () => void): void
+    /** The main process asks (returns an unsubscribe function) the renderer to handle closing while the project is dirty. */
+    onCloseRequested(cb: () => void): () => void
     /** The renderer authorizes the window to close. */
     confirmClose(): void
     /** Native « Enregistrer les modifications ? » dialog. */
