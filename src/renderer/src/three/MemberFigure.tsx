@@ -18,6 +18,8 @@ import { sameMemberLook } from './sceneEquality'
 const CLOTHES = ['#2b2f3a', '#3a2328', '#1f3340', '#33302a', '#2a3a2c', '#402c3c']
 /** Head nod at headBob = 1, radians. */
 const HEAD_NOD = 0.28
+/** Smaller bounce where the hands must stay near a fixed stand (keyboard, mic). */
+const LIFT_SCALE: Partial<Record<Instrument, number>> = { clavier: 0.3, chant: 0.6 }
 
 // Shared materials (flat shading for a stylised low-poly look).
 const skin = new THREE.MeshStandardMaterial({ color: '#b48b73', roughness: 0.7, flatShading: true })
@@ -255,7 +257,9 @@ function MemberFigureImpl({ member, selected, onSelect, dance }: Props): React.J
   const shoulderY = seated ? 1.0 : 1.42
   const hands = handTargets(member.instrument, seated)
 
+  const liftScale = LIFT_SCALE[member.instrument] ?? 1
   const body = useRef<THREE.Group>(null)
+  const upper = useRef<THREE.Group>(null)
   const head = useRef<THREE.Group>(null)
   const scratch = useRef<{ input: MusicianPoseInput; pose: Pose }>({
     input: { beat: 0, energy: 'moyenne', free: false, instrument: 'autre', seed: 0 },
@@ -273,10 +277,9 @@ function MemberFigureImpl({ member, selected, onSelect, dance }: Props): React.J
     input.seed = seed
     input.sec = ctx.sec
     musicianPose(input, pose)
-    if (body.current) {
-      body.current.position.y = pose.lift
-      body.current.rotation.z = pose.sway
-    }
+    if (body.current) body.current.position.y = pose.lift * liftScale
+    // The upper body leans about the hips, so the feet stay planted.
+    if (upper.current) upper.current.rotation.z = pose.sway
     if (head.current) head.current.rotation.x = pose.headBob * HEAD_NOD
   })
 
@@ -340,50 +343,55 @@ function MemberFigureImpl({ member, selected, onSelect, dance }: Props): React.J
           </mesh>
         ))}
 
-        {/* Torso */}
-        <mesh
-          position={[0, (hip + shoulderY) / 2 + 0.02, 0]}
-          scale={[1, 1, 0.68]}
-          material={clothes}
-          castShadow
-        >
-          <capsuleGeometry args={[0.18, shoulderY - hip - 0.22, 3, 8]} />
-          {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
-        </mesh>
+        {/* Upper body, leaning about the hips */}
+        <group ref={upper} position={[0, hip, 0]}>
+          <group position={[0, -hip, 0]}>
+            {/* Torso */}
+            <mesh
+              position={[0, (hip + shoulderY) / 2 + 0.02, 0]}
+              scale={[1, 1, 0.68]}
+              material={clothes}
+              castShadow
+            >
+              <capsuleGeometry args={[0.18, shoulderY - hip - 0.22, 3, 8]} />
+              {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
+            </mesh>
 
-        {/* Arms */}
-        <Limb
-          from={[0.22, shoulderY - 0.04, 0]}
-          to={hands.left}
-          radius={0.055}
-          material={clothes}
-          castShadow
-        />
-        <Limb
-          from={[-0.22, shoulderY - 0.04, 0]}
-          to={hands.right}
-          radius={0.055}
-          material={clothes}
-          castShadow
-        />
-        {[hands.left, hands.right].map((p, i) => (
-          <mesh key={`hand${i}`} position={p} material={skin}>
-            <icosahedronGeometry args={[0.045, 0]} />
-          </mesh>
-        ))}
+            {/* Arms */}
+            <Limb
+              from={[0.22, shoulderY - 0.04, 0]}
+              to={hands.left}
+              radius={0.055}
+              material={clothes}
+              castShadow
+            />
+            <Limb
+              from={[-0.22, shoulderY - 0.04, 0]}
+              to={hands.right}
+              radius={0.055}
+              material={clothes}
+              castShadow
+            />
+            {[hands.left, hands.right].map((p, i) => (
+              <mesh key={`hand${i}`} position={p} material={skin}>
+                <icosahedronGeometry args={[0.045, 0]} />
+              </mesh>
+            ))}
 
-        {/* Head, nodding around the neck */}
-        <group ref={head} position={[0, shoulderY + 0.02, 0]}>
-          <mesh position={[0, 0.04, 0]} material={skin}>
-            <cylinderGeometry args={[0.05, 0.06, 0.1, 8]} />
-          </mesh>
-          <mesh position={[0, 0.2, 0.01]} material={skin} castShadow>
-            <icosahedronGeometry args={[0.115, 1]} />
-            {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
-          </mesh>
+            {/* Head, nodding around the neck */}
+            <group ref={head} position={[0, shoulderY + 0.02, 0]}>
+              <mesh position={[0, 0.04, 0]} material={skin}>
+                <cylinderGeometry args={[0.05, 0.06, 0.1, 8]} />
+              </mesh>
+              <mesh position={[0, 0.2, 0.01]} material={skin} castShadow>
+                <icosahedronGeometry args={[0.115, 1]} />
+                {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
+              </mesh>
+            </group>
+
+            {carried(member.instrument) && <InstrumentModel instrument={member.instrument} />}
+          </group>
         </group>
-
-        {carried(member.instrument) && <InstrumentModel instrument={member.instrument} />}
       </group>
       {!carried(member.instrument) && <InstrumentModel instrument={member.instrument} />}
 

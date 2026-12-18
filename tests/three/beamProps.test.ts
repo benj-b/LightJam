@@ -3,6 +3,7 @@ import type { FixtureState } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { createEmptyProject } from '@core/model/defaults'
 import { CROWD_FRONT_Z } from '@core/anim/dance'
+import { MAX_HEIGHT } from '../../src/renderer/src/three/crowdLook'
 import type { VenueKind } from '@core/model/types'
 import { beamProps, kelvinToRgb } from '../../src/renderer/src/three/beamProps'
 import { CAMERA_PRESETS, cameraPresets } from '../../src/renderer/src/three/cameraPresets'
@@ -120,7 +121,7 @@ describe('cameraPresets', () => {
     }
   })
 
-  it('face sees the stage deck above a crowd up to 1.8 m tall', () => {
+  it('face sees the stage deck above a crowd up to 1.9 m tall', () => {
     for (const venue of ['club', 'salle', 'plein-air'] as VenueKind[]) {
       const st = createEmptyProject('t', venue).stage
       const { position: cam } = cameraPresets(st).face
@@ -128,7 +129,7 @@ describe('cameraPresets', () => {
       const deckZ = -st.depth / 2
       for (let z = CROWD_FRONT_Z; z < cam.z; z += 0.25) {
         const h = (cam.y * (z - deckZ)) / (cam.z - deckZ)
-        expect(h).toBeGreaterThanOrEqual(1.8)
+        expect(h).toBeGreaterThanOrEqual(MAX_HEIGHT - 1e-9)
       }
     }
   })
