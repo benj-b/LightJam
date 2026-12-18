@@ -97,6 +97,16 @@ describe('decodeWav / encodeWav16', () => {
     values.forEach((x, i) => expect(out.samples[i]).toBeCloseTo(x, 6))
   })
 
+  it('remplace les échantillons float non finis (NaN, ±Inf) par 0', () => {
+    const values = [0.5, NaN, Infinity, -Infinity, -0.25]
+    const out = decodeWav(buildWav({ format: 3, bits: 32, channels: 1, sampleRate: 44100, values }))
+    expect(Array.from(out.samples)).toEqual([0.5, 0, 0, 0, -0.25])
+    const stereo = decodeWav(
+      buildWav({ format: 3, bits: 32, channels: 2, sampleRate: 44100, values: [NaN, 0.5] })
+    )
+    expect(stereo.samples[0]).toBeCloseTo(0.25, 6)
+  })
+
   it('moyenne les canaux en stéréo, à 48 kHz', () => {
     // frames: (0.5, 0.1), (-0.5, -0.1), (1, 0)
     const values = [0.5, 0.1, -0.5, -0.1, 1, 0]

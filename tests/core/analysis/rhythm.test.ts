@@ -59,6 +59,12 @@ describe('analyse rythmique', () => {
     expect(found / trueBeats.length).toBeGreaterThanOrEqual(0.95)
   })
 
+  it('aucune pulsation sur une enveloppe nulle', () => {
+    expect(trackBeats(new Float32Array(2000), track.hopSec, 120)).toEqual([])
+    const s = rhythm(silence(10))
+    expect(trackBeats(s.onset, s.hopSec, 120)).toEqual([])
+  })
+
   it('trouve la phase du premier temps sur un clickTrack décalé d’un temps', () => {
     // Drop the first three beats: the track starts on beat 4, so the first downbeat is tracked beat 1.
     const full = clickTrack({ bpm, bars })

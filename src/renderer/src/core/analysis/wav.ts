@@ -49,7 +49,8 @@ function readFmt(view: DataView, at: number, size: number): FmtChunk {
 
 /**
  * Decodes a RIFF/WAVE file (PCM 16/24 bit, float 32, any channel count, also
- * WAVE_FORMAT_EXTENSIBLE) to mono by averaging the channels.
+ * WAVE_FORMAT_EXTENSIBLE) to mono by averaging the channels. Non-finite float
+ * samples (NaN, ±Inf) are read as 0.
  */
 export function decodeWav(bytes: Uint8Array): MonoAudio {
   if (bytes.length < 12) throw unsupported()
@@ -92,7 +93,10 @@ export function decodeWav(bytes: Uint8Array): MonoAudio {
         ? (at: number): number =>
             (view.getUint8(at) | (view.getUint8(at + 1) << 8) | (view.getInt8(at + 2) << 16)) /
             8388608
-        : (at: number): number => view.getFloat32(at, true)
+        : (at: number): number => {
+            const v = view.getFloat32(at, true)
+            return Number.isFinite(v) ? v : 0 // NaN/±Inf would poison every later computation
+          }
   for (let f = 0; f < frames; f++) {
     const base = dataStart + f * blockAlign
     let sum = 0

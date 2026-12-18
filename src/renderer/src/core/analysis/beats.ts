@@ -17,11 +17,13 @@ function peakAround(env: Float32Array, frame: number, radius: number): number {
  * score[t] = onset[t] + max_{τ∈[t−2P, t−P/2]} (score[τ] − 100·log((t−τ)/P)²),
  * backtracked from the best score within the last period. A chain only links to a
  * predecessor whose contribution is positive, so leading silence starts no beats;
- * leading/trailing beats with no onset are trimmed. Returns ascending times in seconds.
+ * leading/trailing beats with no onset are trimmed. Returns ascending times in seconds
+ * (none for an envelope without any positive value).
  */
 export function trackBeats(onset: Float32Array, hopSec: number, bpm: number): number[] {
   const n = onset.length
   if (n === 0 || !(bpm > 0) || !(hopSec > 0)) return []
+  if (!onset.some((v) => v > 0)) return [] // silent envelope: no beat at all
   const period = 60 / bpm / hopSec
   const minGap = Math.max(1, Math.round(period / 2))
   const maxGap = Math.max(minGap, Math.round(2 * period))
