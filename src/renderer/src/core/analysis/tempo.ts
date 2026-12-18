@@ -7,6 +7,16 @@ const MIN_PEAK = 0.1
 const REFINE_SPAN_SEC = 8
 /** A multiple of the period is used for refinement only if its peak is at least this fraction of the main peak. */
 const REFINE_MIN_RATIO = 0.3
+/** Octave resolution: milder prior, comb over the first COMB_TEETH multiples of the period. */
+const OCTAVE_PRIOR_SIGMA_OCTAVES = 1.5
+const COMB_TEETH = 4
+/**
+ * Weight of the autocorrelation half-way between the comb teeth, subtracted from the comb.
+ * Without it the comb is octave-blind: a pulse of period L correlates as well at 2L, 4L, …
+ * as at L, so the prior alone picks T/2 for every T above ~150 BPM. Strong correlation at
+ * the half-period means the faster pulse is the one actually played.
+ */
+const OFFBEAT_PENALTY = 0.75
 
 /** Normalised (unbiased) autocorrelation of a mean-removed signal at one integer lag. */
 function makeAutocorrelation(onset: Float32Array): ((lag: number) => number) | null {
@@ -45,11 +55,58 @@ function parabolicPeak(r: (lag: number) => number, i: number): number {
   return Math.abs(shift) <= 1 ? i + shift : i
 }
 
+/** Autocorrelation near a fractional lag: the local peak within ±1 lag, parabolically interpolated. */
+function valueNear(r: (lag: number) => number, lag: number): number {
+  const c = Math.round(lag)
+  let m = c
+  for (const d of [-1, 1]) if (r(c + d) > r(m)) m = c + d
+  if (m !== c) return r(m)
+  const a = r(m - 1)
+  const b = r(m)
+  const e = r(m + 1)
+  const denom = a - 2 * b + e
+  if (denom >= 0) return b
+  return b - (0.125 * (a - e) * (a - e)) / denom
+}
+
+function logGaussian(bpm: number, sigmaOctaves: number): number {
+  const octaves = Math.log2(bpm / PRIOR_BPM) / sigmaOctaves
+  return Math.exp(-0.5 * octaves * octaves)
+}
+
+/**
+ * Octave check: among bpm × {0.5, 1, 2} within [60, 200], the candidate with the best comb
+ * score Σ_k [r(k·P) − 0.75·r((k − ½)·P)] (k = 1..4, mean over the teeth that fit in the
+ * signal), times a milder prior (σ = 1.5 octaves).
+ */
+function resolveOctave(r: (lag: number) => number, n: number, bpm: number, hopSec: number): number {
+  let best = bpm
+  let bestScore = -Infinity
+  for (const factor of [0.5, 1, 2]) {
+    const candidate = bpm * factor
+    if (factor !== 1 && (candidate < MIN_BPM || candidate > MAX_BPM)) continue
+    const period = 60 / candidate / hopSec
+    let comb = 0
+    let teeth = 0
+    for (let k = 1; k <= COMB_TEETH && k * period + 1 < n / 2; k++) {
+      comb += valueNear(r, k * period) - OFFBEAT_PENALTY * valueNear(r, (k - 0.5) * period)
+      teeth++
+    }
+    if (teeth === 0) continue
+    const score = (comb / teeth) * logGaussian(candidate, OCTAVE_PRIOR_SIGMA_OCTAVES)
+    if (score > bestScore) {
+      bestScore = score
+      best = candidate
+    }
+  }
+  return best
+}
+
 /**
  * Tempo in BPM from an onset envelope: autocorrelation over the lags of 60–200 BPM,
  * weighted by a log-Gaussian prior centred on 120 BPM (σ = 1 octave). The best lag is
- * then refined from the autocorrelation peaks at its multiples. Returns null when the
- * autocorrelation peak is below 0.1 (no pulse).
+ * then refined from the autocorrelation peaks at its multiples, and the octave is checked
+ * (see resolveOctave). Returns null when the autocorrelation peak is below 0.1 (no pulse).
  */
 export function estimateTempo(onset: Float32Array, hopSec: number): number | null {
   const minLag = Math.max(2, Math.ceil(60 / MAX_BPM / hopSec))
@@ -62,8 +119,7 @@ export function estimateTempo(onset: Float32Array, hopSec: number): number | nul
   let bestScore = -Infinity
   for (let lag = minLag; lag <= maxLag; lag++) {
     const bpm = 60 / (lag * hopSec)
-    const octaves = Math.log2(bpm / PRIOR_BPM) / PRIOR_SIGMA_OCTAVES
-    const score = r(lag) * Math.exp(-0.5 * octaves * octaves)
+    const score = r(lag) * logGaussian(bpm, PRIOR_SIGMA_OCTAVES)
     if (score > bestScore) {
       bestScore = score
       bestLag = lag
@@ -86,5 +142,5 @@ export function estimateTempo(onset: Float32Array, hopSec: number): number | nul
     den += k * k
     period = num / den
   }
-  return 60 / (period * hopSec)
+  return resolveOctave(r, onset.length, 60 / (period * hopSec), hopSec)
 }

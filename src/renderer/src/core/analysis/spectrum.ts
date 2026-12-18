@@ -21,19 +21,58 @@ export interface Spectra {
   binHz: number
 }
 
-/** Linear-interpolation resampling to the analysis rate (no-op if already there). */
+/** Anti-alias low-pass applied before downsampling: Blackman-windowed sinc. */
+const ANTI_ALIAS_TAPS = 31
+const ANTI_ALIAS_CUTOFF_HZ = 10000
+
+function lowPassKernel(sampleRate: number): Float64Array {
+  const fc = Math.min(ANTI_ALIAS_CUTOFF_HZ, ANALYSIS_RATE / 2) / sampleRate // cycles per sample
+  const mid = (ANTI_ALIAS_TAPS - 1) / 2
+  const h = new Float64Array(ANTI_ALIAS_TAPS)
+  let sum = 0
+  for (let i = 0; i < ANTI_ALIAS_TAPS; i++) {
+    const x = i - mid
+    const sinc = x === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x)
+    const w =
+      0.42 -
+      0.5 * Math.cos((2 * Math.PI * i) / (ANTI_ALIAS_TAPS - 1)) +
+      0.08 * Math.cos((4 * Math.PI * i) / (ANTI_ALIAS_TAPS - 1))
+    h[i] = sinc * w
+    sum += h[i]
+  }
+  for (let i = 0; i < ANTI_ALIAS_TAPS; i++) h[i] /= sum
+  return h
+}
+
+/**
+ * Resampling to the analysis rate by linear interpolation (no-op if already there).
+ * When downsampling, the source is low-passed first (evaluated only at the samples the
+ * interpolation reads) so content above the new Nyquist does not alias into the bass.
+ */
 function toAnalysisRate(a: MonoAudio): Float32Array {
   if (a.sampleRate === ANALYSIS_RATE || a.samples.length === 0) return a.samples
-  const ratio = a.sampleRate / ANALYSIS_RATE
-  const n = Math.floor((a.samples.length - 1) / ratio) + 1
-  const out = new Float32Array(n)
   const src = a.samples
+  const ratio = a.sampleRate / ANALYSIS_RATE
+  let at: (j: number) => number = (j) => src[j]
+  if (ratio > 1) {
+    const h = lowPassKernel(a.sampleRate)
+    const mid = (h.length - 1) / 2
+    at = (j) => {
+      let acc = 0
+      const lo = Math.max(0, mid - j)
+      const hi = Math.min(h.length - 1, src.length - 1 - j + mid)
+      for (let t = lo; t <= hi; t++) acc += h[t] * src[j + t - mid]
+      return acc
+    }
+  }
+  const n = Math.floor((src.length - 1) / ratio) + 1
+  const out = new Float32Array(n)
   for (let i = 0; i < n; i++) {
     const pos = i * ratio
     const j = Math.floor(pos)
     const frac = pos - j
-    const next = j + 1 < src.length ? src[j + 1] : src[j]
-    out[i] = src[j] + (next - src[j]) * frac
+    const here = at(j)
+    out[i] = frac > 0 && j + 1 < src.length ? here + (at(j + 1) - here) * frac : here
   }
   return out
 }

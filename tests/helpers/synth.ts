@@ -4,9 +4,9 @@ const DEFAULT_RATE = 44100
 const KICK_SEC = 0.08
 const KICK_HZ = 60
 const HAT_SEC = 0.03
-// The band-limited hat noise is quiet (RMS ~0.06, peak ~0.23), hence a large gain: it gives every beat an onset
-// comparable to the kick, like a real drum loop where hats or snares mark each beat.
-const HAT_GAIN = 3.5
+// Default hat level relative to the kick: every beat gets an onset comparable to the kick,
+// like a real drum loop where hats or snares mark each beat.
+const DEFAULT_HAT_GAIN = 0.8
 const HAT_ATTACK_SEC = 0.002
 // Gain of the beat-3 kick relative to the downbeat kick when accentDownbeat is on.
 const OFFBEAT_KICK_GAIN = 0.5
@@ -41,14 +41,13 @@ function addHat(
 ): void {
   const len = Math.round(HAT_SEC * sampleRate)
   const attack = Math.round(HAT_ATTACK_SEC * sampleRate)
-  // White noise band-limited to a few kHz: the [1, -3, 3, -1] / 8 third-order difference is a
-  // steep high-pass (keeps the hat out of the kick band) and the [1, 2, 1] / 4 smoother removes
-  // near-Nyquist content (which would alias into the bass when the analysis downsamples).
-  // The envelope is smooth at both ends to avoid low-frequency splatter.
-  const raw = Array.from({ length: len + 5 }, rnd)
-  const hp = raw.slice(3).map((x, i) => (x - 3 * raw[i + 2] + 3 * raw[i + 1] - raw[i]) / 8)
+  // Full-band white noise through a [1, -3, 3, -1] / 8 third-order difference: a steep high-pass
+  // that keeps the hat out of the kick band, with most of its energy near Nyquist (so the
+  // analysis must low-pass before downsampling). The envelope is smooth at both ends to avoid
+  // low-frequency splatter.
+  const raw = Array.from({ length: len + 3 }, rnd)
   for (let i = 0; i < len && start + i < out.length; i++) {
-    const band = (hp[i] + 2 * hp[i + 1] + hp[i + 2]) / 4
+    const band = (raw[i + 3] - 3 * raw[i + 2] + 3 * raw[i + 1] - raw[i]) / 8
     const rise = i < attack ? 0.5 * (1 - Math.cos((Math.PI * i) / attack)) : 1
     const env = rise * (1 - i / len) ** 4
     out[start + i] += gain * env * band
@@ -61,6 +60,7 @@ function render(o: {
   beatsPerBar: number
   sampleRate: number
   accentDownbeat: boolean
+  hatGain: number
   amplitudeOfBar: (bar: number) => number
 }): MonoAudio {
   const beatSec = 60 / o.bpm
@@ -75,7 +75,7 @@ function render(o: {
     else if (o.beatsPerBar === 4 && inBar === 2) {
       addKick(out, start, o.sampleRate, amp * (o.accentDownbeat ? OFFBEAT_KICK_GAIN : 1))
     }
-    addHat(out, start, o.sampleRate, amp * HAT_GAIN, rnd)
+    addHat(out, start, o.sampleRate, amp * o.hatGain, rnd)
   }
   return { samples: out, sampleRate: o.sampleRate }
 }
@@ -91,6 +91,8 @@ export function clickTrack(o: {
   sampleRate?: number
   accentDownbeat?: boolean
   amplitude?: number
+  /** Hi-hat level relative to the kick (default 0.8). */
+  hatGain?: number
 }): MonoAudio {
   const amplitude = o.amplitude ?? 0.8
   return render({
@@ -99,6 +101,7 @@ export function clickTrack(o: {
     beatsPerBar: o.beatsPerBar ?? 4,
     sampleRate: o.sampleRate ?? DEFAULT_RATE,
     accentDownbeat: o.accentDownbeat ?? true,
+    hatGain: o.hatGain ?? DEFAULT_HAT_GAIN,
     amplitudeOfBar: () => amplitude
   })
 }
@@ -119,6 +122,7 @@ export function loudnessSteps(o: {
     beatsPerBar: 4,
     sampleRate: DEFAULT_RATE,
     accentDownbeat: true,
+    hatGain: DEFAULT_HAT_GAIN,
     amplitudeOfBar: (bar) =>
       o.levels[Math.min(o.levels.length - 1, Math.floor(bar / o.barsPerStep))]
   })

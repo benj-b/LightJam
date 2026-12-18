@@ -20,6 +20,15 @@ describe('spectre', () => {
     expect(Math.abs(peak * s.binHz - 1000)).toBeLessThan(s.binHz)
   })
 
+  it('filtre l’anti-repliement avant le sous-échantillonnage', () => {
+    // 21 990 Hz at 44.1 kHz would alias to 60 Hz after plain 2:1 decimation.
+    const s = computeSpectra({ samples: sine(21990, 1, 44100, 0.8), sampleRate: 44100 })
+    const kickBin = Math.round(60 / s.binHz)
+    expect(s.mags[20][kickBin]).toBeLessThan(1e-3)
+    const pass = computeSpectra({ samples: sine(1000, 1, 44100, 0.8), sampleRate: 44100 })
+    expect(Math.max(...pass.mags[20])).toBeGreaterThan(0.3)
+  })
+
   it('flux : normalisé à 1, pic à l’attaque, nul sur du silence', () => {
     const samples = new Float32Array(22050)
     samples.set(sine(200, 0.5, 22050), 11025)

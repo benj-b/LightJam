@@ -30,11 +30,20 @@ describe('analyse rythmique', () => {
     expect(tempo!).toBeLessThanOrEqual(121)
   })
 
-  it.each([90, 174])('estime %i BPM à ±1,5', (target) => {
+  it.each([60, 90, 150, 165, 172, 174, 176, 180, 190])('estime %i BPM à ±1,5', (target) => {
     const t = rhythm(clickTrack({ bpm: target, bars: 16 }))
     const tempo = estimateTempo(t.onset, t.hopSec)
     expect(tempo).not.toBeNull()
     expect(Math.abs(tempo! - target)).toBeLessThanOrEqual(1.5)
+  })
+
+  it('hi-hat discret à 120 BPM : 120 ou le demi-temps 60', () => {
+    // With a quiet hat the kicks on 1 and 3 dominate; half-time is musically acceptable here.
+    const t = rhythm(clickTrack({ bpm, bars, hatGain: 0.3 }))
+    const tempo = estimateTempo(t.onset, t.hopSec)
+    expect(tempo).not.toBeNull()
+    const error = Math.min(Math.abs(tempo! - 120), Math.abs(tempo! - 60))
+    expect(error).toBeLessThanOrEqual(1.5)
   })
 
   it('renvoie null sur du silence', () => {
