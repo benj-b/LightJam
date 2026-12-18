@@ -1,10 +1,13 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import * as THREE from 'three'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, Stars } from '@react-three/drei'
-import type { Fixture, FixtureTypeId, Quality } from '@core/model/types'
+import type { Quality } from '@core/model/types'
 import { projectStore, useProjectStore } from '../store/projectStore'
 import { uiStore, useUiStore } from '../store/uiStore'
-import { QUALITY_SETTINGS } from './quality'
+import { LIGHT_POOL, QUALITY_SETTINGS } from './quality'
+import { BeamRegistry } from './lightPool'
+import { HouseLights, LightPool } from './SceneLights'
 import {
   cameraPresets,
   type CameraPreset,
@@ -28,21 +31,6 @@ const QUALITY_LABELS: Record<Quality, string> = {
   basse: 'Basse',
   moyenne: 'Moyenne',
   haute: 'Haute'
-}
-
-/** Shadow maps are costly: only a few hung fixtures cast shadows, by type priority. */
-const MAX_SHADOW_CASTERS = 4
-const SHADOW_PRIORITY: FixtureTypeId[] = ['lyre-spot', 'lyre-wash', 'par-led', 'wash-led']
-
-function shadowCasters(fixtures: Fixture[]): Set<string> {
-  const ids: string[] = []
-  for (const typeId of SHADOW_PRIORITY) {
-    for (const f of fixtures) {
-      if (ids.length >= MAX_SHADOW_CASTERS) break
-      if (f.typeId === typeId && f.mount !== 'sol') ids.push(f.id)
-    }
-  }
-  return new Set(ids)
 }
 
 /** Moves the camera to the selected preset (nothing in free mode). */
@@ -115,10 +103,36 @@ export function StageView({
     return set
   }, [selection])
 
-  const casters = useMemo(
-    () => (settings.shadows ? shadowCasters(fixtures) : new Set<string>()),
-    [settings.shadows, fixtures]
-  )
+  const [registry] = useState(() => new BeamRegistry())
+  const pool = LIGHT_POOL[quality]
+
+  // Switch to « Libre » only when the user actually moves the camera (not on a click).
+  const controls = useRef<Controls>(null)
+  const gesture = useRef({
+    active: false,
+    position: new THREE.Vector3(),
+    target: new THREE.Vector3()
+  })
+  const onControlsStart = useCallback(() => {
+    const c = controls.current
+    if (!c) return
+    const g = gesture.current
+    g.active = true
+    g.position.copy(c.object.position)
+    g.target.copy(c.target)
+  }, [])
+  const onControlsChange = useCallback(() => {
+    const c = controls.current
+    const g = gesture.current
+    if (!c || !g.active) return
+    if (c.object.position.distanceTo(g.position) > 0.05 || c.target.distanceTo(g.target) > 0.05) {
+      g.active = false
+      setView('libre')
+    }
+  }, [])
+  const onControlsEnd = useCallback(() => {
+    gesture.current.active = false
+  }, [])
 
   const selectFixture = useCallback((id: string, additive: boolean) => {
     uiStore.getState().select([{ kind: 'fixture', id }], additive)
@@ -142,7 +156,7 @@ export function StageView({
     >
       <Canvas
         dpr={dpr}
-        shadows={settings.shadows ? 'percentage' : false}
+        shadows={pool.shadowCasters > 0 ? 'percentage' : false}
         camera={{
           fov: 45,
           near: 0.1,
@@ -156,10 +170,7 @@ export function StageView({
       >
         <color attach="background" args={[background]} />
         <fogExp2 attach="fog" args={[background, 0.006 + 0.018 * stage.haze]} />
-        <ambientLight intensity={0.35} color="#9aa6c8" />
-        <hemisphereLight args={['#3a4766', '#0a0a0c', 0.6]} />
-        {/* Dim house light from the audience so the stage reads even when the rig is dark. */}
-        <directionalLight position={[2, 8, 14]} intensity={0.18} color="#8fa2ff" />
+        <HouseLights registry={registry} />
         {outdoor && <Stars radius={120} depth={40} count={2500} factor={3} fade speed={0.3} />}
 
         <Venue stage={stage} fixtures={fixtures} settings={settings} />
@@ -177,19 +188,30 @@ export function StageView({
             fixture={f}
             selected={selected.has(`fixture:${f.id}`)}
             beamSegments={settings.beamSegments}
-            castShadow={casters.has(f.id)}
+            hazeNoise={quality !== 'basse'}
+            registry={registry}
             onSelect={selectFixture}
           />
         ))}
+        {/* After the fixtures so that it reads their beams of the current frame. */}
+        <LightPool
+          key={quality}
+          registry={registry}
+          lights={pool.lights}
+          shadowCasters={pool.shadowCasters}
+        />
 
         <OrbitControls
+          ref={controls}
           makeDefault
           enableDamping
           dampingFactor={0.12}
           minDistance={1.5}
           maxDistance={90}
           maxPolarAngle={Math.PI * 0.495}
-          onStart={() => setView('libre')}
+          onStart={onControlsStart}
+          onChange={onControlsChange}
+          onEnd={onControlsEnd}
         />
         <CameraRig view={view} presets={presets} />
       </Canvas>

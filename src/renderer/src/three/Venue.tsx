@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { MeshReflectorMaterial } from '@react-three/drei'
 import type { Fixture, Stage } from '@core/model/types'
 import { VENUE_PRESETS } from '@core/model/defaults'
 import type { QualitySettings } from './quality'
+import { sameVenueInputs } from './sceneEquality'
 import {
   BACK_WALL_GAP,
   TRUSS_BOTTOM_OFFSET,
@@ -244,7 +245,7 @@ interface VenueProps {
 }
 
 /** Room, stage deck, decor and trusses. */
-export function Venue({ stage, fixtures, settings }: VenueProps): React.JSX.Element {
+function VenueImpl({ stage, fixtures, settings }: VenueProps): React.JSX.Element {
   const { width, depth, trussHeight, venue, decor } = stage
   const outdoor = venue === 'plein-air'
   const backZ = backWallZ(stage)
@@ -434,3 +435,9 @@ export function Venue({ stage, fixtures, settings }: VenueProps): React.JSX.Elem
     </group>
   )
 }
+
+/** Re-renders only when the stage geometry, decor, hung fixtures or quality change. */
+export const Venue = memo(
+  VenueImpl,
+  (a, b) => a.settings === b.settings && sameVenueInputs(a.stage, a.fixtures, b.stage, b.fixtures)
+)

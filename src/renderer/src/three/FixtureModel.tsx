@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { Outlines } from '@react-three/drei'
@@ -10,6 +10,8 @@ import { uiStore } from '../store/uiStore'
 import { beamProps, createBeamProps } from './beamProps'
 import { Beam, type BeamBounds, type BeamHandle } from './Beam'
 import { TRUSS_BOTTOM_OFFSET, backWallZ } from './venueLayout'
+import { TYPE_PRIORITY, createBeamSlot, type BeamRegistry } from './lightPool'
+import { sameFixtureLook } from './sceneEquality'
 
 export const SELECTION_COLOR = '#4cc9ff'
 const DEG = Math.PI / 180
@@ -124,16 +126,19 @@ interface Props {
   fixture: Fixture
   selected: boolean
   beamSegments: number
-  castShadow: boolean
+  hazeNoise: boolean
+  /** Where the beam is offered to the shared pool of real lights. */
+  registry: BeamRegistry
   onSelect(id: string, additive: boolean): void
 }
 
 /** A fixture body (with pan/tilt for moving heads) and its beam, animated every frame. */
-export function FixtureModel({
+function FixtureModelImpl({
   fixture,
   selected,
   beamSegments,
-  castShadow,
+  hazeNoise,
+  registry,
   onSelect
 }: Props): React.JSX.Element {
   const type = FIXTURE_TYPES[fixture.typeId]
@@ -157,6 +162,13 @@ export function FixtureModel({
     bounds: { backZ: 0, maxLength: 30 } as BeamBounds
   })
   const lenses = useRef<(THREE.MeshBasicMaterial | null)[]>([])
+  const slot = useRef(createBeamSlot())
+
+  useLayoutEffect(() => {
+    const s = slot.current
+    registry.add(s)
+    return () => registry.remove(s)
+  }, [registry])
 
   useFrame((state) => {
     const project = projectStore.getState().project
@@ -185,6 +197,22 @@ export function FixtureModel({
     sc.bounds.backZ = backWallZ(stage)
     sc.bounds.maxLength = Math.max(25, stage.width * 2, stage.trussHeight * 3)
     beam.current?.update(p, sc.origin, stage.haze, time, state.camera, sc.bounds)
+
+    // Offer the beam to the light pool.
+    const ls = slot.current
+    ls.score = p.visible ? p.opacity : 0
+    ls.priority = TYPE_PRIORITY[fixture.typeId]
+    ls.origin.x = sc.origin.x
+    ls.origin.y = sc.origin.y
+    ls.origin.z = sc.origin.z
+    ls.direction.x = p.direction.x
+    ls.direction.y = p.direction.y
+    ls.direction.z = p.direction.z
+    ls.color.r = p.color.r
+    ls.color.g = p.color.g
+    ls.color.b = p.color.b
+    ls.intensity = look.power * p.opacity
+    ls.angle = Math.min(Math.min(p.angleDeg / 2, 80) * DEG * 1.1, Math.PI / 2 - 0.01)
   })
 
   const handleClick = (e: ThreeEvent<MouseEvent>): void => {
@@ -289,11 +317,22 @@ export function FixtureModel({
       <Beam
         ref={beam}
         segments={beamSegments}
-        power={look.power}
+        hazeNoise={hazeNoise}
         haloSize={look.haloSize}
         lensOffset={l / 2 + 0.01}
-        castShadow={castShadow}
       />
     </group>
   )
 }
+
+/** Re-renders only when something it draws changes (not after unrelated project edits). */
+export const FixtureModel = memo(
+  FixtureModelImpl,
+  (a, b) =>
+    sameFixtureLook(a.fixture, b.fixture) &&
+    a.selected === b.selected &&
+    a.beamSegments === b.beamSegments &&
+    a.hazeNoise === b.hazeNoise &&
+    a.registry === b.registry &&
+    a.onSelect === b.onSelect
+)

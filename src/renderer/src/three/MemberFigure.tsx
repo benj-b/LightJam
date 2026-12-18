@@ -1,9 +1,10 @@
-import type { Ref } from 'react'
+import { memo, type Ref } from 'react'
 import * as THREE from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import { Outlines } from '@react-three/drei'
 import type { Instrument, Member } from '@core/model/types'
 import { SELECTION_COLOR } from './FixtureModel'
+import { sameMemberLook } from './sceneEquality'
 
 const CLOTHES = ['#2b2f3a', '#3a2328', '#1f3340', '#33302a', '#2a3a2c', '#402c3c']
 
@@ -236,7 +237,7 @@ interface Props {
 }
 
 /** Stylised musician (facing +z when rotationY = 0, radians) with a simple instrument. */
-export function MemberFigure({ member, selected, onSelect, ref }: Props): React.JSX.Element {
+function MemberFigureImpl({ member, selected, onSelect, ref }: Props): React.JSX.Element {
   const clothes = clothesMaterials[hashString(member.id) % clothesMaterials.length]
   const seated = member.instrument === 'batterie'
   const hip = seated ? 0.36 : 0.92
@@ -359,3 +360,13 @@ export function MemberFigure({ member, selected, onSelect, ref }: Props): React.
     </group>
   )
 }
+
+/** Re-renders only when something it draws changes (not after unrelated project edits). */
+export const MemberFigure = memo(
+  MemberFigureImpl,
+  (a, b) =>
+    sameMemberLook(a.member, b.member) &&
+    a.selected === b.selected &&
+    a.onSelect === b.onSelect &&
+    a.ref === b.ref
+)

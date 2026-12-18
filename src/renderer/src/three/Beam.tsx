@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react'
 import * as THREE from 'three'
 import type { BeamProps } from './beamProps'
 
@@ -25,13 +25,12 @@ export interface BeamHandle {
 
 interface Props {
   segments: number
-  /** Luminous intensity (candela) of the real spot light at full level. */
-  power: number
+  /** Drifting haze noise inside the cone (costs fill rate; off in low quality). */
+  hazeNoise: boolean
   /** Size of the lens glow at full level, in metres. */
   haloSize: number
   /** Distance from the fixture origin to the lens along the beam, in metres. */
   lensOffset: number
-  castShadow: boolean
   ref?: Ref<BeamHandle>
 }
 
@@ -119,6 +118,7 @@ varying vec3 vViewNormal;
 varying vec3 vViewPos;
 varying vec3 vWorldPos;
 
+#ifdef HAZE_NOISE
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
@@ -136,6 +136,7 @@ float noise(vec3 x) {
         mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
     f.z);
 }
+#endif
 
 void main() {
   vec3 n = normalize(vViewNormal);
@@ -146,8 +147,12 @@ void main() {
   // Scattering decays along the beam; a beam that hits nothing fades out at its end.
   float axial = exp(-d / 18.0) * (1.0 - uEndFade * smoothstep(0.55, 1.0, vAxial));
   float apex = smoothstep(0.0, 0.25, d);
+#ifdef HAZE_NOISE
   vec3 drift = vec3(uTime * 0.07, uTime * 0.12, uTime * 0.05);
   float haze = 0.55 + 0.6 * noise(vWorldPos * 0.8 + drift) + 0.25 * noise(vWorldPos * 2.3 - drift);
+#else
+  float haze = 1.0;
+#endif
   float a = uOpacity * core * axial * apex * haze;
   gl_FragColor = vec4(uColor, a);
   #include <colorspace_fragment>
@@ -195,22 +200,13 @@ function additiveShader(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Volumetric-looking light beam: additive open cone with haze, floor spot where it meets y = 0,
- * lens glow and the real spot light that lights the scene.
+ * Volumetric-looking light beam: additive open cone with haze, floor spot where it meets y = 0
+ * and lens glow. The real lights that light the scene come from the shared pool (SceneLights.tsx).
  */
-export function Beam({
-  segments,
-  power,
-  haloSize,
-  lensOffset,
-  castShadow,
-  ref
-}: Props): React.JSX.Element {
+export function Beam({ segments, hazeNoise, haloSize, lensOffset, ref }: Props): React.JSX.Element {
   const cone = useRef<THREE.Mesh>(null)
   const spot = useRef<THREE.Mesh>(null)
   const halo = useRef<THREE.Sprite>(null)
-  const light = useRef<THREE.SpotLight>(null)
-  const target = useRef<THREE.Object3D>(null)
 
   const res = useMemo(() => {
     const coneMat = additiveShader(coneVertex, coneFragment, {
@@ -218,6 +214,7 @@ export function Beam({
       uEndFade: { value: 1 },
       uTime: { value: 0 }
     })
+    if (hazeNoise) coneMat.defines = { HAZE_NOISE: '' }
     const spotMat = additiveShader(spotVertex, spotFragment, {})
     spotMat.polygonOffset = true
     spotMat.polygonOffsetFactor = -2
@@ -238,7 +235,7 @@ export function Beam({
       toCamera: new THREE.Vector3(),
       down: new THREE.Vector3(0, 0, -1)
     }
-  }, [])
+  }, [hazeNoise])
 
   useEffect(
     () => () => {
@@ -249,10 +246,6 @@ export function Beam({
     [res]
   )
 
-  useLayoutEffect(() => {
-    if (light.current && target.current) light.current.target = target.current
-  }, [])
-
   useImperativeHandle(
     ref,
     () => ({
@@ -261,15 +254,12 @@ export function Beam({
         const c = cone.current
         const s = spot.current
         const h = halo.current
-        const l = light.current
-        const t = target.current
-        if (!c || !s || !h || !l || !t) return
+        if (!c || !s || !h) return
 
         if (!p.visible) {
           c.visible = false
           s.visible = false
           h.visible = false
-          l.intensity = 0
           return
         }
 
@@ -321,14 +311,9 @@ export function Beam({
         h.scale.set(size, size, 1)
         haloMat.color.copy(color)
         haloMat.opacity = p.opacity * (0.12 + 0.88 * facing * facing)
-
-        l.color.copy(color)
-        l.intensity = power * p.opacity
-        l.angle = Math.min(half * 1.1, Math.PI / 2 - 0.01)
-        t.position.copy(dir).multiplyScalar(5)
       }
     }),
-    [res, power, haloSize, lensOffset]
+    [res, haloSize, lensOffset]
   )
 
   return (
@@ -358,20 +343,6 @@ export function Beam({
         renderOrder={3}
         visible={false}
       />
-      <spotLight
-        ref={light}
-        intensity={0}
-        penumbra={0.45}
-        decay={2}
-        distance={0}
-        castShadow={castShadow}
-        shadow-mapSize={[1024, 1024]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.02}
-        shadow-camera-near={0.3}
-        shadow-camera-far={40}
-      />
-      <object3D ref={target} />
     </group>
   )
 }
