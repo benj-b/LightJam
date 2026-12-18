@@ -184,7 +184,7 @@ function fallback(
  * Full analysis of a song: tempo (or `forcedBpm`), beat grid in 4/4 starting on the first
  * downbeat, energy per beat, kicks (in beats), sections, mode and suggested mood. Falls back
  * to a constant grid (120 BPM, or `forcedBpm`) with 8-bar « Partie n » sections when no
- * pulse is found.
+ * pulse is found. A non-finite or non-positive `forcedBpm` is ignored.
  */
 export function analyzeSong(audio: MonoAudio, opts?: { forcedBpm?: number }): AnalysisResult {
   const durationSec = audio.sampleRate > 0 ? audio.samples.length / audio.sampleRate : 0
@@ -192,7 +192,10 @@ export function analyzeSong(audio: MonoAudio, opts?: { forcedBpm?: number }): An
   const { hopSec } = spectra
   const onset = spectralFlux(spectra)
   const low = spectralFlux(spectra, BASS_LO_HZ, BASS_HI_HZ)
-  const forced = opts?.forcedBpm
+  // A non-finite or non-positive forced tempo is ignored (as if absent).
+  const requested = opts?.forcedBpm
+  const forced =
+    requested !== undefined && Number.isFinite(requested) && requested > 0 ? requested : undefined
   const bpm = forced ?? estimateTempo(onset, hopSec)
   if (bpm === null) return fallback(audio, durationSec, low, hopSec, FALLBACK_BPM)
 

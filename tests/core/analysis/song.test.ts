@@ -243,6 +243,21 @@ describe('analyzeSong', () => {
     expect(Math.abs((t[t.length - 1] - t[0]) / (t.length - 1) - 0.5)).toBeLessThan(0.002)
   })
 
+  it.each([NaN, 0, -60, Infinity])(
+    'tempo forcé invalide (%s) ignoré : grille valide',
+    (forcedBpm) => {
+      for (const audio of [silence(1), clickTrack({ bpm: 120, bars: 8 })]) {
+        const r = analyzeSong(audio, { forcedBpm })
+        const t = r.grid.beatTimes
+        expect(t.length).toBeGreaterThanOrEqual(2)
+        for (const x of t) expect(Number.isFinite(x)).toBe(true)
+        for (let i = 1; i < t.length; i++) expect(t[i]).toBeGreaterThan(t[i - 1])
+        expect(Number.isFinite(r.bpm) && r.bpm > 0).toBe(true)
+        expectContiguous(r)
+      }
+    }
+  )
+
   it('tempo forcé : grille de repli au tempo demandé sur du silence', () => {
     const r = analyzeSong(silence(20), { forcedBpm: 90 })
     expect(r.usedFallback).toBe(true)
