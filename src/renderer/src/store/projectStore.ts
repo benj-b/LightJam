@@ -2,7 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
   Beat, Clip, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
-  Program, Project, Section, Song, Stage, Track, Vec3
+  Program, Project, Quality, Section, Song, Stage, Track, Vec3
 } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
@@ -54,6 +54,8 @@ export interface ProjectState {
   removeKeyframe(id: Id): void
   toggleTrackExpanded(trackId: Id): void
   addTrackFor(target: Track['target']): Id
+  /** Display setting: marks the project dirty but is not part of the undo history. */
+  setQuality(q: Quality): void
   undo(): void
   redo(): void
   loadFrom(project: Project, audio: AudioData | null, filePath: string | null): void
@@ -80,6 +82,12 @@ function pruneTracks(p: Project): void {
       ? p.fixtures.some((f) => f.id === t.target.id)
       : p.groups.some((g) => g.id === t.target.id)
   )
+}
+
+/** Returns `p` with the display quality of `current` (quality is not undoable). */
+function keepQuality(p: Project, current: Project): Project {
+  if (p.ui.quality === current.ui.quality) return p
+  return { ...p, ui: { ...p.ui, quality: current.ui.quality } }
 }
 
 function nextFreeAddress(p: Project): number {
@@ -393,11 +401,19 @@ export function createProjectStore(initial?: Project): ProjectStore {
         return id
       },
 
+      setQuality: (q) => {
+        set((s) =>
+          s.project.ui.quality === q
+            ? s
+            : { project: { ...s.project, ui: { ...s.project.ui, quality: q } }, dirty: true }
+        )
+      },
+
       undo: () => {
         const { past, project, future } = get()
         if (past.length === 0) return
         set({
-          project: past[past.length - 1],
+          project: keepQuality(past[past.length - 1], project),
           past: past.slice(0, -1),
           future: [...future, project],
           dirty: true
@@ -407,7 +423,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
         const { past, project, future } = get()
         if (future.length === 0) return
         set({
-          project: future[future.length - 1],
+          project: keepQuality(future[future.length - 1], project),
           future: future.slice(0, -1),
           past: [...past, project].slice(-MAX_HISTORY),
           dirty: true

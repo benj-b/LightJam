@@ -11,6 +11,7 @@ import { FileBar } from './ui/FileBar'
 import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
 import { confirmDiscardChanges, openProject, saveProject } from './ui/fileActions'
+import { StageView } from './three/StageView'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
 
@@ -128,7 +129,7 @@ function App(): React.JSX.Element {
   const venue = useProjectStore((s) => s.project.stage.venue)
 
   return (
-    <div>
+    <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <FileBar
         canSave={hasSong}
         onImport={() => void handleImportClick()}
@@ -144,6 +145,9 @@ function App(): React.JSX.Element {
         />
       )}
       {song && <KitProposal suggested={suggestKitLevel(venue)} onChoose={finishProgram} />}
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <StageView showCameraButtons />
+      </div>
     </div>
   )
 }

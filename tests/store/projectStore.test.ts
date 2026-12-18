@@ -241,3 +241,34 @@ describe('projectStore clips, keyframes and history', () => {
     expect(st.getState().project.name).toBe('n')
   })
 })
+
+describe('projectStore quality', () => {
+  it('setQuality changes the quality, marks dirty and pushes no history', () => {
+    const st = createProjectStore()
+    st.getState().setQuality('haute')
+    expect(st.getState().project.ui.quality).toBe('haute')
+    expect(st.getState().dirty).toBe(true)
+    expect(st.getState().past).toHaveLength(0)
+  })
+
+  it('setQuality with the current quality changes nothing', () => {
+    const st = createProjectStore()
+    const before = st.getState().project
+    st.getState().setQuality(before.ui.quality)
+    expect(st.getState().project).toBe(before)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('undo and redo keep the current quality', () => {
+    const st = createProjectStore()
+    st.getState().setStage({ haze: 0.9 })
+    st.getState().setQuality('basse')
+    st.getState().undo()
+    expect(st.getState().project.stage.haze).not.toBe(0.9)
+    expect(st.getState().project.ui.quality).toBe('basse')
+    st.getState().setQuality('haute')
+    st.getState().redo()
+    expect(st.getState().project.stage.haze).toBe(0.9)
+    expect(st.getState().project.ui.quality).toBe('haute')
+  })
+})

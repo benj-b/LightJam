@@ -28,5 +28,10 @@ export default defineConfig(
       ...eslintPluginReactRefresh.configs.vite.rules
     }
   },
+  {
+    // react-three-fiber JSX elements take three.js properties.
+    files: ['src/renderer/src/three/**/*.tsx'],
+    rules: { 'react/no-unknown-property': 'off' }
+  },
   eslintConfigPrettier
 )
