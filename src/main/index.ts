@@ -1,7 +1,71 @@
-import { app, shell, BrowserWindow } from 'electron'
-import { join } from 'path'
+import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
+import { readFile, writeFile } from 'fs/promises'
+import { basename, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+
+let dirty = false
+let closeConfirmed = false
+
+function registerIpc(): void {
+  ipcMain.on('app:set-dirty', (_e, value: boolean) => {
+    dirty = value
+  })
+  ipcMain.on('app:confirm-close', (e) => {
+    closeConfirmed = true
+    BrowserWindow.fromWebContents(e.sender)?.close()
+  })
+  ipcMain.handle('app:ask-save-changes', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const options: Electron.MessageBoxOptions = {
+      type: 'question',
+      title: 'Enregistrer les modifications ?',
+      message: 'Enregistrer les modifications ?',
+      buttons: ['Enregistrer', 'Ne pas enregistrer', 'Annuler'],
+      defaultId: 0,
+      cancelId: 2
+    }
+    const { response } = win
+      ? await dialog.showMessageBox(win, options)
+      : await dialog.showMessageBox(options)
+    return (['enregistrer', 'ignorer', 'annuler'] as const)[response]
+  })
+  ipcMain.handle('show:open', async () => {
+    const r = await dialog.showOpenDialog({
+      filters: [{ name: 'Projet LightJam', extensions: ['show'] }],
+      properties: ['openFile']
+    })
+    if (r.canceled || r.filePaths.length === 0) return null
+    const path = r.filePaths[0]
+    return { path, bytes: new Uint8Array(await readFile(path)) }
+  })
+  ipcMain.handle(
+    'show:save',
+    async (_e, bytes: Uint8Array, path: string | null, defaultName?: string) => {
+      let target = path
+      if (!target) {
+        const r = await dialog.showSaveDialog({
+          defaultPath: `${defaultName || 'Sans titre'}.show`,
+          filters: [{ name: 'Projet LightJam', extensions: ['show'] }]
+        })
+        if (r.canceled || !r.filePath) return null
+        target = r.filePath
+      }
+      await writeFile(target, bytes)
+      return target
+    }
+  )
+  ipcMain.handle('audio:pick', async () => {
+    const r = await dialog.showOpenDialog({
+      filters: [{ name: 'Audio WAV', extensions: ['wav'] }],
+      properties: ['openFile']
+    })
+    if (r.canceled || r.filePaths.length === 0) return null
+    const path = r.filePaths[0]
+    // Base name only: the .show zip entry must never contain a directory part.
+    return { name: basename(path), bytes: new Uint8Array(await readFile(path)) }
+  })
+}
 
 function createWindow(): void {
   // Create the browser window.
@@ -15,6 +79,13 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
+    }
+  })
+
+  mainWindow.on('close', (e) => {
+    if (dirty && !closeConfirmed) {
+      e.preventDefault()
+      mainWindow.webContents.send('app:close-requested')
     }
   })
 
@@ -50,7 +121,7 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-
+  registerIpc()
   createWindow()
 
   app.on('activate', function () {

@@ -1,8 +1,17 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
-// Custom APIs for renderer
-const api = {}
+const api: LightJamApi = {
+  openShow: () => ipcRenderer.invoke('show:open'),
+  saveShow: (bytes, path, defaultName) => ipcRenderer.invoke('show:save', bytes, path, defaultName),
+  pickAudio: () => ipcRenderer.invoke('audio:pick'),
+  setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),
+  onCloseRequested: (cb) => {
+    ipcRenderer.on('app:close-requested', () => cb())
+  },
+  confirmClose: () => ipcRenderer.send('app:confirm-close'),
+  askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes')
+}
 
 // Use `contextBridge` APIs to expose Electron APIs to
 // renderer only if context isolation is enabled, otherwise
