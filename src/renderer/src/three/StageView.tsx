@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, Stars } from '@react-three/drei'
 import type { Quality } from '@core/model/types'
+import { DanceContextTracker } from '@core/anim/dance'
 import { projectStore, useProjectStore } from '../store/projectStore'
 import { uiStore, useUiStore } from '../store/uiStore'
 import { LIGHT_POOL, QUALITY_SETTINGS } from './quality'
@@ -17,6 +18,7 @@ import {
 import { Venue } from './Venue'
 import { FixtureModel } from './FixtureModel'
 import { MemberFigure } from './MemberFigure'
+import { Crowd } from './Crowd'
 
 type Controls = React.ComponentRef<typeof OrbitControls>
 
@@ -73,7 +75,7 @@ interface Props {
   showCameraButtons?: boolean
 }
 
-/** 3D view of the stage, its rig and the band, animated from the playhead. */
+/** 3D view of the stage, its rig, the band and the crowd, animated from the playhead. */
 export function StageView({
   compact = false,
   showCameraButtons = false
@@ -104,6 +106,7 @@ export function StageView({
   }, [selection])
 
   const [registry] = useState(() => new BeamRegistry())
+  const [dance] = useState(() => new DanceContextTracker())
   const pool = LIGHT_POOL[quality]
 
   // Switch to « Libre » only when the user actually moves the camera (not on a click).
@@ -174,12 +177,14 @@ export function StageView({
         {outdoor && <Stars radius={120} depth={40} count={2500} factor={3} fade speed={0.3} />}
 
         <Venue stage={stage} fixtures={fixtures} settings={settings} />
+        {stage.crowdEnabled && <Crowd stage={stage} quality={quality} dance={dance} />}
         {members.map((m) => (
           <MemberFigure
             key={m.id}
             member={m}
             selected={selected.has(`member:${m.id}`)}
             onSelect={selectMember}
+            dance={dance}
           />
         ))}
         {fixtures.map((f) => (

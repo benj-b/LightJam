@@ -10,6 +10,11 @@ export const VENUE_PRESETS: Record<
   'plein-air': { width: 16, depth: 10, trussHeight: 9, crowdSize: 400, audienceDepth: 25 }
 }
 
+/** Width of the room (or of the outdoor ground) around a stage. */
+export function venueWidth(stage: Pick<Stage, 'width'>): number {
+  return Math.max(stage.width + 8, stage.width * 1.8)
+}
+
 export function createEmptyProject(name: string, venue: VenueKind = 'salle'): Project {
   const preset = VENUE_PRESETS[venue]
   return {

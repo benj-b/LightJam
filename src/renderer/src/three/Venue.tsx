@@ -15,6 +15,8 @@ import {
 } from './venueLayout'
 
 const noRaycast = (): void => {}
+/** Room depth behind the audience area, metres. */
+const ROOM_BEHIND_AUDIENCE = 4
 
 // ---------------------------------------------------------------------------------------------
 // Materials and textures shared by every venue instance. Albedos are dark but not near zero:
@@ -251,7 +253,9 @@ function VenueImpl({ stage, fixtures, settings }: VenueProps): React.JSX.Element
   const outdoor = venue === 'plein-air'
   const backZ = backWallZ(stage)
   const roomW = venueWidth(stage)
-  const audienceDepth = VENUE_PRESETS[venue].audienceDepth + 4
+  // The audience floor covers the crowd area (to the venue's audience depth) and the room
+  // behind it.
+  const roomFrontZ = VENUE_PRESETS[venue].audienceDepth + ROOM_BEHIND_AUDIENCE
   const wallH = trussHeight + 3
   const deckDepth = depth + BACK_WALL_GAP
   const shadows = settings.shadows
@@ -338,11 +342,11 @@ function VenueImpl({ stage, fixtures, settings }: VenueProps): React.JSX.Element
       {/* Audience floor. */}
       <mesh
         rotation-x={-Math.PI / 2}
-        position={[0, -0.002, audienceDepth / 2 - 0.4]}
+        position={[0, -0.002, roomFrontZ / 2 - 0.4]}
         receiveShadow
         raycast={noRaycast}
       >
-        <planeGeometry args={[outdoor ? roomW * 3 : roomW, audienceDepth + (outdoor ? 30 : 0)]} />
+        <planeGeometry args={[outdoor ? roomW * 3 : roomW, roomFrontZ + (outdoor ? 30 : 0)]} />
         <meshStandardMaterial color={outdoor ? '#16190f' : '#1e2024'} roughness={0.92} />
       </mesh>
       {/* Floor around the stage (sides and behind). */}
@@ -396,13 +400,13 @@ function VenueImpl({ stage, fixtures, settings }: VenueProps): React.JSX.Element
           {[-1, 1].map((side) => (
             <mesh
               key={side}
-              position={[(side * roomW) / 2, wallH / 2, (backZ + audienceDepth) / 2]}
+              position={[(side * roomW) / 2, wallH / 2, (backZ + roomFrontZ) / 2]}
               rotation-y={-side * (Math.PI / 2)}
               material={roomWall}
               receiveShadow
               raycast={noRaycast}
             >
-              <planeGeometry args={[audienceDepth - backZ, wallH]} />
+              <planeGeometry args={[roomFrontZ - backZ, wallH]} />
             </mesh>
           ))}
           {/* Black masking legs on both sides of the stage. */}

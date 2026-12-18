@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { FixtureState } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { createEmptyProject } from '@core/model/defaults'
+import { CROWD_FRONT_Z } from '@core/anim/dance'
+import type { VenueKind } from '@core/model/types'
 import { beamProps, kelvinToRgb } from '../../src/renderer/src/three/beamProps'
 import { CAMERA_PRESETS, cameraPresets } from '../../src/renderer/src/three/cameraPresets'
 import { QUALITY_SETTINGS } from '../../src/renderer/src/three/quality'
@@ -115,6 +117,19 @@ describe('cameraPresets', () => {
     for (const v of Object.values(p)) {
       expect(v.target.z).toBeLessThanOrEqual(0)
       expect(v.target.z).toBeGreaterThanOrEqual(-stage.depth)
+    }
+  })
+
+  it('face sees the stage deck above a crowd up to 1.8 m tall', () => {
+    for (const venue of ['club', 'salle', 'plein-air'] as VenueKind[]) {
+      const st = createEmptyProject('t', venue).stage
+      const { position: cam } = cameraPresets(st).face
+      // Sightline from the camera to the centre of the deck (floor level).
+      const deckZ = -st.depth / 2
+      for (let z = CROWD_FRONT_Z; z < cam.z; z += 0.25) {
+        const h = (cam.y * (z - deckZ)) / (cam.z - deckZ)
+        expect(h).toBeGreaterThanOrEqual(1.8)
+      }
     }
   })
 

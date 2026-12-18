@@ -1,21 +1,23 @@
-import { memo, type Ref } from 'react'
+import { memo, useRef } from 'react'
 import * as THREE from 'three'
-import type { ThreeEvent } from '@react-three/fiber'
+import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { Outlines } from '@react-three/drei'
 import type { Instrument, Member } from '@core/model/types'
+import {
+  hashString,
+  musicianPose,
+  type DanceContextTracker,
+  type MusicianPoseInput,
+  type Pose
+} from '@core/anim/dance'
+import { projectStore } from '../store/projectStore'
+import { uiStore } from '../store/uiStore'
 import { SELECTION_COLOR } from './FixtureModel'
 import { sameMemberLook } from './sceneEquality'
 
 const CLOTHES = ['#2b2f3a', '#3a2328', '#1f3340', '#33302a', '#2a3a2c', '#402c3c']
-
-function hashString(s: string): number {
-  let h = 2166136261
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return h >>> 0
-}
+/** Head nod at headBob = 1, radians. */
+const HEAD_NOD = 0.28
 
 // Shared materials (flat shading for a stylised low-poly look).
 const skin = new THREE.MeshStandardMaterial({ color: '#b48b73', roughness: 0.7, flatShading: true })
@@ -228,21 +230,55 @@ function InstrumentModel({ instrument }: { instrument: Instrument }): React.JSX.
   }
 }
 
+/** Instruments strapped to the musician (they move with the body; stands stay on the floor). */
+function carried(instrument: Instrument): boolean {
+  return instrument === 'guitare' || instrument === 'basse'
+}
+
 interface Props {
   member: Member
   selected: boolean
   onSelect(id: string, additive: boolean): void
-  /** Root group, for animation (Task 12b). */
-  ref?: Ref<THREE.Group>
+  /** Song position → section energy, shared by the scene's animated figures. */
+  dance: DanceContextTracker
 }
 
-/** Stylised musician (facing +z when rotationY = 0, radians) with a simple instrument. */
-function MemberFigureImpl({ member, selected, onSelect, ref }: Props): React.JSX.Element {
-  const clothes = clothesMaterials[hashString(member.id) % clothesMaterials.length]
+/**
+ * Stylised musician (facing +z when rotationY = 0, radians) with a simple instrument. The body
+ * bounces, sways and nods to the beat at the playhead (see `musicianPose`).
+ */
+function MemberFigureImpl({ member, selected, onSelect, dance }: Props): React.JSX.Element {
+  const seed = hashString(member.id)
+  const clothes = clothesMaterials[seed % clothesMaterials.length]
   const seated = member.instrument === 'batterie'
   const hip = seated ? 0.36 : 0.92
   const shoulderY = seated ? 1.0 : 1.42
   const hands = handTargets(member.instrument, seated)
+
+  const body = useRef<THREE.Group>(null)
+  const head = useRef<THREE.Group>(null)
+  const scratch = useRef<{ input: MusicianPoseInput; pose: Pose }>({
+    input: { beat: 0, energy: 'moyenne', free: false, instrument: 'autre', seed: 0 },
+    pose: { lift: 0, sway: 0, armsUp: 0, headBob: 0 }
+  })
+
+  useFrame(() => {
+    const beat = uiStore.getState().playheadBeat
+    const ctx = dance.at(projectStore.getState().project.song, beat)
+    const { input, pose } = scratch.current
+    input.beat = beat
+    input.energy = ctx.energy
+    input.free = ctx.free
+    input.instrument = member.instrument
+    input.seed = seed
+    input.sec = ctx.sec
+    musicianPose(input, pose)
+    if (body.current) {
+      body.current.position.y = pose.lift
+      body.current.rotation.z = pose.sway
+    }
+    if (head.current) head.current.rotation.x = pose.headBob * HEAD_NOD
+  })
 
   const handleClick = (e: ThreeEvent<MouseEvent>): void => {
     e.stopPropagation()
@@ -251,7 +287,6 @@ function MemberFigureImpl({ member, selected, onSelect, ref }: Props): React.JSX
 
   return (
     <group
-      ref={ref}
       position={[member.position.x, member.position.y, member.position.z]}
       rotation-y={member.rotationY}
       onClick={handleClick}
@@ -263,89 +298,94 @@ function MemberFigureImpl({ member, selected, onSelect, ref }: Props): React.JSX
         document.body.style.cursor = ''
       }}
     >
-      {/* Legs */}
-      {[-1, 1].map((s) =>
-        seated ? (
-          <group key={s}>
+      <group ref={body}>
+        {/* Legs */}
+        {[-1, 1].map((s) =>
+          seated ? (
+            <group key={s}>
+              <Limb
+                from={[s * 0.1, hip, -0.02]}
+                to={[s * 0.13, hip + 0.04, 0.38]}
+                radius={0.075}
+                material={trousers}
+                castShadow
+              />
+              <Limb
+                from={[s * 0.13, hip + 0.04, 0.38]}
+                to={[s * 0.14, 0.06, 0.42]}
+                radius={0.065}
+                material={trousers}
+                castShadow
+              />
+            </group>
+          ) : (
             <Limb
-              from={[s * 0.1, hip, -0.02]}
-              to={[s * 0.13, hip + 0.04, 0.38]}
+              key={s}
+              from={[s * 0.1, hip, 0]}
+              to={[s * 0.12, 0.08, 0.01]}
               radius={0.075}
               material={trousers}
               castShadow
             />
-            <Limb
-              from={[s * 0.13, hip + 0.04, 0.38]}
-              to={[s * 0.14, 0.06, 0.42]}
-              radius={0.065}
-              material={trousers}
-              castShadow
-            />
-          </group>
-        ) : (
-          <Limb
-            key={s}
-            from={[s * 0.1, hip, 0]}
-            to={[s * 0.12, 0.08, 0.01]}
-            radius={0.075}
-            material={trousers}
-            castShadow
-          />
-        )
-      )}
-      {[-1, 1].map((s) => (
+          )
+        )}
+        {[-1, 1].map((s) => (
+          <mesh
+            key={`shoe${s}`}
+            position={[s * (seated ? 0.14 : 0.12), 0.04, seated ? 0.47 : 0.06]}
+            material={shoes}
+            raycast={noRaycast}
+          >
+            <boxGeometry args={[0.1, 0.08, 0.24]} />
+          </mesh>
+        ))}
+
+        {/* Torso */}
         <mesh
-          key={`shoe${s}`}
-          position={[s * (seated ? 0.14 : 0.12), 0.04, seated ? 0.47 : 0.06]}
-          material={shoes}
-          raycast={noRaycast}
+          position={[0, (hip + shoulderY) / 2 + 0.02, 0]}
+          scale={[1, 1, 0.68]}
+          material={clothes}
+          castShadow
         >
-          <boxGeometry args={[0.1, 0.08, 0.24]} />
+          <capsuleGeometry args={[0.18, shoulderY - hip - 0.22, 3, 8]} />
+          {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
         </mesh>
-      ))}
 
-      {/* Torso */}
-      <mesh
-        position={[0, (hip + shoulderY) / 2 + 0.02, 0]}
-        scale={[1, 1, 0.68]}
-        material={clothes}
-        castShadow
-      >
-        <capsuleGeometry args={[0.18, shoulderY - hip - 0.22, 3, 8]} />
-        {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
-      </mesh>
+        {/* Arms */}
+        <Limb
+          from={[0.22, shoulderY - 0.04, 0]}
+          to={hands.left}
+          radius={0.055}
+          material={clothes}
+          castShadow
+        />
+        <Limb
+          from={[-0.22, shoulderY - 0.04, 0]}
+          to={hands.right}
+          radius={0.055}
+          material={clothes}
+          castShadow
+        />
+        {[hands.left, hands.right].map((p, i) => (
+          <mesh key={`hand${i}`} position={p} material={skin}>
+            <icosahedronGeometry args={[0.045, 0]} />
+          </mesh>
+        ))}
 
-      {/* Arms */}
-      <Limb
-        from={[0.22, shoulderY - 0.04, 0]}
-        to={hands.left}
-        radius={0.055}
-        material={clothes}
-        castShadow
-      />
-      <Limb
-        from={[-0.22, shoulderY - 0.04, 0]}
-        to={hands.right}
-        radius={0.055}
-        material={clothes}
-        castShadow
-      />
-      {[hands.left, hands.right].map((p, i) => (
-        <mesh key={`hand${i}`} position={p} material={skin}>
-          <icosahedronGeometry args={[0.045, 0]} />
-        </mesh>
-      ))}
+        {/* Head, nodding around the neck */}
+        <group ref={head} position={[0, shoulderY + 0.02, 0]}>
+          <mesh position={[0, 0.04, 0]} material={skin}>
+            <cylinderGeometry args={[0.05, 0.06, 0.1, 8]} />
+          </mesh>
+          <mesh position={[0, 0.2, 0.01]} material={skin} castShadow>
+            <icosahedronGeometry args={[0.115, 1]} />
+            {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
+          </mesh>
+        </group>
 
-      {/* Head */}
-      <mesh position={[0, shoulderY + 0.06, 0]} material={skin}>
-        <cylinderGeometry args={[0.05, 0.06, 0.1, 8]} />
-      </mesh>
-      <mesh position={[0, shoulderY + 0.22, 0.01]} material={skin} castShadow>
-        <icosahedronGeometry args={[0.115, 1]} />
-        {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
-      </mesh>
-
-      <InstrumentModel instrument={member.instrument} />
+        {carried(member.instrument) && <InstrumentModel instrument={member.instrument} />}
+      </group>
+      {!carried(member.instrument) && <InstrumentModel instrument={member.instrument} />}
 
       {selected && (
         <mesh
@@ -368,5 +408,5 @@ export const MemberFigure = memo(
     sameMemberLook(a.member, b.member) &&
     a.selected === b.selected &&
     a.onSelect === b.onSelect &&
-    a.ref === b.ref
+    a.dance === b.dance
 )

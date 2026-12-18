@@ -13,7 +13,4 @@ export function backWallZ(stage: Stage): number {
   return -stage.depth - BACK_WALL_GAP
 }
 
-/** Width of the room (or of the outdoor ground) around a stage. */
-export function venueWidth(stage: Stage): number {
-  return Math.max(stage.width + 8, stage.width * 1.8)
-}
+export { venueWidth } from '@core/model/defaults'
