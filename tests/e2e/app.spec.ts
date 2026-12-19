@@ -5,8 +5,6 @@ import os from 'os'
 import path from 'path'
 import { clickTrackWav } from './helpers'
 
-test.setTimeout(120_000)
-
 let app: ElectronApplication
 let page: Page
 let tmpDir: string
@@ -32,8 +30,10 @@ async function fileMenu(item: string): Promise<void> {
 }
 
 test.beforeAll(async () => {
+  const mainEntry = path.join(__dirname, '../../out/main/index.js')
+  if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-e2e-'))
-  app = await electron.launch({ args: [path.join(__dirname, '../../out/main/index.js')] })
+  app = await electron.launch({ args: [mainEntry] })
   page = await app.firstWindow()
   // A dirty prompt must never block the run: answer "Ne pas enregistrer" and record the call.
   await app.evaluate(({ dialog }) => {
@@ -97,6 +97,7 @@ test('import, generate, save, new, reopen', async () => {
   // 7. new, then reopen
   await fileMenu('Nouveau')
   await expect(trackHeaders()).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Scène' })).toHaveAttribute('aria-selected', 'true')
   await stubOpen(showPath)
   await fileMenu('Ouvrir…')
   await expect(trackHeaders()).toHaveCount(trackCount, { timeout: 30_000 })
@@ -104,6 +105,7 @@ test('import, generate, save, new, reopen', async () => {
     'aria-selected',
     'true'
   )
+  await expect(page.getByTitle('Tempo local')).toHaveText('120 BPM')
   const prompts = await app.evaluate(
     () => (globalThis as unknown as { __unsavedPrompts: number }).__unsavedPrompts
   )
