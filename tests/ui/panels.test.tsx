@@ -443,19 +443,12 @@ describe('Library « Lieu » (fix round 1)', () => {
   })
 })
 
-describe('StepRail « Morceau » with a song (fix round 1)', () => {
-  it('asks « Remplacer le morceau actuel ? » before importing', () => {
+describe('StepRail « Morceau » with a song (fix round 1, changed by final review C1)', () => {
+  it('starts the import directly: the app asks before replacing (tests/ui/importFlow.test.tsx)', () => {
     projectStore.getState().loadFrom(fullProject(), null, null)
     const onImportSong = vi.fn()
     render(<StepRail onOpenLibrary={noop} onImportSong={onImportSong} onShowProgram={noop} />)
     fireEvent.click(screen.getByRole('button', { name: /Morceau/ }))
-    const dialog = screen.getByRole('dialog')
-    expect(dialog.getAttribute('aria-modal')).toBe('true')
-    expect(within(dialog).getByText('Remplacer le morceau actuel ?')).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }))
-    expect(onImportSong).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: /Morceau/ }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remplacer' }))
     expect(onImportSong).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog')).toBeNull()
   })

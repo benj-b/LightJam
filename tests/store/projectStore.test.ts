@@ -303,3 +303,95 @@ describe('projectStore last tab', () => {
     expect(st.getState().loadGeneration).toBe(g + 1)
   })
 })
+
+describe('projectStore song and audio history (final review C1)', () => {
+  const audioA = { name: 'a.wav', bytes: new Uint8Array([1]) }
+  const audioB = { name: 'b.wav', bytes: new Uint8Array([2]) }
+
+  it('undo and redo after setSong never leave the song and the audio mismatched', () => {
+    const st = createProjectStore()
+    st.getState().setSong({ ...makeSong(), title: 'A', audioFileName: 'a.wav' }, audioA)
+    st.getState().setSong({ ...makeSong(), title: 'B', audioFileName: 'b.wav' }, audioB)
+    st.getState().undo()
+    expect(st.getState().project.song!.title).toBe('A')
+    expect(st.getState().audio).toBe(audioA)
+    st.getState().undo()
+    expect(st.getState().project.song).toBeNull()
+    expect(st.getState().audio).toBeNull()
+    st.getState().redo()
+    st.getState().redo()
+    expect(st.getState().project.song!.title).toBe('B')
+    expect(st.getState().audio).toBe(audioB)
+  })
+})
+
+describe('projectStore batch (final review I7)', () => {
+  it('records a compound edit as one history entry', () => {
+    const st = createProjectStore()
+    const audio = { name: 'a.wav', bytes: new Uint8Array([1]) }
+    st.getState().batch(() => {
+      st.getState().setSong(makeSong(), audio)
+      st.getState().applyKit('debutant')
+      st.getState().regenerateProgram()
+    })
+    expect(st.getState().past).toHaveLength(1)
+    expect(st.getState().dirty).toBe(true)
+    expect(st.getState().project.program.tracks.length).toBeGreaterThan(0)
+    st.getState().undo()
+    expect(st.getState().project.song).toBeNull()
+    expect(st.getState().project.fixtures).toHaveLength(0)
+    expect(st.getState().audio).toBeNull()
+    st.getState().redo()
+    expect(st.getState().project.fixtures).toHaveLength(6)
+    expect(st.getState().audio).toBe(audio)
+  })
+
+  it('a batch that changes nothing adds no entry and leaves the project clean', () => {
+    const st = createProjectStore()
+    st.getState().batch(() => {
+      st.getState().removeFixture('nope')
+      st.getState().regenerateProgram()
+    })
+    expect(st.getState().past).toHaveLength(0)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('a throwing batch is rolled back and rethrows', () => {
+    const st = createProjectStore()
+    const before = st.getState().project
+    expect(() =>
+      st.getState().batch(() => {
+        st.getState().setStage({ haze: 0.9 })
+        throw new Error('boom')
+      })
+    ).toThrow('boom')
+    expect(st.getState().project).toBe(before)
+    expect(st.getState().past).toHaveLength(0)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('nested batches still give one entry', () => {
+    const st = createProjectStore()
+    st.getState().batch(() => {
+      st.getState().setStage({ haze: 0.1 })
+      st.getState().batch(() => st.getState().setStage({ haze: 0.2 }))
+    })
+    expect(st.getState().past).toHaveLength(1)
+  })
+})
+
+describe('projectStore track folding (final review I7)', () => {
+  it('toggleTrackExpanded is display-only: not dirty, no history, kept through undo', () => {
+    const st = createProjectStore()
+    const t = st.getState().addTrackFor({ kind: 'fixture', id: 'x' })
+    st.getState().markSaved(null)
+    const past = st.getState().past.length
+    st.getState().toggleTrackExpanded(t)
+    expect(st.getState().project.program.tracks[0].expanded).toBe(false)
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().past).toHaveLength(past)
+    st.getState().setStage({ haze: 0.9 })
+    st.getState().undo()
+    expect(st.getState().project.program.tracks[0].expanded).toBe(false)
+  })
+})

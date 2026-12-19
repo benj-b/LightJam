@@ -66,14 +66,17 @@ export async function correctTempo(bpm: number, deps: CorrectTempoDeps): Promise
   // decodeWav returns fresh samples: transferring them to the worker leaves the stored bytes intact.
   const mono = decodeWav(audio.bytes)
   const r = await deps.analyze(mono, { forcedBpm: clampBpm(bpm) })
-  const st = deps.store.getState()
-  st.updateSong({
-    grid: r.grid,
-    sections: r.sections,
-    energyPerBeat: r.energyPerBeat,
-    kicks: r.kicks,
-    mode: r.mode
+  // One undo step for the whole correction.
+  deps.store.getState().batch(() => {
+    const st = deps.store.getState()
+    st.updateSong({
+      grid: r.grid,
+      sections: r.sections,
+      energyPerBeat: r.energyPerBeat,
+      kicks: r.kicks,
+      mode: r.mode
+    })
+    st.regenerateProgram()
   })
-  st.regenerateProgram()
   deps.ui.getState().setLoop(null)
 }

@@ -13,9 +13,16 @@ interface Props {
   suggestedMood: MoodId
   defaultTitle: string
   onDone(r: SongAnswers): void
+  /** Aborts the import: the project is left untouched. */
+  onCancel(): void
 }
 
-export function SongQuestions({ suggestedMood, defaultTitle, onDone }: Props): React.JSX.Element {
+export function SongQuestions({
+  suggestedMood,
+  defaultTitle,
+  onDone,
+  onCancel
+}: Props): React.JSX.Element {
   const [kind, setKind] = useState<'reprise' | 'compo'>('reprise')
   const [title, setTitle] = useState(defaultTitle)
   const [artist, setArtist] = useState('')
@@ -27,7 +34,19 @@ export function SongQuestions({ suggestedMood, defaultTitle, onDone }: Props): R
   }
 
   return (
-    <form className="dialog" role="dialog" aria-modal="true" aria-label="Le morceau" onSubmit={submit}>
+    <form
+      className="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Le morceau"
+      onSubmit={submit}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          onCancel()
+        }
+      }}
+    >
       <fieldset>
         <label>
           <input type="radio" name="kind" checked={kind === 'reprise'} onChange={() => setKind('reprise')} />
@@ -62,6 +81,9 @@ export function SongQuestions({ suggestedMood, defaultTitle, onDone }: Props): R
           </label>
         ))}
       </fieldset>
+      <button type="button" onClick={onCancel}>
+        Annuler
+      </button>
       <button type="submit">Générer l&apos;éclairage</button>
     </form>
   )

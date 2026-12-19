@@ -1,7 +1,5 @@
-import { useState } from 'react'
 import type { Project } from '@core/model/types'
 import { useProjectStore } from '../../store/projectStore'
-import { ConfirmDialog } from './fields'
 import type { LibraryTab } from './Library'
 import './panels.css'
 
@@ -37,7 +35,7 @@ const LIBRARY_TAB: Partial<Record<StepId, LibraryTab>> = {
 
 interface Props {
   onOpenLibrary(tab: LibraryTab): void
-  /** Starts the audio import (file picker). */
+  /** Starts the audio import (the caller asks before replacing a song, then opens the file picker). */
   onImportSong(): void
   /** Brings the timeline into view. */
   onShowProgram(): void
@@ -53,15 +51,12 @@ export function StepRail({
   layout = 'column'
 }: Props): React.JSX.Element {
   const project = useProjectStore((s) => s.project)
-  const [confirmReplace, setConfirmReplace] = useState(false)
 
   const open = (id: StepId): void => {
     const tab = LIBRARY_TAB[id]
     if (tab) onOpenLibrary(tab)
-    else if (id === 'morceau') {
-      if (project.song) setConfirmReplace(true)
-      else onImportSong()
-    } else if (id === 'programmation') onShowProgram()
+    else if (id === 'morceau') onImportSong()
+    else if (id === 'programmation') onShowProgram()
   }
 
   return (
@@ -89,17 +84,6 @@ export function StepRail({
           )
         })}
       </ol>
-      {confirmReplace && (
-        <ConfirmDialog
-          message="Remplacer le morceau actuel ?"
-          confirmLabel="Remplacer"
-          onCancel={() => setConfirmReplace(false)}
-          onConfirm={() => {
-            setConfirmReplace(false)
-            onImportSong()
-          }}
-        />
-      )}
     </nav>
   )
 }

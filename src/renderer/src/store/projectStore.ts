@@ -15,13 +15,16 @@ export const MAX_HISTORY = 200
 
 export interface AudioData { name: string; bytes: Uint8Array }
 
+/** One undo step: the project and the song audio travel together, so they never mismatch. */
+export interface HistoryEntry { project: Project; audio: AudioData | null }
+
 export interface ProjectState {
   project: Project
   audio: AudioData | null
   filePath: string | null
   dirty: boolean
-  past: Project[]
-  future: Project[]
+  past: HistoryEntry[]
+  future: HistoryEntry[]
   /** Incremented by each `loadFrom`: lets the UI reset itself for the newly loaded project. */
   loadGeneration: number
 
@@ -54,12 +57,18 @@ export interface ProjectState {
   addKeyframe(trackId: Id, param: ParamId, kf: Keyframe): void
   updateKeyframe(id: Id, patch: Partial<Keyframe>): void
   removeKeyframe(id: Id): void
+  /** Display setting: neither dirty nor in the undo history (folding a track is not an edit). */
   toggleTrackExpanded(trackId: Id): void
   addTrackFor(target: Track['target']): Id
   /** Display setting: marks the project dirty but is not part of the undo history. */
   setQuality(q: Quality): void
   /** Remembers the open tab: neither dirty nor in the undo history (switching tabs is not an edit). */
   setLastTab(tab: TabId): void
+  /**
+   * Runs several actions as one undo step. Nothing is recorded when they change nothing;
+   * if `fn` throws, the project and the audio are restored and the error is rethrown.
+   */
+  batch(fn: () => void): void
   undo(): void
   redo(): void
   loadFrom(project: Project, audio: AudioData | null, filePath: string | null): void
@@ -88,10 +97,29 @@ function pruneTracks(p: Project): void {
   )
 }
 
-/** Returns `p` with the display settings (quality, last tab) of `current`: they are not undoable. */
+/**
+ * Returns `p` with the display settings of `current` (quality, last tab, folded tracks):
+ * they are not undoable.
+ */
 function keepDisplay(p: Project, current: Project): Project {
-  if (p.ui.quality === current.ui.quality && p.ui.lastTab === current.ui.lastTab) return p
-  return { ...p, ui: { ...current.ui } }
+  let out = p
+  if (p.ui.quality !== current.ui.quality || p.ui.lastTab !== current.ui.lastTab) {
+    out = { ...out, ui: { ...current.ui } }
+  }
+  const expanded = new Map(current.program.tracks.map((t) => [t.id, t.expanded]))
+  if (p.program.tracks.some((t) => expanded.has(t.id) && expanded.get(t.id) !== t.expanded)) {
+    out = {
+      ...out,
+      program: {
+        ...p.program,
+        tracks: p.program.tracks.map((t) => {
+          const e = expanded.get(t.id)
+          return e === undefined || e === t.expanded ? t : { ...t, expanded: e }
+        })
+      }
+    }
+  }
+  return out
 }
 
 function nextFreeAddress(p: Project): number {
@@ -139,18 +167,29 @@ function ensureLane(p: Project, trackId: Id, param: ParamId): Lane | null {
 
 export function createProjectStore(initial?: Project): ProjectStore {
   return createStore<ProjectState>()((set, get) => {
+    /** The open `batch`: its starting point, and whether an action changed the project. */
+    let tx: { base: HistoryEntry; dirty: boolean; changed: boolean } | null = null
+
+    const current = (): HistoryEntry => ({ project: get().project, audio: get().audio })
+
     /**
      * Applies `fn` to a deep copy of the project. Calling `cancel()` in `fn`
-     * aborts the change (no history entry, not dirty).
+     * aborts the change (no history entry, not dirty). Inside a `batch`, the
+     * history entry is recorded once, by the batch.
      */
     const mutate = (fn: (draft: Project) => void): boolean => {
-      const prev = get().project
-      const draft = structuredClone(prev)
+      const prev = current()
+      const draft = structuredClone(prev.project)
       try {
         fn(draft)
       } catch (e) {
         if (e === CANCELLED) return false
         throw e
+      }
+      if (tx) {
+        tx.changed = true
+        set({ project: draft, dirty: true })
+        return true
       }
       set((s) => ({
         project: draft,
@@ -252,8 +291,11 @@ export function createProjectStore(initial?: Project): ProjectStore {
       },
 
       setSong: (song, audio) => {
-        mutate((p) => { p.song = song ? structuredClone(song) : null })
-        set({ audio })
+        // One batch: the history entry holds the previous song with its audio.
+        get().batch(() => {
+          mutate((p) => { p.song = song ? structuredClone(song) : null })
+          set({ audio })
+        })
       },
       updateSong: (patch) => {
         mutate((p) => {
@@ -390,10 +432,18 @@ export function createProjectStore(initial?: Project): ProjectStore {
         })
       },
       toggleTrackExpanded: (trackId) => {
-        mutate((p) => {
-          const t = p.program.tracks.find((x) => x.id === trackId)
-          if (!t) return cancel()
-          t.expanded = !t.expanded
+        set((s) => {
+          const tracks = s.project.program.tracks
+          if (!tracks.some((t) => t.id === trackId)) return s
+          return {
+            project: {
+              ...s.project,
+              program: {
+                ...s.project.program,
+                tracks: tracks.map((t) => (t.id === trackId ? { ...t, expanded: !t.expanded } : t))
+              }
+            }
+          }
         })
       },
       addTrackFor: (target) => {
@@ -421,23 +471,48 @@ export function createProjectStore(initial?: Project): ProjectStore {
         )
       },
 
+      batch: (fn) => {
+        if (tx) {
+          fn()
+          return
+        }
+        const open = { base: current(), dirty: get().dirty, changed: false }
+        tx = open
+        try {
+          fn()
+        } catch (e) {
+          set({ project: open.base.project, audio: open.base.audio, dirty: open.dirty })
+          throw e
+        } finally {
+          tx = null
+        }
+        if (!open.changed) return
+        set((s) => ({ past: [...s.past, open.base].slice(-MAX_HISTORY), future: [] }))
+      },
+
       undo: () => {
-        const { past, project, future } = get()
+        const { past, future } = get()
         if (past.length === 0) return
+        const now = current()
+        const entry = past[past.length - 1]
         set({
-          project: keepDisplay(past[past.length - 1], project),
+          project: keepDisplay(entry.project, now.project),
+          audio: entry.audio,
           past: past.slice(0, -1),
-          future: [...future, project],
+          future: [...future, now],
           dirty: true
         })
       },
       redo: () => {
-        const { past, project, future } = get()
+        const { past, future } = get()
         if (future.length === 0) return
+        const now = current()
+        const entry = future[future.length - 1]
         set({
-          project: keepDisplay(future[future.length - 1], project),
+          project: keepDisplay(entry.project, now.project),
+          audio: entry.audio,
           future: future.slice(0, -1),
-          past: [...past, project].slice(-MAX_HISTORY),
+          past: [...past, now].slice(-MAX_HISTORY),
           dirty: true
         })
       },

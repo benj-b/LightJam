@@ -99,3 +99,22 @@ describe('correctTempo', () => {
     expect(ui.getState().loop).toEqual({ start: 2, end: 6 })
   })
 })
+
+describe('correctTempo history (final review I7)', () => {
+  it('one undo fully reverts a tempo correction', async () => {
+    const { store, ui } = fixture()
+    store.getState().regenerateProgram()
+    const before = store.getState().project
+    const past = store.getState().past.length
+    const result: AnalysisResult = {
+      durationSec: 4, grid: constantGrid(60, 4),
+      sections: [{ id: 'N', name: 'Partie 1', start: 0, end: 4, free: false }],
+      energyPerBeat: [0.1, 0.2, 0.3], kicks: [1], mode: 'mineur',
+      suggestedMood: 'sombre', bpm: 60, usedFallback: false
+    }
+    await correctTempo(60, { store, ui, analyze: vi.fn(async () => result) })
+    expect(store.getState().past).toHaveLength(past + 1)
+    store.getState().undo()
+    expect(store.getState().project).toEqual(before)
+  })
+})

@@ -17,12 +17,16 @@ import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
 import { confirmDiscardChanges, openProject, saveProject, saveProjectAs } from './ui/fileActions'
 import { isEditableTarget, isModalOpen } from './ui/timeline/actions'
+import { ConfirmDialog } from './ui/panels/fields'
 import { StageHost } from './ui/tabs/StageSlot'
 import { SceneTab } from './ui/tabs/SceneTab'
 import { StudioTab } from './ui/tabs/StudioTab'
 import { ProgrammingTab } from './ui/tabs/ProgrammingTab'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
+
+/** The answered song, waiting for the kit choice (stage without fixtures). */
+interface PendingSong { song: Song; audio: AudioFile }
 
 const NEW_PROJECT_NAME = 'Sans titre'
 
@@ -33,7 +37,9 @@ function App(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [usedFallback, setUsedFallback] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
-  const [song, setSong] = useState<Song | null>(null)
+  const [song, setSong] = useState<PendingSong | null>(null)
+  /** Resolves the « Remplacer le morceau actuel ? » question while it is shown. */
+  const [replaceAsk, setReplaceAsk] = useState<((ok: boolean) => void) | null>(null)
   const busy = useRef(false)
 
   // The open tab follows the loaded project, and is recorded in it.
@@ -82,23 +88,37 @@ function App(): React.JSX.Element {
     }
   }, [])
 
+  /**
+   * Before an import replaces the current song, asks once: the unsaved-changes prompt when
+   * the project is dirty, else « Remplacer le morceau actuel ? ». True when the import may go on.
+   */
+  const confirmReplaceSong = useCallback(async (): Promise<boolean> => {
+    const st = projectStore.getState()
+    if (!st.project.song) return true
+    if (st.dirty) return confirmDiscardChanges(setError)
+    return new Promise<boolean>((resolve) => setReplaceAsk(() => resolve))
+  }, [])
+
   const handleDrop = useCallback(
     async (file: File): Promise<void> => {
+      if (busy.current || isModalOpen()) return
       const name = baseName(file.name)
       if (!name.toLowerCase().endsWith('.wav')) {
         setError('Format audio non reconnu')
         return
       }
+      if (!(await confirmReplaceSong())) return
       await runImport({ name, bytes: new Uint8Array(await file.arrayBuffer()) })
     },
-    [runImport]
+    [runImport, confirmReplaceSong]
   )
   useWindowDrop(useCallback((f: File) => void handleDrop(f), [handleDrop]))
 
   const handleImportClick = useCallback(async (): Promise<void> => {
+    if (busy.current || !(await confirmReplaceSong())) return
     const picked = await window.api.pickAudio()
     if (picked) await runImport({ name: baseName(picked.name), bytes: picked.bytes })
-  }, [runImport])
+  }, [runImport, confirmReplaceSong])
 
   /** Forgets the import in progress and the notices of the previous project. */
   const resetImportState = (): void => {
@@ -163,10 +183,21 @@ function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const finishProgram = (kit: KitLevel | null): void => {
-    const st = projectStore.getState()
-    if (kit) st.applyKit(kit)
-    st.regenerateProgram()
+  /**
+   * Commits an import as one undo step. Over an existing song it starts a new project with
+   * the same rig, like « Nouveau morceau avec la même scène… » (no file path, new history).
+   */
+  const commitSong = ({ song: built, audio }: PendingSong, kit: KitLevel | null): void => {
+    const current = projectStore.getState().project
+    if (current.song) {
+      projectStore.getState().loadFrom(newSongProjectFromRig(current, NEW_PROJECT_NAME), null, null)
+    }
+    projectStore.getState().batch(() => {
+      const st = projectStore.getState()
+      st.setSong(built, audio)
+      if (kit) st.applyKit(kit)
+      st.regenerateProgram()
+    })
     setSong(null)
     setPending(null)
   }
@@ -187,10 +218,10 @@ function App(): React.JSX.Element {
       kicks: analysis.kicks,
       mode: analysis.mode
     }
-    const st = projectStore.getState()
-    st.setSong(built, audio)
-    if (st.project.fixtures.length === 0) setSong(built)
-    else finishProgram(null)
+    const answered: PendingSong = { song: built, audio }
+    // Without fixtures the kit is proposed first: nothing is committed until it is chosen.
+    if (projectStore.getState().project.fixtures.length === 0) setSong(answered)
+    else commitSong(answered, null)
   }
 
   return (
@@ -240,13 +271,28 @@ function App(): React.JSX.Element {
             suggestedMood={pending.analysis.suggestedMood}
             defaultTitle={stripExtension(pending.audio.name)}
             onDone={handleAnswers}
+            onCancel={() => setPending(null)}
           />
         </div>
       )}
       {song && (
         <div className="app-modal">
-          <KitProposal suggested={suggestKitLevel(venue)} onChoose={finishProgram} />
+          <KitProposal suggested={suggestKitLevel(venue)} onChoose={(kit) => commitSong(song, kit)} />
         </div>
+      )}
+      {replaceAsk && (
+        <ConfirmDialog
+          message="Remplacer le morceau actuel ?"
+          confirmLabel="Remplacer"
+          onCancel={() => {
+            setReplaceAsk(null)
+            replaceAsk(false)
+          }}
+          onConfirm={() => {
+            setReplaceAsk(null)
+            replaceAsk(true)
+          }}
+        />
       )}
     </div>
   )

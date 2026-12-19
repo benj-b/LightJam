@@ -24,7 +24,7 @@ export function toggleSectionLoop(project: ProjectStore, ui: UiStore): void {
 }
 
 /**
- * Deletes the selected clips and keyframes (one undo step) and the selected sections.
+ * Deletes the selected clips, keyframes and sections as one undo step.
  * Returns false when the selection holds nothing deletable.
  */
 export function deleteSelection(project: ProjectStore, ui: UiStore): boolean {
@@ -34,6 +34,20 @@ export function deleteSelection(project: ProjectStore, ui: UiStore): boolean {
   const sections = sel.filter((s) => s.kind === 'section').map((s) => s.id)
   if (clips.size === 0 && keyframes.size === 0 && sections.length === 0) return false
 
+  project.getState().batch(() => deleteFrom(project, clips, keyframes, sections))
+
+  ui.getState().select(
+    sel.filter((s) => s.kind !== 'clip' && s.kind !== 'keyframe' && s.kind !== 'section')
+  )
+  return true
+}
+
+function deleteFrom(
+  project: ProjectStore,
+  clips: Set<string>,
+  keyframes: Set<string>,
+  sections: string[]
+): void {
   if (clips.size > 0 || keyframes.size > 0) {
     const program = structuredClone(project.getState().project.program)
     let changed = false
@@ -49,11 +63,6 @@ export function deleteSelection(project: ProjectStore, ui: UiStore): boolean {
     if (changed) project.getState().setProgram(program)
   }
   for (const id of sections) project.getState().removeSection(id)
-
-  ui.getState().select(
-    sel.filter((s) => s.kind !== 'clip' && s.kind !== 'keyframe' && s.kind !== 'section')
-  )
-  return true
 }
 
 /** Shown when the song audio cannot be decoded for playback. */
