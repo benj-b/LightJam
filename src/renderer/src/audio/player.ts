@@ -1,0 +1,82 @@
+/** Audio playback of the song (Web Audio); positions are in seconds. */
+export interface Player {
+  load(bytes: Uint8Array): Promise<void>
+  play(fromSec: number): void
+  pause(): void
+  currentSec(): number
+  onEnded(cb: () => void): void
+}
+
+export function createPlayer(makeContext: () => AudioContext = () => new AudioContext()): Player {
+  let ctx: AudioContext | null = null
+  let buffer: AudioBuffer | null = null
+  let source: AudioBufferSourceNode | null = null
+  /** Context time at which the current source started, and the song position it started from. */
+  let startedAt = 0
+  let startOffset = 0
+  let pausedAt = 0
+  let loadToken = 0
+  const endedCallbacks: (() => void)[] = []
+
+  const stopSource = (): void => {
+    const s = source
+    if (!s) return
+    source = null
+    s.onended = null
+    try {
+      s.stop()
+    } catch {
+      /* already stopped */
+    }
+    s.disconnect()
+  }
+
+  const currentSec = (): number => {
+    if (!source || !ctx || !buffer) return pausedAt
+    return Math.min(startOffset + ctx.currentTime - startedAt, buffer.duration)
+  }
+
+  return {
+    async load(bytes) {
+      stopSource()
+      buffer = null
+      pausedAt = 0
+      const token = ++loadToken
+      ctx ??= makeContext()
+      // decodeAudioData detaches the buffer it is given: decode a copy, never the stored bytes.
+      const decoded = await ctx.decodeAudioData(bytes.slice().buffer)
+      if (token === loadToken) buffer = decoded
+    },
+
+    play(fromSec) {
+      if (!ctx || !buffer) return
+      stopSource()
+      if (ctx.state === 'suspended') void ctx.resume()
+      const from = Math.min(Math.max(0, fromSec), buffer.duration)
+      const src = ctx.createBufferSource()
+      src.buffer = buffer
+      src.connect(ctx.destination)
+      src.onended = (): void => {
+        if (source !== src) return
+        source = null
+        pausedAt = buffer?.duration ?? 0
+        for (const cb of endedCallbacks) cb()
+      }
+      src.start(0, from)
+      source = src
+      startedAt = ctx.currentTime
+      startOffset = from
+    },
+
+    pause() {
+      pausedAt = currentSec()
+      stopSource()
+    },
+
+    currentSec,
+
+    onEnded(cb) {
+      endedCallbacks.push(cb)
+    }
+  }
+}

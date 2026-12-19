@@ -12,6 +12,7 @@ import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
 import { confirmDiscardChanges, openProject, saveProject } from './ui/fileActions'
 import { StageView } from './three/StageView'
+import { Timeline } from './ui/timeline/Timeline'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
 
@@ -145,8 +146,11 @@ function App(): React.JSX.Element {
         />
       )}
       {song && <KitProposal suggested={suggestKitLevel(venue)} onChoose={finishProgram} />}
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div style={{ flex: 55, minHeight: 0 }}>
         <StageView showCameraButtons />
+      </div>
+      <div style={{ flex: 45, minHeight: 0, display: 'flex' }}>
+        <Timeline />
       </div>
     </div>
   )

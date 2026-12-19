@@ -1,10 +1,14 @@
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import type { MonoAudio } from '@core/analysis/wav'
+import type { AnalysisRequest } from './analysisWorker'
 
 type WorkerReply = { ok: true; result: AnalysisResult } | { ok: false; message: string }
 
 /** Runs the analysis in a dedicated worker; the samples buffer is transferred. */
-export function analyzeInWorker(audio: MonoAudio): Promise<AnalysisResult> {
+export function analyzeInWorker(
+  audio: MonoAudio,
+  opts?: { forcedBpm?: number }
+): Promise<AnalysisResult> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./analysisWorker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = (e: MessageEvent<WorkerReply>): void => {
@@ -16,6 +20,7 @@ export function analyzeInWorker(audio: MonoAudio): Promise<AnalysisResult> {
       worker.terminate()
       reject(new Error(e.message || "Échec de l'analyse"))
     }
-    worker.postMessage(audio, [audio.samples.buffer])
+    const request: AnalysisRequest = { audio, opts }
+    worker.postMessage(request, [audio.samples.buffer])
   })
 }

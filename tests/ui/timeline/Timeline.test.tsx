@@ -1,0 +1,287 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { Timeline } from '../../../src/renderer/src/ui/timeline/Timeline'
+import { projectStore } from '../../../src/renderer/src/store/projectStore'
+import { uiStore } from '../../../src/renderer/src/store/uiStore'
+import { createEmptyProject } from '@core/model/defaults'
+import { constantGrid } from '@core/time/beatGrid'
+import type { Project } from '@core/model/types'
+
+function testProject(): Project {
+  const p = createEmptyProject('Test')
+  p.fixtures = [{
+    id: 'F1', typeId: 'par-led', name: 'PAR 1', role: 'face', position: { x: 0, y: 3, z: 0 },
+    aim: { pan: 0, tilt: -90 }, mount: 'pont', dmx: { universe: 1, address: 1, modeId: '7ch' }
+  }]
+  p.groups = [{ id: 'G1', name: 'Face', fixtureIds: ['F1'] }]
+  p.song = {
+    kind: 'compo', title: 't', artist: null, mood: 'energique', audioFileName: 'a.wav',
+    durationSec: 60, grid: constantGrid(120, 60),
+    sections: [
+      { id: 'S1', name: 'Intro', start: 0, end: 16, free: false },
+      { id: 'S2', name: 'Couplet', start: 16, end: 48, free: false }
+    ],
+    energyPerBeat: [], kicks: [], mode: 'majeur'
+  }
+  p.program = {
+    tracks: [{
+      id: 'T1', target: { kind: 'group', id: 'G1' }, expanded: true,
+      lanes: [{
+        param: 'intensity',
+        clips: [{ id: 'C1', effectId: 'niveau', start: 4, length: 4, params: { level: 1 } }],
+        keyframes: [{ id: 'K1', beat: 20, value: 0.5, curve: 'linear' }]
+      }]
+    }]
+  }
+  return p
+}
+
+function clipOf(id: string) {
+  return projectStore.getState().project.program.tracks[0].lanes
+    .flatMap((l) => l.clips).find((c) => c.id === id)
+}
+
+function el(selector: string): Element {
+  const found = document.querySelector(selector)
+  if (!found) throw new Error(`missing ${selector}`)
+  return found
+}
+
+beforeEach(() => {
+  projectStore.getState().loadFrom(testProject(), null, null)
+  uiStore.setState({ selection: [], playheadBeat: 0, playing: false, loop: null, snap: 'beat', timelineZoom: 24 })
+})
+afterEach(cleanup)
+
+describe('Timeline', () => {
+  it('shows the bars, the sections and the track named after its group', () => {
+    render(<Timeline />)
+    expect(screen.getByText('Intro')).toBeTruthy()
+    expect(screen.getByText('Couplet')).toBeTruthy()
+    expect(screen.getByText('Face')).toBeTruthy()
+    expect(screen.getByText('Intensité')).toBeTruthy()
+    expect(document.querySelectorAll('[data-bar]').length).toBeGreaterThan(0)
+  })
+
+  it('drags a clip by +3.4 beats with beat snap → start + 3, one undo step', () => {
+    render(<Timeline />)
+    const clip = el('[data-clip-id="C1"]')
+    fireEvent.pointerDown(clip, { clientX: 100, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(clip, { clientX: 140, pointerId: 1 })
+    // Preview only: the store is not touched during the drag.
+    expect(clipOf('C1')!.start).toBe(4)
+    fireEvent.pointerMove(clip, { clientX: 181.6, pointerId: 1 })
+    fireEvent.pointerUp(clip, { clientX: 181.6, pointerId: 1 })
+    expect(clipOf('C1')!.start).toBe(7)
+    expect(clipOf('C1')!.length).toBe(4)
+    expect(projectStore.getState().past).toHaveLength(1)
+  })
+
+  it('resizes a clip from its right edge with snapping', () => {
+    render(<Timeline />)
+    const handle = el('[data-clip-id="C1"] [data-handle="end"]')
+    fireEvent.pointerDown(handle, { clientX: 200, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: 250, pointerId: 1 })
+    fireEvent.pointerUp(handle, { clientX: 250, pointerId: 1 })
+    expect(clipOf('C1')).toMatchObject({ start: 4, length: 6 })
+  })
+
+  it('selects a clip on click and Suppr deletes it', () => {
+    render(<Timeline />)
+    const clip = el('[data-clip-id="C1"]')
+    fireEvent.pointerDown(clip, { clientX: 100, button: 0, pointerId: 1 })
+    fireEvent.pointerUp(clip, { clientX: 100, pointerId: 1 })
+    expect(uiStore.getState().selection).toEqual([{ kind: 'clip', id: 'C1' }])
+    expect(el('[data-clip-id="C1"]').getAttribute('data-selected')).toBe('true')
+    fireEvent.keyDown(window, { key: 'Delete' })
+    expect(clipOf('C1')).toBeUndefined()
+    expect(document.querySelector('[data-clip-id="C1"]')).toBeNull()
+  })
+
+  it('renames a section after a double-click on its name', () => {
+    render(<Timeline />)
+    fireEvent.doubleClick(screen.getByText('Intro'))
+    const input = screen.getByDisplayValue('Intro') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'Pont' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(projectStore.getState().project.song!.sections[0].name).toBe('Pont')
+    expect(screen.getByText('Pont')).toBeTruthy()
+  })
+
+  it('Escape cancels a section rename', () => {
+    render(<Timeline />)
+    fireEvent.doubleClick(screen.getByText('Intro'))
+    const input = screen.getByDisplayValue('Intro')
+    fireEvent.change(input, { target: { value: 'Pont' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(projectStore.getState().project.song!.sections[0].name).toBe('Intro')
+    expect(screen.queryByDisplayValue('Pont')).toBeNull()
+  })
+
+  it('Ctrl+Z undoes and Ctrl+Y redoes', () => {
+    render(<Timeline />)
+    const clip = el('[data-clip-id="C1"]')
+    fireEvent.pointerDown(clip, { clientX: 100, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(clip, { clientX: 181.6, pointerId: 1 })
+    fireEvent.pointerUp(clip, { clientX: 181.6, pointerId: 1 })
+    expect(clipOf('C1')!.start).toBe(7)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(clipOf('C1')!.start).toBe(4)
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
+    expect(clipOf('C1')!.start).toBe(7)
+  })
+
+  it('ignores shortcuts typed in an input', () => {
+    render(<Timeline />)
+    uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
+    fireEvent.doubleClick(screen.getByText('Intro'))
+    fireEvent.keyDown(screen.getByDisplayValue('Intro'), { key: 'Delete' })
+    expect(clipOf('C1')).toBeDefined()
+  })
+
+  it('Suppr deletes selected keyframes and sections', () => {
+    render(<Timeline />)
+    uiStore.getState().select([{ kind: 'keyframe', id: 'K1' }, { kind: 'section', id: 'S2' }, { kind: 'group', id: 'G1' }])
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    const p = projectStore.getState().project
+    expect(p.program.tracks[0].lanes[0].keyframes).toEqual([])
+    expect(p.song!.sections.map((s) => s.id)).toEqual(['S1'])
+    expect(uiStore.getState().selection).toEqual([{ kind: 'group', id: 'G1' }])
+  })
+
+  it('Space is captured for play/pause, except in a text field', () => {
+    render(<Timeline />)
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(false) // default prevented
+    fireEvent.doubleClick(screen.getByText('Intro'))
+    expect(fireEvent.keyDown(screen.getByDisplayValue('Intro'), { key: ' ', code: 'Space' })).toBe(true)
+  })
+
+  it('clicking a track header selects its group in uiStore', () => {
+    render(<Timeline />)
+    fireEvent.click(screen.getByText('Face'))
+    expect(uiStore.getState().selection).toEqual([{ kind: 'group', id: 'G1' }])
+  })
+
+  it('double-click on an empty lane offers the compatible effects and adds a one-bar clip', () => {
+    render(<Timeline />)
+    const lane = el('[data-lane="T1:intensity"]')
+    fireEvent.doubleClick(lane, { clientX: 24 * 13.2 })
+    expect(screen.getByRole('menuitem', { name: 'Montée' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Couleur fixe' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Montée' }))
+    const clips = projectStore.getState().project.program.tracks[0].lanes[0].clips
+    expect(clips).toHaveLength(2)
+    expect(clips[1]).toMatchObject({ effectId: 'montee', start: 13, length: 4, params: { from: 0, to: 1 } })
+  })
+
+  it('Alt+click on a lane adds a keyframe at the snapped beat', () => {
+    render(<Timeline />)
+    const lane = el('[data-lane="T1:intensity"]')
+    fireEvent.pointerDown(lane, { clientX: 24 * 30.4, altKey: true, button: 0, pointerId: 1 })
+    const kfs = projectStore.getState().project.program.tracks[0].lanes[0].keyframes
+    expect(kfs).toHaveLength(2)
+    expect(kfs[1].beat).toBe(30)
+    expect(kfs[1].value).toBe(0.5) // evaluated value after the existing keyframe
+    expect(kfs[1].curve).toBe('linear')
+  })
+
+  it('right-click on a keyframe changes its curve', () => {
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-keyframe-id="K1"]'), { clientX: 480, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Palier' }))
+    expect(projectStore.getState().project.program.tracks[0].lanes[0].keyframes[0].curve).toBe('step')
+  })
+
+  it('drags a keyframe in time as one undo step', () => {
+    render(<Timeline />)
+    const kf = el('[data-keyframe-id="K1"]')
+    fireEvent.pointerDown(kf, { clientX: 480, clientY: 10, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(kf, { clientX: 480 + 24 * 2.2, clientY: 10, pointerId: 1 })
+    fireEvent.pointerUp(kf, { clientX: 480 + 24 * 2.2, clientY: 10, pointerId: 1 })
+    const k = projectStore.getState().project.program.tracks[0].lanes[0].keyframes[0]
+    expect(k.beat).toBe(22)
+    expect(k.value).toBe(0.5)
+    expect(projectStore.getState().past).toHaveLength(1)
+  })
+
+  it('section context menu: Couper ici, Section sans tempo', () => {
+    render(<Timeline />)
+    const section = el('[data-section-id="S2"]')
+    fireEvent.contextMenu(section, { clientX: 24 * 32, clientY: 5 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Couper ici' }))
+    let sections = projectStore.getState().project.song!.sections
+    expect(sections.map((s) => [s.start, s.end])).toEqual([[0, 16], [16, 32], [32, 48]])
+    fireEvent.contextMenu(el('[data-section-id="S1"]'), { clientX: 24 * 4, clientY: 5 })
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Section sans tempo' }))
+    sections = projectStore.getState().project.song!.sections
+    expect(sections[0].free).toBe(true)
+  })
+
+  it('drags a section boundary with snapping', () => {
+    render(<Timeline />)
+    const handle = el('[data-boundary="S2"]')
+    fireEvent.pointerDown(handle, { clientX: 384, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: 384 + 24 * 3.7, pointerId: 1 })
+    fireEvent.pointerUp(handle, { clientX: 384 + 24 * 3.7, pointerId: 1 })
+    const sections = projectStore.getState().project.song!.sections
+    expect(sections[0].end).toBe(20)
+    expect(sections[1].start).toBe(20)
+  })
+
+  it('clicking the ruler moves the playhead; Shift+drag sets the loop', () => {
+    render(<Timeline />)
+    const ruler = el('[data-ruler]')
+    fireEvent.pointerDown(ruler, { clientX: 24 * 9.2, button: 0, pointerId: 1 })
+    fireEvent.pointerUp(ruler, { clientX: 24 * 9.2, pointerId: 1 })
+    expect(uiStore.getState().playheadBeat).toBe(9)
+    fireEvent.pointerDown(ruler, { clientX: 24 * 3.9, shiftKey: true, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(ruler, { clientX: 24 * 12.2, shiftKey: true, pointerId: 1 })
+    fireEvent.pointerUp(ruler, { clientX: 24 * 12.2, shiftKey: true, pointerId: 1 })
+    expect(uiStore.getState().loop).toEqual({ start: 4, end: 12 })
+  })
+
+  it('snap toolbar switches the snap mode', () => {
+    render(<Timeline />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Mesure' }))
+    expect(uiStore.getState().snap).toBe('bar')
+    fireEvent.click(screen.getByRole('radio', { name: '½ temps' }))
+    expect(uiStore.getState().snap).toBe('half')
+  })
+
+  it('tempo lane menu adds a ×2 tempo marker and changes the meter', () => {
+    render(<Timeline />)
+    const lane = el('[data-tempo-lane]')
+    fireEvent.contextMenu(lane, { clientX: 24 * 8.3, clientY: 5 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marqueur de tempo…' }))
+    fireEvent.click(screen.getByRole('button', { name: '×2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    expect(projectStore.getState().project.song!.grid.tempoMarkers).toMatchObject([{ atBeat: 8, ratio: 2 }])
+
+    fireEvent.contextMenu(lane, { clientX: 24 * 8.3, clientY: 5 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Changer la mesure ici…' }))
+    fireEvent.change(screen.getByLabelText('Temps par mesure'), { target: { value: '6' } })
+    fireEvent.change(screen.getByLabelText('Unité'), { target: { value: '8' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    expect(projectStore.getState().project.song!.grid.meters).toEqual([
+      { atBeat: 0, beatsPerBar: 4, denominator: 4 },
+      { atBeat: 8, beatsPerBar: 6, denominator: 8 }
+    ])
+  })
+
+  it('tempo correction dialog clamps, doubles and asks for confirmation', () => {
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-tempo-lane]'), { clientX: 10, clientY: 5 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Corriger le tempo…' }))
+    const input = screen.getByLabelText('Tempo (BPM)') as HTMLInputElement
+    expect(input.value).toBe('120')
+    fireEvent.click(screen.getByRole('button', { name: '×2' }))
+    expect(input.value).toBe('240')
+    fireEvent.click(screen.getByRole('button', { name: '×2' }))
+    expect(input.value).toBe('300')
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    expect(screen.getByText("La grille et les sections seront recalculées et l'éclairage régénéré.")).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }))
+    expect(screen.queryByLabelText('Tempo (BPM)')).toBeNull()
+  })
+})

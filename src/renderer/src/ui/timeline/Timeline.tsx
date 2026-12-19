@@ -1,0 +1,422 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Beat, BeatGrid, Song } from '@core/model/types'
+import { barAt, barStartBeat, snapBeat } from '@core/time/beatGrid'
+import { projectStore, useProjectStore } from '../../store/projectStore'
+import { uiStore, useUiStore, type SnapMode } from '../../store/uiStore'
+import { getTransport } from '../../audio/transport'
+import { gridEndBeat, visibleBars, xToBeat, type TimelineView } from './geometry'
+import {
+  TimelineContext,
+  type DialogState,
+  type MenuEntry,
+  type TimelineContextValue
+} from './context'
+import { deleteSelection, isEditableTarget } from './actions'
+import { estimateBpm } from './tempoFix'
+import { ContextMenu } from './ContextMenu'
+import { TimelineDialog } from './TimelineDialogs'
+import { Ruler } from './Ruler'
+import { SectionsLane } from './SectionsLane'
+import { TempoLane } from './TempoLane'
+import { Waveform } from './Waveform'
+import { TrackList } from './TrackList'
+import { Playhead, PositionReadout } from './Playhead'
+import './timeline.css'
+
+interface Props {
+  /** Height in pixels; fills the parent when omitted. */
+  height?: number
+  compact?: boolean
+}
+
+const SIZES = {
+  normal: { head: 168, ruler: 24, sections: 26, tempo: 20, wave: 56, lane: 30 },
+  compact: { head: 124, ruler: 20, sections: 22, tempo: 18, wave: 34, lane: 22 }
+}
+const MIN_ZOOM = 2
+const MAX_ZOOM = 400
+/** Free space after the song end, in beats. */
+const TAIL_BEATS = 8
+/** Width assumed until the lane area can be measured (and in jsdom). */
+const DEFAULT_WIDTH = 1000
+
+const SNAP_OPTIONS: [SnapMode, string][] = [
+  ['off', 'Off'],
+  ['beat', 'Temps'],
+  ['half', '½ temps'],
+  ['bar', 'Mesure']
+]
+
+/** DAW-like timeline: ruler, sections, tempo/meter, waveform and tracks. */
+export function Timeline({ height, compact = false }: Props): React.JSX.Element {
+  const song = useProjectStore((s) => s.project.song)
+  // The transport loads the audio as soon as it is in the store, so Play works on first press.
+  useEffect(() => {
+    getTransport()
+  }, [])
+  const style = { height: height ?? '100%' }
+  if (!song) {
+    return (
+      <div className="tl tl-empty" style={style}>
+        Aucun morceau : importe un fichier WAV pour programmer la lumière.
+      </div>
+    )
+  }
+  return <TimelineBody song={song} compact={compact} style={style} />
+}
+
+function TimelineBody({
+  song,
+  compact,
+  style
+}: {
+  song: Song
+  compact: boolean
+  style: React.CSSProperties
+}): React.JSX.Element {
+  const size = compact ? SIZES.compact : SIZES.normal
+  const grid = song.grid
+  const zoom = useUiStore((s) => s.timelineZoom)
+  const snapMode = useUiStore((s) => s.snap)
+
+  const originRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const tracksRef = useRef<HTMLDivElement>(null)
+  const hscrollRef = useRef<HTMLDivElement>(null)
+
+  const [width, setWidth] = useState(DEFAULT_WIDTH)
+  const [scrollBeat, setScrollBeat] = useState(0)
+  const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[] } | null>(null)
+  const [dialog, setDialog] = useState<DialogState | null>(null)
+
+  const totalBeats = gridEndBeat(grid) + TAIL_BEATS
+  const maxScroll = Math.max(0, totalBeats - width / zoom)
+  const scroll = Math.min(scrollBeat, maxScroll)
+  const view = useMemo<TimelineView>(() => ({ zoom, scrollBeat: scroll }), [zoom, scroll])
+
+  // Latest values for the window/wheel listeners registered once.
+  const live = useRef({ maxScroll, dialogOpen: false })
+  useLayoutEffect(() => {
+    live.current = { maxScroll, dialogOpen: dialog !== null || menu !== null }
+  })
+
+  const setScroll = useCallback((next: Beat | ((prev: Beat) => Beat)): void => {
+    setScrollBeat((prev) => {
+      const b = typeof next === 'function' ? next(Math.min(prev, live.current.maxScroll)) : next
+      return Math.min(Math.max(0, b), live.current.maxScroll)
+    })
+  }, [])
+
+  // Lane area width.
+  useLayoutEffect(() => {
+    const el = originRef.current
+    if (!el) return
+    const measure = (): void => {
+      if (el.clientWidth > 0) setWidth(el.clientWidth)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const zoomAround = useCallback(
+    (factor: number, x: number): void => {
+      const z = uiStore.getState().timelineZoom
+      const nz = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * factor))
+      if (nz === z) return
+      uiStore.getState().setZoom(nz)
+      live.current.maxScroll = Math.max(
+        0,
+        totalBeats - (originRef.current?.clientWidth || DEFAULT_WIDTH) / nz
+      )
+      setScroll((prev) => x / z + prev - x / nz)
+    },
+    [setScroll, totalBeats]
+  )
+
+  // Wheel: Ctrl = zoom around the pointer, Shift (or horizontal wheel) = scroll in time,
+  // plain wheel scrolls the tracks vertically (and in time over the top rows).
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent): void => {
+      const left = originRef.current?.getBoundingClientRect().left ?? 0
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        zoomAround(e.deltaY < 0 ? 1.15 : 1 / 1.15, Math.max(0, e.clientX - left))
+        return
+      }
+      const overTracks = tracksRef.current?.contains(e.target as Node) ?? false
+      const horizontal = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !overTracks
+      if (!horizontal) return
+      e.preventDefault()
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+      setScroll((prev) => prev + delta / uiStore.getState().timelineZoom)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [zoomAround, setScroll])
+
+  // Native horizontal scrollbar mirrors scrollBeat.
+  useEffect(() => {
+    const el = hscrollRef.current
+    if (el && Math.abs(el.scrollLeft - scroll * zoom) > 1) el.scrollLeft = scroll * zoom
+  }, [scroll, zoom])
+
+  // Keyboard shortcuts (ignored while typing or while a menu/dialog is open).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (isEditableTarget(e.target) || live.current.dialogOpen) return
+      const st = projectStore.getState()
+      const key = e.key.toLowerCase()
+      if (e.ctrlKey || e.metaKey) {
+        if (key === 'z') {
+          e.preventDefault()
+          if (e.shiftKey) st.redo()
+          else st.undo()
+        } else if (key === 'y') {
+          e.preventDefault()
+          st.redo()
+        }
+        return
+      }
+      if (e.altKey) return
+      if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault()
+        getTransport().toggle()
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (deleteSelection(projectStore, uiStore)) e.preventDefault()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const bpm = useMemo(() => Math.round(estimateBpm(grid)), [grid])
+  const snap = useCallback((b: Beat) => snapBeat(grid, b, snapMode), [grid, snapMode])
+  const beatAt = useCallback(
+    (clientX: number) =>
+      xToBeat(clientX - (originRef.current?.getBoundingClientRect().left ?? 0), view),
+    [view]
+  )
+  const openMenu = useCallback((at: { clientX: number; clientY: number }, entries: MenuEntry[]) => {
+    setMenu({ x: at.clientX, y: at.clientY, entries })
+  }, [])
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const onFollow = useCallback((beat: Beat) => setScroll(beat - 1), [setScroll])
+
+  const ctx = useMemo<TimelineContextValue>(
+    () => ({
+      view,
+      width,
+      grid,
+      laneHeight: size.lane,
+      snap,
+      beatAt,
+      openMenu,
+      openDialog: setDialog
+    }),
+    [view, width, grid, size.lane, snap, beatAt, openMenu]
+  )
+
+  return (
+    <TimelineContext.Provider value={ctx}>
+      <div
+        className={`tl${compact ? ' tl-compact' : ''}`}
+        style={{ ...style, '--tl-head': `${size.head}px` } as React.CSSProperties}
+      >
+        <Toolbar grid={grid} song={song} onZoom={(f) => zoomAround(f, width / 2)} />
+        <div className="tl-body" ref={bodyRef}>
+          <GridLines grid={grid} view={view} width={width} />
+          <div className="tl-row tl-top" style={{ height: size.ruler }}>
+            <div className="tl-head">Mesures</div>
+            <div className="tl-content" ref={originRef}>
+              <Ruler />
+            </div>
+          </div>
+          <div className="tl-row tl-top" style={{ height: size.sections }}>
+            <div className="tl-head">Sections</div>
+            <div className="tl-content">
+              <SectionsLane sections={song.sections} />
+            </div>
+          </div>
+          <div className="tl-row tl-top" style={{ height: size.tempo }}>
+            <div className="tl-head">
+              <button
+                type="button"
+                className="tl-bpm"
+                title="Corriger le tempo…"
+                onClick={() => setDialog({ kind: 'tempo' })}
+              >
+                {bpm} BPM
+              </button>
+            </div>
+            <div className="tl-content">
+              <TempoLane grid={grid} />
+            </div>
+          </div>
+          <div className="tl-row" style={{ height: size.wave }}>
+            <div className="tl-head">Audio</div>
+            <div className="tl-content">
+              <Waveform height={size.wave} />
+            </div>
+          </div>
+          <div className="tl-tracks" ref={tracksRef}>
+            <TrackList />
+          </div>
+          <div className="tl-overlay">
+            <Playhead view={view} width={width} onFollow={onFollow} />
+          </div>
+        </div>
+        <div
+          className="tl-hscroll"
+          ref={hscrollRef}
+          onScroll={(e) => {
+            const b = e.currentTarget.scrollLeft / zoom
+            if (Math.abs(b - scroll) * zoom > 1) setScroll(b)
+          }}
+        >
+          <div style={{ width: totalBeats * zoom, height: 1 }} />
+        </div>
+        {menu && <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={closeMenu} />}
+        {dialog && <TimelineDialog dialog={dialog} grid={grid} onClose={() => setDialog(null)} />}
+      </div>
+    </TimelineContext.Provider>
+  )
+}
+
+function Toolbar({
+  grid,
+  song,
+  onZoom
+}: {
+  grid: BeatGrid
+  song: Song
+  onZoom(factor: number): void
+}): React.JSX.Element {
+  const playing = useUiStore((s) => s.playing)
+  const snap = useUiStore((s) => s.snap)
+  const loop = useUiStore((s) => s.loop)
+  const name = useId()
+
+  const toggleLoop = (): void => {
+    const ui = uiStore.getState()
+    if (loop) {
+      ui.setLoop(null)
+      return
+    }
+    // Default loop: the section under the playhead, else its bar.
+    const beat = ui.playheadBeat
+    const s = song.sections.find((x) => beat >= x.start && beat < x.end)
+    if (s) ui.setLoop({ start: s.start, end: s.end })
+    else {
+      const bar = barAt(grid, beat).bar
+      ui.setLoop({ start: barStartBeat(grid, bar), end: barStartBeat(grid, bar + 1) })
+    }
+  }
+
+  return (
+    <div className="tl-toolbar">
+      <button
+        type="button"
+        className="tl-tool"
+        aria-label="Revenir au début"
+        title="Revenir au début"
+        onClick={() => getTransport().seek(0)}
+      >
+        ⏮
+      </button>
+      <button
+        type="button"
+        className="tl-tool tl-play"
+        aria-label={playing ? 'Pause' : 'Lecture'}
+        title={playing ? 'Pause (Espace)' : 'Lecture (Espace)'}
+        onClick={() => getTransport().toggle()}
+      >
+        {playing ? '❚❚' : '▶'}
+      </button>
+      <PositionReadout grid={grid} />
+      <button
+        type="button"
+        className="tl-tool"
+        aria-pressed={loop !== null}
+        title="Boucle (Maj+glisser sur la règle pour la définir)"
+        onClick={toggleLoop}
+      >
+        Boucle
+      </button>
+      <div className="tl-snap" role="radiogroup" aria-label="Aimantation">
+        <span className="tl-snap-label">Aimantation</span>
+        {SNAP_OPTIONS.map(([mode, label]) => (
+          <label key={mode} className="tl-snap-option" data-checked={snap === mode}>
+            <input
+              type="radio"
+              name={name}
+              checked={snap === mode}
+              onChange={(e) => {
+                uiStore.getState().setSnap(mode)
+                // Do not keep focus: Space must keep toggling playback.
+                e.currentTarget.blur()
+              }}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      <div className="tl-zoom">
+        <button
+          type="button"
+          className="tl-tool"
+          aria-label="Dézoomer"
+          title="Dézoomer (Ctrl+molette)"
+          onClick={() => onZoom(1 / 1.5)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="tl-tool"
+          aria-label="Zoomer"
+          title="Zoomer (Ctrl+molette)"
+          onClick={() => onZoom(1.5)}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Bar and beat lines behind the lanes. */
+function GridLines({
+  grid,
+  view,
+  width
+}: {
+  grid: BeatGrid
+  view: TimelineView
+  width: number
+}): React.JSX.Element {
+  const d = useMemo(() => {
+    const bars = visibleBars(grid, view, width)
+    let barPath = ''
+    let beatPath = ''
+    bars.forEach((b, i) => {
+      barPath += `M${b.x.toFixed(1)} 0V4000`
+      const next = bars[i + 1]?.beat
+      if (view.zoom >= 10 && next !== undefined) {
+        for (let t = b.beat + 1; t < next; t++)
+          beatPath += `M${((t - view.scrollBeat) * view.zoom).toFixed(1)} 0V4000`
+      }
+    })
+    return { barPath, beatPath }
+  }, [grid, view, width])
+  return (
+    <svg className="tl-grid" width={width} height="100%" aria-hidden="true">
+      {d.beatPath && <path d={d.beatPath} className="tl-grid-beat" />}
+      {d.barPath && <path d={d.barPath} className="tl-grid-bar" />}
+    </svg>
+  )
+}

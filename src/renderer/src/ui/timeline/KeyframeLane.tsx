@@ -1,0 +1,147 @@
+import { useState } from 'react'
+import type { Keyframe, ParamId, ParamValue, RGB } from '@core/model/types'
+import { beatToX } from './geometry'
+import { startDrag, useTimeline } from './context'
+import { PARAM_RANGES } from './params'
+import { projectStore } from '../../store/projectStore'
+import { uiStore, useUiStore } from '../../store/uiStore'
+
+const PAD = 4
+const CURVE_LABELS: [Keyframe['curve'], string][] = [
+  ['linear', 'Linéaire'],
+  ['step', 'Palier'],
+  ['ease', 'Adouci']
+]
+
+function isRGB(v: ParamValue): v is RGB {
+  return typeof v === 'object' && 'r' in v
+}
+
+interface Props {
+  keyframes: Keyframe[]
+  param: ParamId
+  height: number
+}
+
+/** Keyframes of a lane: curve (numeric params) and draggable points. */
+export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Element | null {
+  const { view, width, snap, openMenu } = useTimeline()
+  const selection = useUiStore((s) => s.selection)
+  const [preview, setPreview] = useState<{ id: string; beat: number; value: ParamValue } | null>(
+    null
+  )
+  const range = PARAM_RANGES[param]
+
+  if (keyframes.length === 0) return null
+
+  const valueToY = (v: ParamValue): number => {
+    if (!range || typeof v !== 'number') return height / 2
+    const u = Math.min(1, Math.max(0, (v - range.min) / (range.max - range.min)))
+    return PAD + (1 - u) * (height - 2 * PAD)
+  }
+
+  const shown = keyframes
+    .map((k) => (preview?.id === k.id ? { ...k, beat: preview.beat, value: preview.value } : k))
+    .sort((a, b) => a.beat - b.beat)
+
+  // Curve: nothing before the first keyframe (the lane does not respond there), held after the last.
+  let d = ''
+  if (range) {
+    const pts: string[] = []
+    shown.forEach((k, i) => {
+      const x = beatToX(k.beat, view)
+      const y = valueToY(k.value)
+      pts.push(`${x.toFixed(1)} ${y.toFixed(1)}`)
+      const next = shown[i + 1]
+      if (!next) return
+      const nx = beatToX(next.beat, view)
+      const ny = valueToY(next.value)
+      if (k.curve === 'step') pts.push(`${nx.toFixed(1)} ${y.toFixed(1)}`)
+      else if (k.curve === 'ease') {
+        for (let s = 1; s < 12; s++) {
+          const u = s / 12
+          const e = u * u * (3 - 2 * u)
+          pts.push(`${(x + (nx - x) * u).toFixed(1)} ${(y + (ny - y) * e).toFixed(1)}`)
+        }
+      }
+    })
+    const last = shown[shown.length - 1]
+    pts.push(
+      `${Math.max(width, beatToX(last.beat, view)).toFixed(1)} ${valueToY(last.value).toFixed(1)}`
+    )
+    d = `M${pts.join('L')}`
+  }
+
+  const onPointerDown = (e: React.PointerEvent, k: Keyframe): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey
+    const at = (dx: number, dy: number): { beat: number; value: ParamValue } => {
+      const beat = Math.max(0, snap(k.beat + dx / view.zoom))
+      if (!range || typeof k.value !== 'number') return { beat, value: k.value }
+      const value = k.value - (dy / (height - 2 * PAD)) * (range.max - range.min)
+      return { beat, value: dy === 0 ? k.value : Math.min(range.max, Math.max(range.min, value)) }
+    }
+    startDrag(e, {
+      move: (dx, dy) => setPreview({ id: k.id, ...at(dx, dy) }),
+      end: (dx, dy, moved) => {
+        setPreview(null)
+        if (!moved) {
+          uiStore.getState().select([{ kind: 'keyframe', id: k.id }], additive)
+          return
+        }
+        const r = at(dx, dy)
+        if (r.beat !== k.beat || r.value !== k.value)
+          projectStore.getState().updateKeyframe(k.id, r)
+        uiStore.getState().select([{ kind: 'keyframe', id: k.id }])
+      },
+      cancel: () => setPreview(null)
+    })
+  }
+
+  return (
+    <svg className="tl-kf" width={width} height={height} aria-hidden="true">
+      {d && <path d={d} className="tl-kf-curve" />}
+      {shown.map((k) => {
+        const x = beatToX(k.beat, view)
+        if (x < -8 || x > width + 8) return null
+        const selected = selection.some((s) => s.kind === 'keyframe' && s.id === k.id)
+        return (
+          <circle
+            key={k.id}
+            className="tl-kf-point"
+            data-keyframe-id={k.id}
+            data-selected={selected}
+            cx={x}
+            cy={valueToY(k.value)}
+            r={selected ? 5 : 4}
+            style={
+              isRGB(k.value)
+                ? { fill: `rgb(${k.value.r * 255}, ${k.value.g * 255}, ${k.value.b * 255})` }
+                : undefined
+            }
+            onPointerDown={(e) => onPointerDown(e, k)}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              const st = projectStore.getState()
+              openMenu(e, [
+                ...CURVE_LABELS.map(([curve, label]) => ({
+                  label,
+                  checked: k.curve === curve,
+                  onSelect: () => {
+                    if (k.curve !== curve) st.updateKeyframe(k.id, { curve })
+                  }
+                })),
+                'separator' as const,
+                { label: 'Supprimer', onSelect: () => st.removeKeyframe(k.id) }
+              ])
+            }}
+          />
+        )
+      })}
+    </svg>
+  )
+}
