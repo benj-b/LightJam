@@ -272,3 +272,34 @@ describe('projectStore quality', () => {
     expect(st.getState().project.ui.quality).toBe('haute')
   })
 })
+
+describe('projectStore last tab', () => {
+  it('setLastTab records the tab without dirtying the project or adding history', () => {
+    const st = createProjectStore()
+    st.getState().setLastTab('programmation')
+    expect(st.getState().project.ui.lastTab).toBe('programmation')
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().past).toHaveLength(0)
+    const before = st.getState().project
+    st.getState().setLastTab('programmation')
+    expect(st.getState().project).toBe(before)
+  })
+
+  it('undo and redo keep the current tab', () => {
+    const st = createProjectStore()
+    st.getState().setStage({ haze: 0.9 })
+    st.getState().setLastTab('studio')
+    st.getState().undo()
+    expect(st.getState().project.ui.lastTab).toBe('studio')
+    st.getState().setLastTab('programmation')
+    st.getState().redo()
+    expect(st.getState().project.ui.lastTab).toBe('programmation')
+  })
+
+  it('each loadFrom starts a new load generation', () => {
+    const st = createProjectStore()
+    const g = st.getState().loadGeneration
+    st.getState().loadFrom(createEmptyProject('n'), null, null)
+    expect(st.getState().loadGeneration).toBe(g + 1)
+  })
+})

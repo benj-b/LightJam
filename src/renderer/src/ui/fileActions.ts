@@ -11,12 +11,21 @@ export type OpenResult =
  * Saves the current project; resolves false if cancelled or failed
  * (failures are reported through `report`).
  */
-export async function saveProject(report: (message: string) => void = () => {}): Promise<boolean> {
-  const { project, audio, filePath } = projectStore.getState()
+export function saveProject(report: (message: string) => void = () => {}): Promise<boolean> {
+  return save(projectStore.getState().filePath, report)
+}
+
+/** « Enregistrer sous… »: always asks for a file name. Same results as `saveProject`. */
+export function saveProjectAs(report: (message: string) => void = () => {}): Promise<boolean> {
+  return save(null, report)
+}
+
+async function save(path: string | null, report: (message: string) => void): Promise<boolean> {
+  const { project, audio } = projectStore.getState()
   if (!project.song) return false
   try {
     const bytes = serializeShow(project, audio)
-    const saved = await window.api.saveShow(bytes, filePath, project.song.title || 'Sans titre')
+    const saved = await window.api.saveShow(bytes, path, project.song.title || 'Sans titre')
     if (saved === null) return false
     projectStore.getState().markSaved(saved)
     return true

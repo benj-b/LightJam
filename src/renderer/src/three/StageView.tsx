@@ -2,9 +2,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, Stars } from '@react-three/drei'
-import type { Quality } from '@core/model/types'
 import { DanceContextTracker } from '@core/anim/dance'
-import { projectStore, useProjectStore } from '../store/projectStore'
+import { useProjectStore } from '../store/projectStore'
 import { uiStore, useUiStore } from '../store/uiStore'
 import { LIGHT_POOL, QUALITY_SETTINGS } from './quality'
 import { BeamRegistry } from './lightPool'
@@ -27,12 +26,6 @@ const VIEW_LABELS: Record<CameraView, string> = {
   cote: 'Côté',
   plongee: 'Plongée',
   libre: 'Libre'
-}
-
-const QUALITY_LABELS: Record<Quality, string> = {
-  basse: 'Basse',
-  moyenne: 'Moyenne',
-  haute: 'Haute'
 }
 
 /** Moves the camera to the selected preset (nothing in free mode). */
@@ -149,14 +142,7 @@ export function StageView({
   const dpr = compact ? Math.min(settings.dpr, 1) : settings.dpr
 
   return (
-    <div
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: '100%',
-        minHeight: compact ? 160 : 320
-      }}
-    >
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <Canvas
         dpr={dpr}
         shadows={pool.shadowCasters > 0 ? 'percentage' : false}
@@ -234,30 +220,6 @@ export function StageView({
             </button>
           ))}
         </div>
-      )}
-      {showCameraButtons && (
-        <label
-          style={{
-            position: 'absolute',
-            top: 8,
-            right: 8,
-            fontSize: compact ? 11 : 13,
-            color: '#e8ecf2'
-          }}
-        >
-          Qualité{' '}
-          <select
-            value={quality}
-            onChange={(e) => projectStore.getState().setQuality(e.target.value as Quality)}
-            style={overlayButton(false, compact)}
-          >
-            {(Object.keys(QUALITY_LABELS) as Quality[]).map((q) => (
-              <option key={q} value={q}>
-                {QUALITY_LABELS[q]}
-              </option>
-            ))}
-          </select>
-        </label>
       )}
     </div>
   )

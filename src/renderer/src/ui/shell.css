@@ -1,0 +1,493 @@
+/* Application shell: top bar, workspaces (tabs), floating panels, dialogs. */
+.app {
+  --sh-bg: #0f1013;
+  --sh-bar: #15161a;
+  --sh-panel: #1d1f25;
+  --sh-panel-2: #23262d;
+  --sh-line: #2e323b;
+  --sh-text: rgba(235, 235, 245, 0.86);
+  --sh-text-dim: rgba(235, 235, 245, 0.5);
+  --sh-accent: #ff9f3a;
+  --sh-float: rgba(21, 22, 26, 0.88);
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sh-bg);
+  color: var(--sh-text);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.app button,
+.app select,
+.app input {
+  font: inherit;
+  color: inherit;
+}
+
+/* Top bar */
+.tb {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--sh-bar);
+  border-bottom: 1px solid var(--sh-line);
+  white-space: nowrap;
+}
+.tb > * {
+  flex: none;
+}
+.tb-spacer {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+.tb > .tb-spacer {
+  flex: 1 1 0;
+}
+.tb-logo {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+.tb-logo b {
+  font-weight: 700;
+  color: var(--sh-accent);
+}
+.tb-btn {
+  padding: 3px 9px;
+  border: 1px solid var(--sh-line);
+  border-radius: 5px;
+  background: var(--sh-panel-2);
+  color: var(--sh-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tb-btn:not(:disabled):hover {
+  border-color: #464b57;
+}
+.tb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.tb-btn[aria-pressed='true'] {
+  background: rgba(255, 159, 58, 0.2);
+  border-color: var(--sh-accent);
+  color: #ffd2a3;
+}
+.tb-play:not(:disabled) {
+  background: var(--sh-accent);
+  border-color: var(--sh-accent);
+  color: #1a1205;
+  font-weight: 600;
+}
+
+/* File menu */
+.tb-menu {
+  position: relative;
+}
+.tb-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 200;
+  min-width: 300px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--sh-panel-2);
+  border: 1px solid #3a3f4a;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+.tb-menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.tb-menu-item:not(:disabled):hover {
+  background: rgba(255, 159, 58, 0.16);
+}
+.tb-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.tb-menu-item kbd {
+  font: inherit;
+  color: var(--sh-text-dim);
+}
+.tb-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--sh-line);
+}
+
+/* Workspace tabs */
+.tb-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tb-tab {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--sh-text-dim);
+  cursor: pointer;
+}
+.tb-tab:not(:disabled):hover {
+  color: var(--sh-text);
+}
+.tb-tab[aria-selected='true'] {
+  background: var(--sh-panel-2);
+  color: #fff;
+  box-shadow: inset 0 -2px 0 var(--sh-accent);
+}
+.tb-tab:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Transport and readouts */
+.tb-transport,
+.tb-history {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tb-lcd {
+  min-width: 44px;
+  padding: 2px 8px;
+  border: 1px solid var(--sh-line);
+  border-radius: 5px;
+  background: #07080b;
+  color: var(--sh-accent);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.tb-lcd-position {
+  min-width: 56px;
+}
+.tb-quality {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sh-text-dim);
+}
+.tb-quality select {
+  padding: 2px 4px;
+  border: 1px solid var(--sh-line);
+  border-radius: 5px;
+  background: var(--sh-panel-2);
+  color: var(--sh-text);
+}
+
+/* Notices (analysis, errors) */
+.app-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  background: var(--sh-panel);
+  border-bottom: 1px solid var(--sh-line);
+}
+.app-status p {
+  margin: 0;
+}
+.app-status [role='alert'] {
+  color: #ff8a80;
+}
+
+/* Active workspace */
+.app-tab {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+}
+.scene-tab,
+.studio-tab,
+.prog-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The single 3D view and its slots */
+.stage-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #040509;
+}
+.stage-mount {
+  position: absolute;
+  inset: 0;
+}
+.stage-container {
+  width: 100%;
+  height: 100%;
+}
+.stage-fullscreen {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(10, 12, 18, 0.7);
+}
+
+/* Floating panels */
+.float {
+  position: absolute;
+  background: var(--sh-float);
+  backdrop-filter: blur(8px);
+  border: 1px solid #333847;
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+}
+.float .pn {
+  background: transparent;
+}
+.float-close {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #3a3f4a;
+  border-radius: 50%;
+  background: var(--sh-panel-2);
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Scène: 3D full frame, tools floating over it, timeline drawer */
+.scene-tab {
+  position: relative;
+  /* Height taken by the drawer, as displayed (the drawer is capped by the tab height). */
+  --drawer-room: min(var(--drawer-h), 100% - 140px);
+}
+.scene-stage {
+  position: absolute;
+  inset: 0;
+}
+.scene-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.scene-overlay > * {
+  pointer-events: auto;
+}
+.scene-steps {
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 6px;
+}
+.scene-tools {
+  top: 48px;
+  left: 12px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scene-tool {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--sh-line);
+  border-radius: 6px;
+  background: var(--sh-panel-2);
+  font-size: 15px;
+  cursor: pointer;
+}
+.scene-tool[aria-pressed='true'] {
+  border-color: var(--sh-accent);
+  background: rgba(255, 159, 58, 0.22);
+}
+.scene-library {
+  top: 48px;
+  left: 64px;
+  width: 270px;
+  bottom: calc(var(--drawer-room) + 20px);
+  display: flex;
+  flex-direction: column;
+}
+.scene-library > .pn {
+  border-radius: 10px;
+  overflow: hidden;
+}
+.scene-inspector {
+  top: 48px;
+  right: 12px;
+  width: 250px;
+  max-height: calc(100% - var(--drawer-room) - 68px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.scene-drawer {
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  min-height: 32px;
+  max-height: calc(100% - 140px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.scene-drawer-head {
+  flex: none;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+}
+.scene-drawer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-top: 1px solid var(--sh-line);
+}
+.scene-drawer-body[hidden] {
+  display: none;
+}
+.scene-drawer-resize {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 2;
+}
+
+/* Resize handles */
+.resize-handle {
+  cursor: ns-resize;
+  touch-action: none;
+}
+.resize-handle:hover,
+.resize-handle:focus-visible {
+  background: rgba(255, 159, 58, 0.35);
+  outline: none;
+}
+
+/* Studio: library | 3D | inspector, timeline across the bottom */
+.studio-tab {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) 230px;
+}
+.studio-library,
+.studio-inspector {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--sh-bar);
+}
+.studio-library {
+  border-right: 1px solid var(--sh-line);
+}
+.studio-inspector {
+  border-left: 1px solid var(--sh-line);
+}
+.studio-resize {
+  grid-column: 1 / -1;
+  height: 5px;
+  background: var(--sh-line);
+}
+.studio-timeline {
+  grid-column: 1 / -1;
+  min-height: 0;
+  display: flex;
+}
+
+/* Programmation: plan + compact 3D on top, large timeline */
+.prog-tab {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-rows: minmax(180px, 30%) minmax(0, 1fr);
+}
+.prog-plan {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid var(--sh-line);
+}
+.prog-timeline {
+  grid-column: 1 / -1;
+  min-height: 0;
+  display: flex;
+  border-top: 1px solid var(--sh-line);
+}
+
+/* Import dialogs */
+.app-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+.app-modal .dialog {
+  min-width: 340px;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--sh-panel-2);
+  border: 1px solid #3a3f4a;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  font-size: 13px;
+}
+.app-modal fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--sh-line);
+  border-radius: 6px;
+}
+.app-modal label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.app-modal input:not([type='radio']) {
+  flex: 1;
+  padding: 3px 6px;
+  border: 1px solid var(--sh-line);
+  border-radius: 4px;
+  background: var(--sh-panel);
+}
+.app-modal button {
+  padding: 5px 12px;
+  border: 1px solid #3a3f4a;
+  border-radius: 5px;
+  background: #2c3038;
+  cursor: pointer;
+}

@@ -46,8 +46,13 @@ function meterIndexAt(meters: MeterChange[], beat: Beat): number {
 }
 
 export function beatsPerBarAt(grid: BeatGrid, beat: Beat): number {
+  return meterAt(grid, beat).beatsPerBar
+}
+
+/** Meter (time signature) in effect at the given beat. */
+export function meterAt(grid: BeatGrid, beat: Beat): MeterChange {
   check(grid)
-  return grid.meters[meterIndexAt(grid.meters, beat)].beatsPerBar
+  return grid.meters[meterIndexAt(grid.meters, beat)]
 }
 
 /** Number of bars in meter segment k (the last one possibly shortened). Infinite for the last segment. */
@@ -112,11 +117,40 @@ export function snapBeat(grid: BeatGrid, beat: Beat, mode: 'off' | 'beat' | 'bar
   }
 }
 
+/** Beats on each side of the playhead used to estimate the local tempo. */
+const LOCAL_TEMPO_HALF_WINDOW = 4
+
+/**
+ * Local tempo: least-squares slope of beat time against beat index over ±4 beats, so that
+ * frame-quantised beat times (alternating short / long intervals) do not make it flicker.
+ * The window stays inside the tempo segment of `beat`: tempo markers are real tempo changes.
+ */
 export function bpmAt(grid: BeatGrid, beat: Beat): number {
   check(grid)
   const t = grid.beatTimes
+  const last = t.length - 1
   const i = intervalIndex(grid, beat)
-  return 60 / (t[i + 1] - t[i])
+  let segStart = 0
+  let segEnd = last
+  for (const m of grid.tempoMarkers) {
+    const at = Math.round(m.atBeat)
+    if (at <= i && at > segStart) segStart = at
+    else if (at > i && at < segEnd) segEnd = at
+  }
+  const lo = Math.max(segStart, i - LOCAL_TEMPO_HALF_WINDOW)
+  const hi = Math.min(segEnd, i + 1 + LOCAL_TEMPO_HALF_WINDOW)
+  const n = hi - lo + 1
+  const meanI = (lo + hi) / 2
+  let meanT = 0
+  for (let k = lo; k <= hi; k++) meanT += t[k]
+  meanT /= n
+  let num = 0
+  let den = 0
+  for (let k = lo; k <= hi; k++) {
+    num += (k - meanI) * (t[k] - meanT)
+    den += (k - meanI) * (k - meanI)
+  }
+  return 60 / (num / den)
 }
 
 export function constantGrid(bpm: number, durationSec: number, offsetSec = 0): BeatGrid {

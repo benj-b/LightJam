@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Beat, BeatGrid, Song } from '@core/model/types'
-import { barAt, barStartBeat, snapBeat } from '@core/time/beatGrid'
+import { snapBeat } from '@core/time/beatGrid'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SnapMode } from '../../store/uiStore'
 import { getTransport } from '../../audio/transport'
@@ -11,7 +11,13 @@ import {
   type MenuEntry,
   type TimelineContextValue
 } from './context'
-import { AUDIO_ERROR, deleteSelection, isEditableTarget, isModalOpen } from './actions'
+import {
+  AUDIO_ERROR,
+  deleteSelection,
+  isEditableTarget,
+  isModalOpen,
+  toggleSectionLoop
+} from './actions'
 import { estimateBpm } from './tempoFix'
 import { ContextMenu } from './ContextMenu'
 import { TimelineDialog } from './TimelineDialogs'
@@ -227,7 +233,7 @@ function TimelineBody({
         className={`tl${compact ? ' tl-compact' : ''}`}
         style={{ ...style, '--tl-head': `${size.head}px` } as React.CSSProperties}
       >
-        <Toolbar grid={grid} song={song} onZoom={(f) => zoomAround(f, width / 2)} />
+        <Toolbar grid={grid} onZoom={(f) => zoomAround(f, width / 2)} />
         <div className="tl-body" ref={bodyRef}>
           <GridLines grid={grid} view={view} width={width} />
           <div className="tl-row tl-top" style={{ height: size.ruler }}>
@@ -289,11 +295,9 @@ function TimelineBody({
 
 function Toolbar({
   grid,
-  song,
   onZoom
 }: {
   grid: BeatGrid
-  song: Song
   onZoom(factor: number): void
 }): React.JSX.Element {
   const playing = useUiStore((s) => s.playing)
@@ -301,22 +305,6 @@ function Toolbar({
   const snap = useUiStore((s) => s.snap)
   const loop = useUiStore((s) => s.loop)
   const name = useId()
-
-  const toggleLoop = (): void => {
-    const ui = uiStore.getState()
-    if (loop) {
-      ui.setLoop(null)
-      return
-    }
-    // Default loop: the section under the playhead, else its bar.
-    const beat = ui.playheadBeat
-    const s = song.sections.find((x) => beat >= x.start && beat < x.end)
-    if (s) ui.setLoop({ start: s.start, end: s.end })
-    else {
-      const bar = barAt(grid, beat).bar
-      ui.setLoop({ start: barStartBeat(grid, bar), end: barStartBeat(grid, bar + 1) })
-    }
-  }
 
   return (
     <div className="tl-toolbar">
@@ -356,7 +344,7 @@ function Toolbar({
         className="tl-tool"
         aria-pressed={loop !== null}
         title="Boucle (Maj+glisser sur la règle pour la définir)"
-        onClick={toggleLoop}
+        onClick={() => toggleSectionLoop(projectStore, uiStore)}
       >
         Boucle
       </button>

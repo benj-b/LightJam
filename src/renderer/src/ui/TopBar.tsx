@@ -1,0 +1,316 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { Beat, BeatGrid, Quality, TabId } from '@core/model/types'
+import { barAt, bpmAt, meterAt } from '@core/time/beatGrid'
+import { projectStore, useProjectStore } from '../store/projectStore'
+import { uiStore, useUiStore } from '../store/uiStore'
+import { getTransport } from '../audio/transport'
+import { toggleSectionLoop } from './timeline/actions'
+import { TAB_LABELS } from './tabs/tabLabels'
+import './shell.css'
+
+export interface FileCommands {
+  onNew(): void
+  onNewSongSameRig(): void
+  onOpen(): void
+  onSave(): void
+  onSaveAs(): void
+  onImport(): void
+}
+
+interface Props extends FileCommands {
+  /** An audio import is running: commands that would replace the project wait. */
+  busy: boolean
+}
+
+const TABS: { id: TabId; soon?: boolean }[] = [
+  { id: 'scene' },
+  { id: 'studio' },
+  { id: 'programmation' },
+  { id: 'live', soon: true },
+  { id: 'rendu', soon: true }
+]
+
+const QUALITY_LABELS: Record<Quality, string> = {
+  basse: 'Basse',
+  moyenne: 'Moyenne',
+  haute: 'Haute'
+}
+
+/** Application bar: file menu, workspaces, transport, display quality and history. */
+export function TopBar({ busy, ...commands }: Props): React.JSX.Element {
+  return (
+    <header className="tb">
+      <span className="tb-logo">
+        Light<b>Jam</b>
+      </span>
+      <FileMenu busy={busy} {...commands} />
+      <Tabs />
+      <span className="tb-spacer" />
+      <Transport />
+      <span className="tb-spacer" />
+      <QualitySelect />
+      <History />
+    </header>
+  )
+}
+
+interface MenuItem {
+  label: string
+  shortcut?: string
+  disabled?: boolean
+  run(): void
+}
+
+function FileMenu({ busy, ...c }: Props): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const hasSong = useProjectStore((s) => s.project.song !== null)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (e: PointerEvent): void => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const items: (MenuItem | 'separator')[] = [
+    { label: 'Nouveau', shortcut: 'Ctrl+N', disabled: busy, run: c.onNew },
+    { label: 'Nouveau morceau avec la même scène…', disabled: busy, run: c.onNewSongSameRig },
+    { label: 'Ouvrir…', shortcut: 'Ctrl+O', disabled: busy, run: c.onOpen },
+    'separator',
+    { label: 'Enregistrer', shortcut: 'Ctrl+S', disabled: !hasSong, run: c.onSave },
+    { label: 'Enregistrer sous…', shortcut: 'Ctrl+Maj+S', disabled: !hasSong, run: c.onSaveAs },
+    'separator',
+    { label: 'Importer un morceau…', disabled: busy, run: c.onImport }
+  ]
+
+  return (
+    <div className="tb-menu" ref={rootRef}>
+      <button
+        type="button"
+        className="tb-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        Fichier
+      </button>
+      {open && (
+        <div className="tb-menu-list" role="menu" aria-label="Fichier">
+          {items.map((it, i) =>
+            it === 'separator' ? (
+              <div key={`s${i}`} className="tb-menu-sep" role="separator" />
+            ) : (
+              <button
+                key={it.label}
+                type="button"
+                role="menuitem"
+                className="tb-menu-item"
+                disabled={it.disabled}
+                onClick={() => {
+                  setOpen(false)
+                  it.run()
+                }}
+              >
+                <span>{it.label}</span>
+                {it.shortcut && <kbd aria-hidden="true">{it.shortcut}</kbd>}
+              </button>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Tabs(): React.JSX.Element {
+  const active = useUiStore((s) => s.activeTab)
+  return (
+    <nav className="tb-tabs" role="tablist" aria-label="Espaces de travail">
+      {TABS.map(({ id, soon }) =>
+        soon ? (
+          // A disabled button shows no tooltip in Chromium: the wrapper carries it.
+          <span key={id} title="Bientôt">
+            <button
+              type="button"
+              role="tab"
+              className="tb-tab"
+              aria-selected={false}
+              disabled
+              title="Bientôt"
+            >
+              {TAB_LABELS[id]}
+            </button>
+          </span>
+        ) : (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            className="tb-tab"
+            aria-selected={active === id}
+            onClick={() => uiStore.getState().setTab(id)}
+          >
+            {TAB_LABELS[id]}
+          </button>
+        )
+      )}
+    </nav>
+  )
+}
+
+function Transport(): React.JSX.Element {
+  const playing = useUiStore((s) => s.playing)
+  const audioStatus = useUiStore((s) => s.audioStatus)
+  const loop = useUiStore((s) => s.loop)
+  const grid = useProjectStore((s) => s.project.song?.grid ?? null)
+
+  // Created up front so that the song audio is decoded whatever the tab.
+  useEffect(() => {
+    getTransport()
+  }, [])
+
+  return (
+    <div className="tb-transport" role="group" aria-label="Transport">
+      <button
+        type="button"
+        className="tb-btn"
+        aria-label="Revenir au début"
+        title="Revenir au début"
+        disabled={!grid}
+        onClick={() => getTransport().seek(0)}
+      >
+        ⏮
+      </button>
+      <button
+        type="button"
+        className="tb-btn tb-play"
+        aria-label={playing ? 'Pause' : 'Lecture'}
+        title={
+          audioStatus === 'loading'
+            ? "Chargement de l'audio…"
+            : playing
+              ? 'Pause (Espace)'
+              : 'Lecture (Espace)'
+        }
+        disabled={audioStatus !== 'ready'}
+        onClick={() => getTransport().toggle()}
+      >
+        {playing ? '⏸' : '▶'}
+      </button>
+      <button
+        type="button"
+        className="tb-btn"
+        aria-pressed={loop !== null}
+        title="Boucle sur la section en cours"
+        disabled={!grid}
+        onClick={() => toggleSectionLoop(projectStore, uiStore)}
+      >
+        Boucle
+      </button>
+      <Readouts grid={grid} />
+    </div>
+  )
+}
+
+/** Position, local tempo and metre at the playhead, written to the DOM without React renders. */
+function Readouts({ grid }: { grid: BeatGrid | null }): React.JSX.Element {
+  const position = useRef<HTMLSpanElement>(null)
+  const tempo = useRef<HTMLSpanElement>(null)
+  const meter = useRef<HTMLSpanElement>(null)
+
+  useLayoutEffect(() => {
+    const write = (el: HTMLElement | null, text: string): void => {
+      if (el && el.textContent !== text) el.textContent = text
+    }
+    const show = (beat: Beat): void => {
+      if (!grid) {
+        write(position.current, '–.–')
+        write(tempo.current, '– BPM')
+        write(meter.current, '–/–')
+        return
+      }
+      const b = Math.max(0, beat)
+      const { bar, beatInBar } = barAt(grid, b)
+      const m = meterAt(grid, b)
+      write(position.current, `${bar + 1}.${Math.floor(beatInBar) + 1}`)
+      write(tempo.current, `${Math.round(bpmAt(grid, b))} BPM`)
+      write(meter.current, `${m.beatsPerBar}/${m.denominator}`)
+    }
+    show(uiStore.getState().playheadBeat)
+    return uiStore.subscribe((s, prev) => {
+      if (s.playheadBeat !== prev.playheadBeat) show(s.playheadBeat)
+    })
+  }, [grid])
+
+  return (
+    <>
+      <span ref={position} className="tb-lcd tb-lcd-position" title="Position (mesure.temps)" />
+      <span ref={tempo} className="tb-lcd" title="Tempo local" />
+      <span ref={meter} className="tb-lcd" title="Mesure" />
+    </>
+  )
+}
+
+function QualitySelect(): React.JSX.Element {
+  const quality = useProjectStore((s) => s.project.ui.quality)
+  const id = useId()
+  return (
+    <span className="tb-quality">
+      <label htmlFor={id}>Qualité</label>
+      <select
+        id={id}
+        value={quality}
+        onChange={(e) => {
+          projectStore.getState().setQuality(e.target.value as Quality)
+          // Do not keep focus: Space must keep toggling playback.
+          e.currentTarget.blur()
+        }}
+      >
+        {(Object.keys(QUALITY_LABELS) as Quality[]).map((q) => (
+          <option key={q} value={q}>
+            {QUALITY_LABELS[q]}
+          </option>
+        ))}
+      </select>
+    </span>
+  )
+}
+
+function History(): React.JSX.Element {
+  const canUndo = useProjectStore((s) => s.past.length > 0)
+  const canRedo = useProjectStore((s) => s.future.length > 0)
+  return (
+    <div className="tb-history" role="group" aria-label="Historique">
+      <button
+        type="button"
+        className="tb-btn"
+        aria-label="Annuler"
+        title="Annuler (Ctrl+Z)"
+        disabled={!canUndo}
+        onClick={() => projectStore.getState().undo()}
+      >
+        ↶
+      </button>
+      <button
+        type="button"
+        className="tb-btn"
+        aria-label="Rétablir"
+        title="Rétablir (Ctrl+Y)"
+        disabled={!canRedo}
+        onClick={() => projectStore.getState().redo()}
+      >
+        ↷
+      </button>
+    </div>
+  )
+}

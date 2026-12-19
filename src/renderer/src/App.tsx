@@ -1,61 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Song } from '@core/model/types'
 import { suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
+import { createEmptyProject } from '@core/model/defaults'
+import { newSongProjectFromRig } from '@core/project/reuseRig'
 import { importSong, baseName, stripExtension, type AudioFile } from './audio/importSong'
 import { analyzeInWorker } from './audio/analyzeInWorker'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
+import { uiStore, useUiStore } from './store/uiStore'
+import { bindTabToProject } from './store/tabSync'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
 import { KitProposal } from './ui/dialogs/KitProposal'
-import { FileBar } from './ui/FileBar'
+import { TopBar } from './ui/TopBar'
+import { TAB_LABELS } from './ui/tabs/tabLabels'
 import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
-import { confirmDiscardChanges, openProject, saveProject } from './ui/fileActions'
-import { StageView } from './three/StageView'
-import { Timeline } from './ui/timeline/Timeline'
-import { Library, type LibraryTab } from './ui/panels/Library'
-import { Inspector } from './ui/panels/Inspector'
-import { PlanView } from './ui/panels/PlanView'
-import { StepRail } from './ui/panels/StepRail'
+import { confirmDiscardChanges, openProject, saveProject, saveProjectAs } from './ui/fileActions'
+import { isEditableTarget, isModalOpen } from './ui/timeline/actions'
+import { StageHost } from './ui/tabs/StageSlot'
+import { SceneTab } from './ui/tabs/SceneTab'
+import { StudioTab } from './ui/tabs/StudioTab'
+import { ProgrammingTab } from './ui/tabs/ProgrammingTab'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
 
-const SIDE_COLUMN: React.CSSProperties = {
-  width: 260,
-  flex: 'none',
-  minHeight: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  background: '#15161a',
-  borderRight: '1px solid #2e323b'
-}
-
-const VIEW_TOGGLE: React.CSSProperties = {
-  position: 'absolute',
-  left: 8,
-  bottom: 8,
-  display: 'flex',
-  gap: 2
-}
-
-const toggleButton = (active: boolean): React.CSSProperties => ({
-  padding: '4px 10px',
-  fontSize: 13,
-  borderRadius: 4,
-  border: '1px solid rgba(255,255,255,0.18)',
-  background: active ? 'rgba(76,201,255,0.28)' : 'rgba(10,12,18,0.7)',
-  color: '#e8ecf2',
-  cursor: 'pointer'
-})
+const NEW_PROJECT_NAME = 'Sans titre'
 
 function App(): React.JSX.Element {
-  const hasSong = useProjectStore((s) => s.project.song !== null)
+  const tab = useUiStore((s) => s.activeTab)
+  const venue = useProjectStore((s) => s.project.stage.venue)
   const [analyzing, setAnalyzing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [usedFallback, setUsedFallback] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
   const [song, setSong] = useState<Song | null>(null)
   const busy = useRef(false)
+
+  // The open tab follows the loaded project, and is recorded in it.
+  useEffect(() => bindTabToProject(projectStore, uiStore), [])
 
   // Forward the dirty flag to the main process.
   useEffect(() => {
@@ -113,21 +95,64 @@ function App(): React.JSX.Element {
   )
   useWindowDrop(useCallback((f: File) => void handleDrop(f), [handleDrop]))
 
-  const handleImportClick = async (): Promise<void> => {
+  const handleImportClick = useCallback(async (): Promise<void> => {
     const picked = await window.api.pickAudio()
     if (picked) await runImport({ name: baseName(picked.name), bytes: picked.bytes })
+  }, [runImport])
+
+  /** Forgets the import in progress and the notices of the previous project. */
+  const resetImportState = (): void => {
+    setError(null)
+    setUsedFallback(false)
+    setPending(null)
+    setSong(null)
   }
 
   const handleOpen = async (): Promise<void> => {
+    if (busy.current) return
     const result = await openProject(setError)
-    if (result.status === 'loaded') {
-      setError(null)
-      setPending(null)
-      setSong(null)
-    } else if (result.status === 'error') {
-      setError(result.message)
-    }
+    if (result.status === 'loaded') resetImportState()
+    else if (result.status === 'error') setError(result.message)
   }
+
+  const handleNew = async (): Promise<void> => {
+    if (busy.current || !(await confirmDiscardChanges(setError))) return
+    projectStore.getState().loadFrom(createEmptyProject(NEW_PROJECT_NAME), null, null)
+    resetImportState()
+  }
+
+  const handleNewSongSameRig = async (): Promise<void> => {
+    if (busy.current || !(await confirmDiscardChanges(setError))) return
+    const current = projectStore.getState().project
+    projectStore.getState().loadFrom(newSongProjectFromRig(current, NEW_PROJECT_NAME), null, null)
+    resetImportState()
+    await handleImportClick()
+  }
+
+  // File shortcuts (ignored while typing or while a modal is open).
+  const shortcuts = useRef({ handleNew, handleOpen })
+  useEffect(() => {
+    shortcuts.current = { handleNew, handleOpen }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      if (isEditableTarget(e.target) || isModalOpen()) return
+      const key = e.key.toLowerCase()
+      if (key === 's') {
+        e.preventDefault()
+        void (e.shiftKey ? saveProjectAs(setError) : saveProject(setError))
+      } else if (key === 'o' && !e.shiftKey) {
+        e.preventDefault()
+        void shortcuts.current.handleOpen()
+      } else if (key === 'n' && !e.shiftKey) {
+        e.preventDefault()
+        void shortcuts.current.handleNew()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const finishProgram = (kit: KitLevel | null): void => {
     const st = projectStore.getState()
@@ -159,72 +184,61 @@ function App(): React.JSX.Element {
     else finishProgram(null)
   }
 
-  const venue = useProjectStore((s) => s.project.stage.venue)
-  const [libraryTab, setLibraryTab] = useState<LibraryTab>('lieu')
-  const [centre, setCentre] = useState<'3d' | 'plan'>('3d')
-  const timelineRef = useRef<HTMLDivElement>(null)
-  const showTimeline = (): void => {
-    timelineRef.current?.scrollIntoView({ block: 'nearest' })
-    timelineRef.current?.focus()
-  }
-
   return (
-    <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <FileBar
-        canSave={hasSong}
-        onImport={() => void handleImportClick()}
+    <div className="app">
+      <TopBar
+        busy={analyzing}
+        onNew={() => void handleNew()}
+        onNewSongSameRig={() => void handleNewSongSameRig()}
         onOpen={() => void handleOpen()}
         onSave={() => void saveProject(setError)}
+        onSaveAs={() => void saveProjectAs(setError)}
+        onImport={() => void handleImportClick()}
       />
-      <AnalysisStatus analyzing={analyzing} usedFallback={usedFallback} error={error} />
-      {pending && !song && (
-        <SongQuestions
-          suggestedMood={pending.analysis.suggestedMood}
-          defaultTitle={stripExtension(pending.audio.name)}
-          onDone={handleAnswers}
-        />
-      )}
-      {song && <KitProposal suggested={suggestKitLevel(venue)} onChoose={finishProgram} />}
-      {/* Temporary layout until the tabs and top bar (Task 15). */}
-      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-        <aside style={SIDE_COLUMN}>
-          <StepRail
-            onOpenLibrary={setLibraryTab}
-            onImportSong={() => void handleImportClick()}
-            onShowProgram={showTimeline}
-          />
-          <Library tab={libraryTab} onTabChange={setLibraryTab} />
-        </aside>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <div style={{ flex: 55, minHeight: 0, position: 'relative', display: 'flex' }}>
-            {centre === '3d' ? <StageView showCameraButtons /> : <PlanView />}
-            <div role="group" aria-label="Vue" style={VIEW_TOGGLE}>
-              <button
-                type="button"
-                aria-pressed={centre === '3d'}
-                style={toggleButton(centre === '3d')}
-                onClick={() => setCentre('3d')}
-              >
-                3D
-              </button>
-              <button
-                type="button"
-                aria-pressed={centre === 'plan'}
-                style={toggleButton(centre === 'plan')}
-                onClick={() => setCentre('plan')}
-              >
-                Plan
-              </button>
-            </div>
-          </div>
-          <div ref={timelineRef} tabIndex={-1} style={{ flex: 45, minHeight: 0, display: 'flex', outline: 'none' }}>
-            <Timeline />
-          </div>
+      {(analyzing || usedFallback || error) && (
+        <div className="app-status">
+          <AnalysisStatus analyzing={analyzing} usedFallback={usedFallback} error={error} />
+          {!analyzing && (
+            <button
+              type="button"
+              className="tb-btn"
+              aria-label="Fermer le message"
+              title="Fermer"
+              onClick={() => {
+                setError(null)
+                setUsedFallback(false)
+              }}
+            >
+              ×
+            </button>
+          )}
         </div>
-        <aside style={{ ...SIDE_COLUMN, width: 290, borderRight: 'none', borderLeft: '1px solid #2e323b' }}>
-          <Inspector />
-        </aside>
-      </div>
+      )}
+      <main className="app-tab" role="tabpanel" aria-label={TAB_LABELS[tab]} data-tab={tab}>
+        {tab === 'studio' ? (
+          <StudioTab />
+        ) : tab === 'programmation' ? (
+          <ProgrammingTab />
+        ) : (
+          <SceneTab onImportSong={() => void handleImportClick()} />
+        )}
+      </main>
+      {/* The single 3D view, moved into the active tab. */}
+      <StageHost />
+      {pending && !song && (
+        <div className="app-modal">
+          <SongQuestions
+            suggestedMood={pending.analysis.suggestedMood}
+            defaultTitle={stripExtension(pending.audio.name)}
+            onDone={handleAnswers}
+          />
+        </div>
+      )}
+      {song && (
+        <div className="app-modal">
+          <KitProposal suggested={suggestKitLevel(venue)} onChoose={finishProgram} />
+        </div>
+      )}
     </div>
   )
 }

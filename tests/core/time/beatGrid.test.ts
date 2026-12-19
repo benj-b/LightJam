@@ -72,10 +72,32 @@ describe('beatGrid', () => {
   })
 
   it('bpmAt', () => {
-    expect(bpmAt(g, 10)).toBe(120)
-    const irr: BeatGrid = { beatTimes: [0, 0.5, 1.1, 1.6], meters: g.meters, tempoMarkers: [] }
-    expect(bpmAt(irr, 1.5)).toBeCloseTo(100, 9)
-    expect(bpmAt(irr, 10)).toBeCloseTo(120, 9)
+    expect(bpmAt(g, 10)).toBeCloseTo(120, 9)
+    expect(bpmAt(g, -3)).toBeCloseTo(120, 9)
+    expect(bpmAt(g, 1000)).toBeCloseTo(120, 9)
+  })
+
+  it('bpmAt is not fooled by frame-quantised beat times', () => {
+    // Alternating 0.511 / 0.487 s intervals: a single interval reads 117 or 123 BPM.
+    const beatTimes = [0]
+    for (let i = 0; i < 40; i++) beatTimes.push(beatTimes[i] + (i % 2 === 0 ? 0.511 : 0.487))
+    const jitter: BeatGrid = { beatTimes, meters: g.meters, tempoMarkers: [] }
+    for (const beat of [0, 0.5, 3.2, 10, 17.7, 38.9]) {
+      expect(Math.abs(bpmAt(jitter, beat) - 120)).toBeLessThan(0.5)
+    }
+  })
+
+  it('bpmAt follows tempo changes at tempo markers without mixing both tempos', () => {
+    // 16 beats at 120 BPM, then 60 BPM from beat 16 (half-time marker).
+    const beatTimes: number[] = []
+    for (let i = 0; i <= 16; i++) beatTimes.push(i * 0.5)
+    for (let i = 1; i <= 16; i++) beatTimes.push(8 + i)
+    const changed: BeatGrid = {
+      beatTimes, meters: g.meters, tempoMarkers: [{ id: 'T', atBeat: 16, ratio: 0.5 }]
+    }
+    expect(bpmAt(changed, 15.5)).toBeCloseTo(120, 9)
+    expect(bpmAt(changed, 16)).toBeCloseTo(60, 9)
+    expect(bpmAt(changed, 17.2)).toBeCloseTo(60, 9)
   })
 
   it('grille irrégulière : aller-retour', () => {

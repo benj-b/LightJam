@@ -41,10 +41,17 @@ interface Props {
   onImportSong(): void
   /** Brings the timeline into view. */
   onShowProgram(): void
+  /** Vertical list (default) or a row of chips. */
+  layout?: 'column' | 'row'
 }
 
 /** The steps of a show, ticked as the project fills up. */
-export function StepRail({ onOpenLibrary, onImportSong, onShowProgram }: Props): React.JSX.Element {
+export function StepRail({
+  onOpenLibrary,
+  onImportSong,
+  onShowProgram,
+  layout = 'column'
+}: Props): React.JSX.Element {
   const project = useProjectStore((s) => s.project)
   const [confirmReplace, setConfirmReplace] = useState(false)
 
@@ -58,7 +65,7 @@ export function StepRail({ onOpenLibrary, onImportSong, onShowProgram }: Props):
   }
 
   return (
-    <nav className="pn pn-steps" aria-label="Étapes">
+    <nav className={`pn pn-steps${layout === 'row' ? ' pn-steps-row' : ''}`} aria-label="Étapes">
       <ol>
         {STEPS.map((step, i) => {
           const done = step.done(project)

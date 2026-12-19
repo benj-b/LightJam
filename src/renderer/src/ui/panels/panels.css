@@ -318,6 +318,28 @@
   color: #8fdc97;
 }
 
+/* Steps as a row of chips (floating over the 3D view) */
+.pn-steps-row {
+  padding: 0;
+  border-bottom: none;
+}
+.pn-steps-row ol {
+  flex-direction: row;
+  gap: 4px;
+}
+.pn-steps-row .pn-step {
+  width: auto;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid var(--pn-line);
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.pn-steps-row .pn-step[data-done='true'] {
+  border-color: #2e5a3b;
+  color: #9fe3b0;
+}
+
 /* Plan view */
 .pn-plan {
   width: 100%;

@@ -1,5 +1,27 @@
+import { barAt, barStartBeat } from '@core/time/beatGrid'
 import type { ProjectStore } from '../../store/projectStore'
 import type { UiStore } from '../../store/uiStore'
+
+/**
+ * « Boucle » button: clears the loop, or loops the section under the playhead (its bar
+ * when no section covers it). No-op without a song.
+ */
+export function toggleSectionLoop(project: ProjectStore, ui: UiStore): void {
+  const st = ui.getState()
+  if (st.loop) {
+    st.setLoop(null)
+    return
+  }
+  const song = project.getState().project.song
+  if (!song) return
+  const beat = st.playheadBeat
+  const s = song.sections.find((x) => beat >= x.start && beat < x.end)
+  if (s) st.setLoop({ start: s.start, end: s.end })
+  else {
+    const bar = barAt(song.grid, beat).bar
+    st.setLoop({ start: barStartBeat(song.grid, bar), end: barStartBeat(song.grid, bar + 1) })
+  }
+}
 
 /**
  * Deletes the selected clips and keyframes (one undo step) and the selected sections.

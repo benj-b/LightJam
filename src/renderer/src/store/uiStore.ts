@@ -10,6 +10,12 @@ export interface SelectionItem {
 export type SnapMode = 'off' | 'beat' | 'bar' | 'half'
 /** State of the song audio in the player: none loaded, decoding, playable, undecodable. */
 export type AudioStatus = 'none' | 'loading' | 'ready' | 'error'
+/** Timeline drawer of the Scène tab. */
+export interface TimelineDrawer {
+  open: boolean
+  /** Height in pixels when open. */
+  height: number
+}
 
 export interface UiState {
   activeTab: TabId
@@ -21,6 +27,9 @@ export interface UiState {
   /** Pixels per beat. */
   timelineZoom: number
   audioStatus: AudioStatus
+  timelineDrawer: TimelineDrawer
+  /** Share of the Studio tab height given to the timeline (0..1). */
+  studioTimelineShare: number
   setTab(tab: TabId): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -30,6 +39,8 @@ export interface UiState {
   setSnap(snap: SnapMode): void
   setZoom(zoom: number): void
   setAudioStatus(status: AudioStatus): void
+  setTimelineDrawer(patch: Partial<TimelineDrawer>): void
+  setStudioTimelineShare(share: number): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -44,6 +55,8 @@ export function createUiStore(): UiStore {
     snap: 'beat',
     timelineZoom: 24,
     audioStatus: 'none',
+    timelineDrawer: { open: true, height: 240 },
+    studioTimelineShare: 0.4,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -60,7 +73,9 @@ export function createUiStore(): UiStore {
     setLoop: (loop) => set({ loop }),
     setSnap: (snap) => set({ snap }),
     setZoom: (timelineZoom) => set({ timelineZoom }),
-    setAudioStatus: (audioStatus) => set({ audioStatus })
+    setAudioStatus: (audioStatus) => set({ audioStatus }),
+    setTimelineDrawer: (patch) => set((s) => ({ timelineDrawer: { ...s.timelineDrawer, ...patch } })),
+    setStudioTimelineShare: (studioTimelineShare) => set({ studioTimelineShare })
   }))
 }
 

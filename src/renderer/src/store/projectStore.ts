@@ -2,7 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
   Beat, Clip, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
-  Program, Project, Quality, Section, Song, Stage, Track, Vec3
+  Program, Project, Quality, Section, Song, Stage, TabId, Track, Vec3
 } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
@@ -22,6 +22,8 @@ export interface ProjectState {
   dirty: boolean
   past: Project[]
   future: Project[]
+  /** Incremented by each `loadFrom`: lets the UI reset itself for the newly loaded project. */
+  loadGeneration: number
 
   setStage(patch: Partial<Stage>): void
   addMember(m: Member): void
@@ -56,6 +58,8 @@ export interface ProjectState {
   addTrackFor(target: Track['target']): Id
   /** Display setting: marks the project dirty but is not part of the undo history. */
   setQuality(q: Quality): void
+  /** Remembers the open tab: neither dirty nor in the undo history (switching tabs is not an edit). */
+  setLastTab(tab: TabId): void
   undo(): void
   redo(): void
   loadFrom(project: Project, audio: AudioData | null, filePath: string | null): void
@@ -84,10 +88,10 @@ function pruneTracks(p: Project): void {
   )
 }
 
-/** Returns `p` with the display quality of `current` (quality is not undoable). */
-function keepQuality(p: Project, current: Project): Project {
-  if (p.ui.quality === current.ui.quality) return p
-  return { ...p, ui: { ...p.ui, quality: current.ui.quality } }
+/** Returns `p` with the display settings (quality, last tab) of `current`: they are not undoable. */
+function keepDisplay(p: Project, current: Project): Project {
+  if (p.ui.quality === current.ui.quality && p.ui.lastTab === current.ui.lastTab) return p
+  return { ...p, ui: { ...current.ui } }
 }
 
 function nextFreeAddress(p: Project): number {
@@ -164,6 +168,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
       dirty: false,
       past: [],
       future: [],
+      loadGeneration: 0,
 
       setStage: (patch) => { mutate((p) => { Object.assign(p.stage, patch) }) },
 
@@ -408,12 +413,19 @@ export function createProjectStore(initial?: Project): ProjectStore {
             : { project: { ...s.project, ui: { ...s.project.ui, quality: q } }, dirty: true }
         )
       },
+      setLastTab: (tab) => {
+        set((s) =>
+          s.project.ui.lastTab === tab
+            ? s
+            : { project: { ...s.project, ui: { ...s.project.ui, lastTab: tab } } }
+        )
+      },
 
       undo: () => {
         const { past, project, future } = get()
         if (past.length === 0) return
         set({
-          project: keepQuality(past[past.length - 1], project),
+          project: keepDisplay(past[past.length - 1], project),
           past: past.slice(0, -1),
           future: [...future, project],
           dirty: true
@@ -423,7 +435,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
         const { past, project, future } = get()
         if (future.length === 0) return
         set({
-          project: keepQuality(future[future.length - 1], project),
+          project: keepDisplay(future[future.length - 1], project),
           future: future.slice(0, -1),
           past: [...past, project].slice(-MAX_HISTORY),
           dirty: true
@@ -431,7 +443,15 @@ export function createProjectStore(initial?: Project): ProjectStore {
       },
 
       loadFrom: (project, audio, filePath) => {
-        set({ project, audio, filePath, dirty: false, past: [], future: [] })
+        set((s) => ({
+          project,
+          audio,
+          filePath,
+          dirty: false,
+          past: [],
+          future: [],
+          loadGeneration: s.loadGeneration + 1
+        }))
       },
       markSaved: (filePath) => { set({ filePath, dirty: false }) }
     }
