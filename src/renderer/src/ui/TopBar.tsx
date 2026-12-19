@@ -64,7 +64,6 @@ interface MenuItem {
 function FileMenu({ busy, ...c }: Props): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
-  const hasSong = useProjectStore((s) => s.project.song !== null)
 
   useEffect(() => {
     if (!open) return
@@ -87,8 +86,8 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
     { label: 'Nouveau morceau avec la même scène…', disabled: busy, run: c.onNewSongSameRig },
     { label: 'Ouvrir…', shortcut: 'Ctrl+O', disabled: busy, run: c.onOpen },
     'separator',
-    { label: 'Enregistrer', shortcut: 'Ctrl+S', disabled: !hasSong, run: c.onSave },
-    { label: 'Enregistrer sous…', shortcut: 'Ctrl+Maj+S', disabled: !hasSong, run: c.onSaveAs },
+    { label: 'Enregistrer', shortcut: 'Ctrl+S', run: c.onSave },
+    { label: 'Enregistrer sous…', shortcut: 'Ctrl+Maj+S', run: c.onSaveAs },
     'separator',
     { label: 'Importer un morceau…', disabled: busy, run: c.onImport }
   ]

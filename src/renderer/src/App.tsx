@@ -15,7 +15,14 @@ import { TopBar } from './ui/TopBar'
 import { TAB_LABELS } from './ui/tabs/tabLabels'
 import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
-import { confirmDiscardChanges, openProject, saveProject, saveProjectAs } from './ui/fileActions'
+import {
+  confirmDiscardChanges,
+  openDroppedProject,
+  openProject,
+  saveProject,
+  saveProjectAs,
+  type OpenResult
+} from './ui/fileActions'
 import { isEditableTarget, isModalOpen } from './ui/timeline/actions'
 import { ConfirmDialog } from './ui/panels/fields'
 import { StageHost } from './ui/tabs/StageSlot'
@@ -99,40 +106,63 @@ function App(): React.JSX.Element {
     return new Promise<boolean>((resolve) => setReplaceAsk(() => resolve))
   }, [])
 
+  /** Forgets the import in progress and the notices of the previous project. */
+  const resetImportState = useCallback((): void => {
+    setError(null)
+    setUsedFallback(false)
+    setPending(null)
+    setSong(null)
+  }, [])
+
+  const showOpenResult = useCallback(
+    (result: OpenResult): void => {
+      if (result.status === 'loaded') resetImportState()
+      else if (result.status === 'error') setError(result.message)
+    },
+    [resetImportState]
+  )
+
   const handleDrop = useCallback(
     async (file: File): Promise<void> => {
       if (busy.current || isModalOpen()) return
-      const name = baseName(file.name)
-      if (!name.toLowerCase().endsWith('.wav')) {
+      const name = baseName(file.name).toLowerCase()
+      if (name.endsWith('.show')) {
+        showOpenResult(await openDroppedProject(file, setError))
+        return
+      }
+      if (!name.endsWith('.wav')) {
         setError('Format audio non reconnu')
         return
       }
       if (!(await confirmReplaceSong())) return
-      await runImport({ name, bytes: new Uint8Array(await file.arrayBuffer()) })
+      let bytes: Uint8Array
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer())
+      } catch {
+        setError('Impossible de lire le fichier audio')
+        return
+      }
+      await runImport({ name: baseName(file.name), bytes })
     },
-    [runImport, confirmReplaceSong]
+    [runImport, confirmReplaceSong, showOpenResult]
   )
   useWindowDrop(useCallback((f: File) => void handleDrop(f), [handleDrop]))
 
   const handleImportClick = useCallback(async (): Promise<void> => {
     if (busy.current || !(await confirmReplaceSong())) return
-    const picked = await window.api.pickAudio()
+    let picked: { name: string; bytes: Uint8Array } | null
+    try {
+      picked = await window.api.pickAudio()
+    } catch {
+      setError('Impossible de lire le fichier audio')
+      return
+    }
     if (picked) await runImport({ name: baseName(picked.name), bytes: picked.bytes })
   }, [runImport, confirmReplaceSong])
 
-  /** Forgets the import in progress and the notices of the previous project. */
-  const resetImportState = (): void => {
-    setError(null)
-    setUsedFallback(false)
-    setPending(null)
-    setSong(null)
-  }
-
   const handleOpen = async (): Promise<void> => {
     if (busy.current) return
-    const result = await openProject(setError)
-    if (result.status === 'loaded') resetImportState()
-    else if (result.status === 'error') setError(result.message)
+    showOpenResult(await openProject(setError))
   }
 
   const handleNew = async (): Promise<void> => {

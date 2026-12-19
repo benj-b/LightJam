@@ -7,6 +7,7 @@ import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import type { Project } from '@core/model/types'
+import { serializeShow } from '@core/project/fileFormat'
 
 vi.mock('../../src/renderer/src/three/StageView', () => ({
   StageView: () => <div data-testid="stage-view" />
@@ -252,5 +253,70 @@ describe('importing into a project without a song (final review I7)', () => {
     expect(projectStore.getState().project.song).toBeNull()
     expect(projectStore.getState().project.fixtures).toHaveLength(0)
     expect(projectStore.getState().audio).toBeNull()
+  })
+})
+
+describe('import errors (final review M3)', () => {
+  it('a failing file picker shows an error instead of failing silently', async () => {
+    render(<App />)
+    api.pickAudio.mockRejectedValue(new Error('EBUSY'))
+    await menu(/Importer un morceau/)
+    expect(screen.getByRole('alert').textContent).toBe('Impossible de lire le fichier audio')
+    expect(projectStore.getState().project.song).toBeNull()
+  })
+})
+
+describe('dropping a .show file (final review M7)', () => {
+  function drop(file: File): Promise<void> {
+    return act(async () => {
+      fireEvent.drop(window, { dataTransfer: { files: [file], types: ['Files'] } })
+    })
+  }
+
+  it('opens it through the unsaved prompt, with its path', async () => {
+    render(<App />)
+    act(() => projectStore.getState().setStage({ haze: 0.9 }))
+    const file = new File([new Uint8Array([0])], 'concert.show')
+    api.askSaveChanges.mockResolvedValue('annuler')
+    await drop(file)
+    expect(api.askSaveChanges).toHaveBeenCalledTimes(1)
+    expect(api.openDroppedShow).not.toHaveBeenCalled()
+
+    api.askSaveChanges.mockResolvedValue('ignorer')
+    api.openDroppedShow.mockResolvedValue({
+      path: 'C:/shows/concert.show',
+      bytes: serializeShow(songProject(), OLD_AUDIO)
+    })
+    await drop(file)
+    expect(api.openDroppedShow).toHaveBeenCalledWith(file)
+    const st = projectStore.getState()
+    expect(st.project.song!.title).toBe('Ancien')
+    expect(st.filePath).toBe('C:/shows/concert.show')
+    expect(screen.queryByText('Format audio non reconnu')).toBeNull()
+  })
+
+  it('shows the file error for an invalid .show', async () => {
+    render(<App />)
+    api.openDroppedShow.mockResolvedValue({ path: 'C:/x.show', bytes: new Uint8Array([1, 2]) })
+    await drop(new File([new Uint8Array([0])], 'x.show'))
+    expect(screen.getByRole('alert').textContent).toBe(
+      "Ce fichier est endommagé ou n'est pas un projet LightJam."
+    )
+  })
+
+  it('other files are still refused', async () => {
+    render(<App />)
+    await drop(new File([new Uint8Array([0])], 'notes.txt'))
+    expect(screen.getByRole('alert').textContent).toBe('Format audio non reconnu')
+  })
+})
+
+describe('saving without a song (final review I2)', () => {
+  it('« Enregistrer » is available and saves a project without a song', async () => {
+    render(<App />)
+    api.saveShow.mockResolvedValue('C:/shows/scene.show')
+    await menu(/^Enregistrer$/)
+    expect(api.saveShow).toHaveBeenCalledWith(expect.any(Uint8Array), null, 'Sans titre')
+    expect(projectStore.getState().filePath).toBe('C:/shows/scene.show')
   })
 })

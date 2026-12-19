@@ -1,8 +1,12 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 const api: LightJamApi = {
   openShow: () => ipcRenderer.invoke('show:open'),
+  openDroppedShow: async (file) => {
+    const path = webUtils.getPathForFile(file)
+    return path ? ipcRenderer.invoke('show:open-path', path) : null
+  },
   saveShow: (bytes, path, defaultName) => ipcRenderer.invoke('show:save', bytes, path, defaultName),
   pickAudio: () => ipcRenderer.invoke('audio:pick'),
   setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),

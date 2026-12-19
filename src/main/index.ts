@@ -1,6 +1,6 @@
 import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { readFile, writeFile } from 'fs/promises'
-import { basename, join } from 'path'
+import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -41,6 +41,13 @@ function registerIpc(): void {
     const path = r.filePaths[0]
     knownPaths.allow(path)
     return { path, bytes: new Uint8Array(await readFile(path)) }
+  })
+  // A .show file dropped on the window: only .show paths, which become saveable like opened ones.
+  ipcMain.handle('show:open-path', async (_e, path: unknown) => {
+    if (typeof path !== 'string' || extname(path).toLowerCase() !== '.show') return null
+    const bytes = new Uint8Array(await readFile(path))
+    knownPaths.allow(path)
+    return { path, bytes }
   })
   ipcMain.handle(
     'show:save',
