@@ -2,7 +2,7 @@ import { FIXTURE_TYPES } from '../fixtures/library'
 import type {
   Beat, Clip, Fixture, FixtureState, Id, Keyframe, Lane, PanTilt, ParamId, ParamValue, Project, RGB, Track
 } from '../model/types'
-import { beatsPerBarAt } from '../time/beatGrid'
+import { beatsPerBarAt, feltBeat } from '../time/beatGrid'
 import { EFFECTS, type EffectCtx } from './registry'
 
 const NO_KICKS: Beat[] = []
@@ -53,9 +53,14 @@ function clipValue(
     kicks = []
     for (const k of song.kicks) if (k >= clip.start && k < end) kicks.push(k - clip.start)
   }
+  // Rhythmic effects count in felt beats (half-time / double-time); the others use grid beats.
+  const grid = song ? song.grid : null
+  const felt = (b: Beat): number => (grid && def.rhythmic ? feltBeat(grid, b) : b)
+  const clipStart = felt(clip.start)
+  if (def.rhythmic && kicks !== NO_KICKS) kicks = kicks.map((k) => felt(k + clip.start) - clipStart)
   const ctx: EffectCtx = {
-    t: beat - clip.start,
-    length: clip.length,
+    t: felt(beat) - clipStart,
+    length: felt(clip.start + clip.length) - clipStart,
     beatsPerBar: song ? beatsPerBarAt(song.grid, clip.start) : 4,
     index,
     count,

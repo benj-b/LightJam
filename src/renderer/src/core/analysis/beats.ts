@@ -63,6 +63,36 @@ export function trackBeats(onset: Float32Array, hopSec: number, bpm: number): nu
 }
 
 /**
+ * Beat tracking over [startSec, endSec) at a forced tempo. The first beat is the one closest to
+ * `startSec` (the tracked chain is anchored on the range's strongest onsets), the last is < `endSec`.
+ * Returns ascending times in seconds, [] for an empty range or a silent one.
+ */
+export function trackBeatsInRange(
+  onset: Float32Array,
+  hopSec: number,
+  bpm: number,
+  startSec: number,
+  endSec: number
+): number[] {
+  if (!(hopSec > 0) || !(bpm > 0) || !(endSec > startSec)) return []
+  const period = 60 / bpm
+  // Track a little beyond both ends so that the chain is settled inside the range.
+  const margin = 2 * period
+  const from = Math.max(0, Math.floor((startSec - margin) / hopSec))
+  const to = Math.min(onset.length, Math.ceil((endSec + margin) / hopSec))
+  if (to <= from) return []
+  const offset = from * hopSec
+  const tracked = trackBeats(onset.subarray(from, to), hopSec, bpm).map((t) => t + offset)
+  if (tracked.length === 0) return []
+  // Slide the tracked chain by whole beats to the one nearest startSec, then walk it to endSec.
+  let nearest = 0
+  for (let i = 1; i < tracked.length; i++) {
+    if (Math.abs(tracked[i] - startSec) < Math.abs(tracked[nearest] - startSec)) nearest = i
+  }
+  return tracked.slice(nearest).filter((t) => t < endSec)
+}
+
+/**
  * Index (0..beatsPerBar-1) of the beat phase carrying the most low-frequency flux
  * (30–150 Hz, i.e. kick drum): beats i ≡ phase (mod beatsPerBar) are bar downbeats.
  */

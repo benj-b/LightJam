@@ -1,4 +1,4 @@
-import type { Beat, BeatGrid, MeterChange } from '../model/types'
+import type { Beat, BeatGrid, MeterChange, TempoMarker } from '../model/types'
 
 function check(grid: BeatGrid): void {
   if (grid.beatTimes.length < 2 || grid.meters.length < 1) throw new Error('Grille invalide')
@@ -117,13 +117,45 @@ export function snapBeat(grid: BeatGrid, beat: Beat, mode: 'off' | 'beat' | 'bar
   }
 }
 
+/** Feel markers (half-time / double-time) sorted by position; `tempo` markers do not count. */
+function feelMarkers(grid: BeatGrid): TempoMarker[] {
+  return grid.tempoMarkers.filter((m) => m.kind === 'feel').sort((a, b) => a.atBeat - b.atBeat)
+}
+
+/** Felt-tempo ratio in effect at `beat`: that of the last feel marker at or before it, 1 before the first. */
+export function feltRatioAt(grid: BeatGrid, beat: Beat): number {
+  let ratio = 1
+  for (const m of feelMarkers(grid)) {
+    if (m.atBeat <= beat) ratio = m.ratio
+    else break
+  }
+  return ratio
+}
+
+/**
+ * Felt beat position: piecewise integral of the feel-marker ratios. Each marker's ratio applies
+ * from its `atBeat` to the next feel marker; before the first one the ratio is 1 (negative beats
+ * included). The grid itself is untouched.
+ */
+export function feltBeat(grid: BeatGrid, beat: Beat): number {
+  const markers = feelMarkers(grid)
+  let felt = beat
+  for (let i = 0; i < markers.length && markers[i].atBeat < beat; i++) {
+    const to = i + 1 < markers.length ? Math.min(beat, markers[i + 1].atBeat) : beat
+    felt += (to - markers[i].atBeat) * (markers[i].ratio - 1)
+  }
+  return felt
+}
+
 /** Beats on each side of the playhead used to estimate the local tempo. */
 const LOCAL_TEMPO_HALF_WINDOW = 4
 
 /**
  * Local tempo: least-squares slope of beat time against beat index over ±4 beats, so that
  * frame-quantised beat times (alternating short / long intervals) do not make it flicker.
- * The window stays inside the tempo segment of `beat`: tempo markers are real tempo changes.
+ * The window stays inside the tempo segment of `beat`: `tempo` markers are real tempo changes
+ * (`feel` markers do not move the grid). The measured tempo is scaled by the felt ratio, so a
+ * half-time section of a 120 grid reads 60.
  */
 export function bpmAt(grid: BeatGrid, beat: Beat): number {
   check(grid)
@@ -133,6 +165,7 @@ export function bpmAt(grid: BeatGrid, beat: Beat): number {
   let segStart = 0
   let segEnd = last
   for (const m of grid.tempoMarkers) {
+    if (m.kind === 'feel') continue
     const at = Math.round(m.atBeat)
     if (at <= i && at > segStart) segStart = at
     else if (at > i && at < segEnd) segEnd = at
@@ -150,7 +183,7 @@ export function bpmAt(grid: BeatGrid, beat: Beat): number {
     num += (k - meanI) * (t[k] - meanT)
     den += (k - meanI) * (k - meanI)
   }
-  return 60 / (num / den)
+  return (60 / (num / den)) * feltRatioAt(grid, beat)
 }
 
 export function constantGrid(bpm: number, durationSec: number, offsetSec = 0): BeatGrid {
