@@ -40,9 +40,11 @@ function keyframeValue(keyframes: Keyframe[], beat: Beat): ParamValue | undefine
   return lerp(prev.value, next.value, prev.curve === 'ease' ? ease(u) : u)
 }
 
+/** Value of a clip at `beat`; undefined for an unknown effect (a file from elsewhere): it is skipped. */
 function clipValue(
   project: Project, clip: Clip, beat: Beat, index: number, count: number
-): ParamValue {
+): ParamValue | undefined {
+  if (!Object.hasOwn(EFFECTS, clip.effectId)) return undefined
   const def = EFFECTS[clip.effectId]
   const song = project.song
   let kicks = NO_KICKS
@@ -71,6 +73,7 @@ function laneValue(
     const c = lane.clips[i]
     if (beat >= c.start && beat < c.start + c.length) {
       const v = clipValue(project, c, beat, index, count)
+      if (v === undefined) continue
       // Movement clips are offsets from the rest aim; keyframes are absolute.
       if (aim && isPanTilt(v)) return { pan: aim.pan + v.pan, tilt: aim.tilt + v.tilt }
       return v
@@ -100,6 +103,8 @@ function resolve(
 export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat): FixtureState {
   let fixture: Fixture | undefined
   for (const f of project.fixtures) if (f.id === fixtureId) { fixture = f; break }
+  // An unknown fixture type is skipped like a missing fixture.
+  if (fixture && !Object.hasOwn(FIXTURE_TYPES, fixture.typeId)) fixture = undefined
   const beam = fixture ? FIXTURE_TYPES[fixture.typeId].beamAngle : { min: 0, max: 0 }
   const aim = fixture ? fixture.aim : { pan: 0, tilt: 0 }
   const state: FixtureState = {

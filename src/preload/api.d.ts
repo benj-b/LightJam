@@ -1,4 +1,4 @@
-import { ElectronAPI } from '@electron-toolkit/preload'
+export {}
 
 declare global {
   interface LightJamApi {
@@ -9,7 +9,11 @@ declare global {
     saveShow(bytes: Uint8Array, path: string | null, defaultName?: string): Promise<string | null>
     pickAudio(): Promise<{ name: string; bytes: Uint8Array } | null>
     setDirty(dirty: boolean): void
-    /** The main process asks (returns an unsubscribe function) the renderer to handle closing while the project is dirty. */
+    /**
+     * The main process asks (returns an unsubscribe function) the renderer to handle closing
+     * while the project is dirty. Each request is acknowledged at once: without an answer
+     * within about 2 s, main shows its own « Quitter sans enregistrer » dialog.
+     */
     onCloseRequested(cb: () => void): () => void
     /** The renderer authorizes the window to close. */
     confirmClose(): void
@@ -17,7 +21,6 @@ declare global {
     askSaveChanges(): Promise<'enregistrer' | 'ignorer' | 'annuler'>
   }
   interface Window {
-    electron: ElectronAPI
     api: LightJamApi
   }
 }

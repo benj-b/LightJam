@@ -72,7 +72,11 @@ export interface ProjectState {
   undo(): void
   redo(): void
   loadFrom(project: Project, audio: AudioData | null, filePath: string | null): void
-  markSaved(filePath: string | null): void
+  /**
+   * Records the saved file path. The project is marked clean unless `saved` (the project that
+   * was written) is given and is no longer the current one.
+   */
+  markSaved(filePath: string | null, saved?: Project): void
 }
 
 export type ProjectStore = StoreApi<ProjectState>
@@ -528,7 +532,9 @@ export function createProjectStore(initial?: Project): ProjectStore {
           loadGeneration: s.loadGeneration + 1
         }))
       },
-      markSaved: (filePath) => { set({ filePath, dirty: false }) }
+      markSaved: (filePath, saved) => {
+        set((s) => ({ filePath, dirty: saved !== undefined && s.project !== saved ? s.dirty : false }))
+      }
     }
   })
 }

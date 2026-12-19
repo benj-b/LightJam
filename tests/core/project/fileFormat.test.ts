@@ -122,3 +122,94 @@ describe('newSongProjectFromRig', () => {
     expect(next.stage).not.toBe(src.stage)
   })
 })
+
+describe('migrate: shape validation and defaults (final review I5)', () => {
+  function raw(): Record<string, unknown> {
+    return JSON.parse(JSON.stringify(createEmptyProject('Démo')))
+  }
+  function song(): Record<string, unknown> {
+    return {
+      kind: 'compo', title: 'T', artist: null, mood: 'sombre', audioFileName: 'a.wav', durationSec: 2,
+      grid: { beatTimes: [0, 0.5, 1, 1.5], meters: [{ atBeat: 0, beatsPerBar: 4, denominator: 4 }], tempoMarkers: [] },
+      sections: [{ id: 'S', name: 'Intro', start: 0, end: 4, free: false }],
+      energyPerBeat: [1, 1, 1, 1], kicks: [0], mode: 'mineur'
+    }
+  }
+
+  it('a file missing members, groups or ui loads with defaults', () => {
+    const r = raw()
+    delete r.members
+    delete r.groups
+    delete r.ui
+    const p = migrate(r)
+    expect(p.members).toEqual([])
+    expect(p.groups).toEqual([])
+    expect(p.ui).toEqual({ lastTab: 'scene', quality: 'moyenne' })
+  })
+
+  it('invalid ui values fall back to the defaults', () => {
+    const r = raw()
+    r.ui = { lastTab: 'ailleurs', quality: 'ultra' }
+    expect(migrate(r).ui).toEqual({ lastTab: 'scene', quality: 'moyenne' })
+  })
+
+  it('fills the song lists, the grid lists and the track lanes, clips and keyframes', () => {
+    const r = raw()
+    const s = song()
+    delete s.sections
+    delete s.energyPerBeat
+    delete s.kicks
+    s.grid = { beatTimes: [0, 0.5, 1, 1.5] }
+    r.song = s
+    r.groups = [{ id: 'g', name: 'G' }]
+    r.program = {
+      tracks: [
+        { id: 't1', target: { kind: 'group', id: 'g' } },
+        { id: 't2', target: { kind: 'group', id: 'g' }, expanded: true, lanes: [{ param: 'intensity' }] }
+      ]
+    }
+    const p = migrate(r)
+    expect(p.song!.grid.meters).toEqual([{ atBeat: 0, beatsPerBar: 4, denominator: 4 }])
+    expect(p.song!.grid.tempoMarkers).toEqual([])
+    expect(p.song!.sections).toHaveLength(1)
+    expect(p.song!.sections[0]).toMatchObject({ start: 0, end: 4, free: false })
+    expect(p.song!.energyPerBeat).toEqual([])
+    expect(p.song!.kicks).toEqual([])
+    expect(p.groups[0].fixtureIds).toEqual([])
+    expect(p.program.tracks[0].lanes).toEqual([])
+    expect(p.program.tracks[0].expanded).toBe(false)
+    expect(p.program.tracks[1].lanes[0]).toEqual({ param: 'intensity', clips: [], keyframes: [] })
+  })
+
+  it('keeps a complete song as is', () => {
+    const r = raw()
+    r.song = song()
+    expect(migrate(r).song).toEqual(song())
+  })
+
+  it('invalid shapes give a ShowFileError, never a crash', () => {
+    const cases: ((r: Record<string, unknown>) => void)[] = [
+      (r) => { r.members = 'x' },
+      (r) => { r.members = [1] },
+      (r) => { r.groups = [null] },
+      (r) => { r.song = 'x' },
+      (r) => { r.song = { ...song(), grid: null } },
+      (r) => { r.song = { ...song(), grid: { beatTimes: 'x' } } },
+      (r) => { r.song = { ...song(), sections: [7] } },
+      (r) => { r.program = { tracks: [{ id: 't', target: null }] } },
+      (r) => { r.program = { tracks: [{ id: 't', target: { kind: 'x', id: 'g' } }] } },
+      (r) => { r.program = { tracks: [{ id: 't', target: { kind: 'group', id: 'g' }, lanes: [{ param: 'intensity', clips: 3 }] }] } },
+      (r) => { r.ui = 5 }
+    ]
+    for (const mutate of cases) {
+      const r = raw()
+      mutate(r)
+      expectCode(() => migrate(r), 'corrompu')
+    }
+  })
+
+  it('reports a newer version before a missing audio', () => {
+    const r = { ...raw(), schemaVersion: 2, song: song() }
+    expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(r)) })), 'version-future')
+  })
+})

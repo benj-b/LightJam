@@ -301,3 +301,26 @@ describe('EFFECTS', () => {
     expect(evaluateFixtureState(p, f, 3).pan).toBeCloseTo(aim.pan - 25)
   })
 })
+
+describe('unknown ids (final review I5)', () => {
+  it('skips a clip with an unknown effect instead of throwing', () => {
+    const p = makeProject()
+    const f = p.fixtures[0].id
+    p.program.tracks = [
+      track('fixture', f, [
+        lane('intensity', [clip('niveau', 0, 8, { level: 0.4 }), clip('inconnu' as EffectId, 0, 8)])
+      ])
+    ]
+    expect(() => evaluateFixtureState(p, f, 2)).not.toThrow()
+    expect(evaluateFixtureState(p, f, 2).intensity).toBeCloseTo(0.4)
+  })
+
+  it('skips a fixture with an unknown type instead of throwing', () => {
+    const p = makeProject()
+    const f = p.fixtures[0]
+    f.typeId = 'laser' as never
+    p.program.tracks = [track('fixture', f.id, [lane('intensity', [clip('niveau', 0, 8, { level: 1 })])])]
+    expect(() => evaluateFixtureState(p, f.id, 2)).not.toThrow()
+    expect(evaluateFixtureState(p, f.id, 2).intensity).toBe(0)
+  })
+})

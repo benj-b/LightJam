@@ -57,6 +57,19 @@ describe('saveProject', () => {
   })
 })
 
+describe('saveProject: edits during the save (final review I6)', () => {
+  it('an edit made between serialising and the end of the write leaves the project dirty', async () => {
+    let finish: (path: string) => void = () => {}
+    api.saveShow.mockImplementation(() => new Promise<string>((r) => (finish = r)))
+    const saving = saveProject()
+    projectStore.getState().setStage({ haze: 0.33 })
+    finish('C:/shows/a.show')
+    expect(await saving).toBe(true)
+    expect(projectStore.getState().filePath).toBe('C:/shows/a.show')
+    expect(projectStore.getState().dirty).toBe(true)
+  })
+})
+
 describe('openProject', () => {
   it('leaves the state untouched when the unsaved prompt is cancelled', async () => {
     projectStore.getState().setStage({ width: 7 })

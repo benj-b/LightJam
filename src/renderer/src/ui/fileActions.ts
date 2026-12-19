@@ -28,7 +28,8 @@ async function save(path: string | null, report: (message: string) => void): Pro
     const name = project.song?.title || project.name || 'Sans titre'
     const saved = await window.api.saveShow(bytes, path, name)
     if (saved === null) return false
-    projectStore.getState().markSaved(saved)
+    // An edit made while writing is not in the file: the project stays dirty.
+    projectStore.getState().markSaved(saved, project)
     return true
   } catch {
     report("Échec de l'enregistrement")

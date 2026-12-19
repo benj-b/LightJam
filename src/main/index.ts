@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, Menu, dialog, ipcMain, screen } from 'electron'
 import { readFile, writeFile } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
@@ -9,16 +9,57 @@ const knownPaths = createPathGuard()
 let dirty = false
 let closeConfirmed = false
 
+/** How long the renderer has to acknowledge a close request before main asks by itself. */
+const CLOSE_ACK_TIMEOUT_MS = 2000
+let closeAckTimer: ReturnType<typeof setTimeout> | null = null
+
+/** The window that sent an IPC message: parent of the dialogs it opens (they are modal). */
+function senderWindow(e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): BrowserWindow | null {
+  return BrowserWindow.fromWebContents(e.sender)
+}
+
+function showOpenDialog(
+  win: BrowserWindow | null,
+  options: Electron.OpenDialogOptions
+): Promise<Electron.OpenDialogReturnValue> {
+  return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options)
+}
+
+/**
+ * The renderer did not answer the close request (crashed or hung): ask natively, without a
+ * save option since the project lives in the renderer.
+ */
+async function askCloseWithoutRenderer(win: BrowserWindow): Promise<void> {
+  if (win.isDestroyed()) return
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Enregistrer les modifications ?',
+    message: 'LightJam ne répond pas : les modifications ne peuvent pas être enregistrées.',
+    detail: 'Quitter maintenant fait perdre les modifications non enregistrées.',
+    buttons: ['Quitter sans enregistrer', 'Annuler'],
+    defaultId: 1,
+    cancelId: 1
+  })
+  if (response === 0 && !win.isDestroyed()) {
+    closeConfirmed = true
+    win.close()
+  }
+}
+
 function registerIpc(): void {
   ipcMain.on('app:set-dirty', (_e, value: boolean) => {
     dirty = value
   })
+  ipcMain.on('app:close-ack', () => {
+    if (closeAckTimer) clearTimeout(closeAckTimer)
+    closeAckTimer = null
+  })
   ipcMain.on('app:confirm-close', (e) => {
     closeConfirmed = true
-    BrowserWindow.fromWebContents(e.sender)?.close()
+    senderWindow(e)?.close()
   })
   ipcMain.handle('app:ask-save-changes', async (e) => {
-    const win = BrowserWindow.fromWebContents(e.sender)
+    const win = senderWindow(e)
     const options: Electron.MessageBoxOptions = {
       type: 'question',
       title: 'Enregistrer les modifications ?',
@@ -32,8 +73,8 @@ function registerIpc(): void {
       : await dialog.showMessageBox(options)
     return (['enregistrer', 'ignorer', 'annuler'] as const)[response]
   })
-  ipcMain.handle('show:open', async () => {
-    const r = await dialog.showOpenDialog({
+  ipcMain.handle('show:open', async (e) => {
+    const r = await showOpenDialog(senderWindow(e), {
       filters: [{ name: 'Projet LightJam', extensions: ['show'] }],
       properties: ['openFile']
     })
@@ -51,13 +92,17 @@ function registerIpc(): void {
   })
   ipcMain.handle(
     'show:save',
-    async (_e, bytes: Uint8Array, path: string | null, defaultName?: string) => {
+    async (e, bytes: Uint8Array, path: string | null, defaultName?: string) => {
       let target = knownPaths.isAllowed(path) ? path : null
       if (!target) {
-        const r = await dialog.showSaveDialog({
+        const win = senderWindow(e)
+        const options: Electron.SaveDialogOptions = {
           defaultPath: `${defaultName || 'Sans titre'}.show`,
           filters: [{ name: 'Projet LightJam', extensions: ['show'] }]
-        })
+        }
+        const r = win
+          ? await dialog.showSaveDialog(win, options)
+          : await dialog.showSaveDialog(options)
         if (r.canceled || !r.filePath) return null
         target = r.filePath
         knownPaths.allow(target)
@@ -66,8 +111,8 @@ function registerIpc(): void {
       return target
     }
   )
-  ipcMain.handle('audio:pick', async () => {
-    const r = await dialog.showOpenDialog({
+  ipcMain.handle('audio:pick', async (e) => {
+    const r = await showOpenDialog(senderWindow(e), {
       filters: [{ name: 'Audio WAV', extensions: ['wav'] }],
       properties: ['openFile']
     })
@@ -79,35 +124,41 @@ function registerIpc(): void {
 }
 
 function createWindow(): void {
-  // Create the browser window.
+  // 1366×768 at most, and never larger than the work area (nor its minimum size).
+  const work = screen.getPrimaryDisplay().workAreaSize
   const mainWindow = new BrowserWindow({
     title: 'LightJam',
-    width: 900,
-    height: 670,
+    width: Math.min(1366, work.width),
+    height: Math.min(768, work.height),
+    minWidth: Math.min(1280, work.width),
+    minHeight: Math.min(720, work.height),
     show: false,
-    autoHideMenuBar: true,
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: true
     }
   })
 
+  // While the project is dirty the renderer asks (and may save); if it does not acknowledge
+  // the request in time (render crash, hung page), main asks by itself.
   mainWindow.on('close', (e) => {
-    if (dirty && !closeConfirmed) {
-      e.preventDefault()
-      mainWindow.webContents.send('app:close-requested')
-    }
+    if (!dirty || closeConfirmed) return
+    e.preventDefault()
+    if (closeAckTimer) return
+    mainWindow.webContents.send('app:close-requested')
+    closeAckTimer = setTimeout(() => {
+      closeAckTimer = null
+      void askCloseWithoutRenderer(mainWindow)
+    }, CLOSE_ACK_TIMEOUT_MS)
   })
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
   })
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+  // No other windows, and no external URLs opened from the page.
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
@@ -132,6 +183,9 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
+  // No application menu: its Reload / Force Reload would lose unsaved work. DevTools stay
+  // available in development through the F12 shortcut of `optimizer.watchWindowShortcuts`.
+  Menu.setApplicationMenu(null)
   registerIpc()
   createWindow()
 

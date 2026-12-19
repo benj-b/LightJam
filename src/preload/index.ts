@@ -1,5 +1,4 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
 
 const api: LightJamApi = {
   openShow: () => ipcRenderer.invoke('show:open'),
@@ -11,7 +10,11 @@ const api: LightJamApi = {
   pickAudio: () => ipcRenderer.invoke('audio:pick'),
   setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),
   onCloseRequested: (cb) => {
-    const listener = (): void => cb()
+    const listener = (): void => {
+      // Tells main the renderer handles the close: otherwise main asks by itself.
+      ipcRenderer.send('app:close-ack')
+      cb()
+    }
     ipcRenderer.on('app:close-requested', listener)
     return () => {
       ipcRenderer.removeListener('app:close-requested', listener)
@@ -21,19 +24,5 @@ const api: LightJamApi = {
   askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes')
 }
 
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
-  }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
-}
+// Only the application API is exposed (context isolation is on, the preload is sandboxed).
+contextBridge.exposeInMainWorld('api', api)
