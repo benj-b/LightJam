@@ -168,3 +168,27 @@ export function setMeterFrom(grid: BeatGrid, atBeat: number, beatsPerBar: number
   meters.sort((a, b) => a.atBeat - b.atBeat)
   return { ...grid, meters }
 }
+
+const FALLBACK_BPM = 120
+
+/**
+ * Song tempo from the grid: least-squares slope of beat time against beat index. Unlike a
+ * median interval, it is not biased by frame-quantised beat times (alternating intervals).
+ */
+export function estimateBpm(grid: BeatGrid): number {
+  const t = grid.beatTimes
+  const n = t.length
+  if (n < 2) return FALLBACK_BPM
+  const meanI = (n - 1) / 2
+  let meanT = 0
+  for (const x of t) meanT += x
+  meanT /= n
+  let num = 0
+  let den = 0
+  for (let i = 0; i < n; i++) {
+    num += (i - meanI) * (t[i] - meanT)
+    den += (i - meanI) * (i - meanI)
+  }
+  const period = num / den
+  return period > 0 ? 60 / period : FALLBACK_BPM
+}

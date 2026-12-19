@@ -1,4 +1,4 @@
-import type { BeatGrid } from '@core/model/types'
+import { estimateBpm } from '@core/time/beatGrid'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import type { MonoAudio } from '@core/analysis/wav'
 import { decodedMono } from '../../audio/decode'
@@ -8,6 +8,8 @@ import type { UiStore } from '../../store/uiStore'
 export const MIN_BPM = 30
 export const MAX_BPM = 300
 const FALLBACK_BPM = 120
+
+export { estimateBpm }
 
 /** Keeps a user-entered tempo in [MIN_BPM, MAX_BPM] (non-numbers fall back to 120). */
 export function clampBpm(bpm: number): number {
@@ -26,28 +28,6 @@ export function halveBpm(bpm: number): number {
 /** French notation of a tempo ratio (×0,5, ×2…). */
 export function formatRatio(ratio: number): string {
   return `×${String(Math.round(ratio * 100) / 100).replace('.', ',')}`
-}
-
-/**
- * Song tempo from the grid: least-squares slope of beat time against beat index. Unlike a
- * median interval, it is not biased by frame-quantised beat times (alternating intervals).
- */
-export function estimateBpm(grid: BeatGrid): number {
-  const t = grid.beatTimes
-  const n = t.length
-  if (n < 2) return FALLBACK_BPM
-  const meanI = (n - 1) / 2
-  let meanT = 0
-  for (const x of t) meanT += x
-  meanT /= n
-  let num = 0
-  let den = 0
-  for (let i = 0; i < n; i++) {
-    num += (i - meanI) * (t[i] - meanT)
-    den += (i - meanI) * (i - meanI)
-  }
-  const period = num / den
-  return period > 0 ? 60 / period : FALLBACK_BPM
 }
 
 export interface CorrectTempoDeps {

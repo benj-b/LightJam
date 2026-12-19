@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Song } from '@core/model/types'
 import { suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
+import { suggestedMainColor } from '@core/autoprog/genres'
 import { createEmptyProject } from '@core/model/defaults'
 import { newSongProjectFromRig } from '@core/project/reuseRig'
 import { importSong, baseName, stripExtension, type AudioFile } from './audio/importSong'
@@ -247,7 +248,13 @@ function App(): React.JSX.Element {
       sections: analysis.sections,
       energyPerBeat: analysis.energyPerBeat,
       kicks: analysis.kicks,
-      mode: analysis.mode
+      mode: analysis.mode,
+      // The genre and the main colour come from the questions (task 7); until then 'autre'.
+      genre: 'autre',
+      mainColor: suggestedMainColor('autre', answers.mood),
+      mainColorCustom: false,
+      programSeed: Math.floor(Math.random() * 2 ** 31),
+      baseBpm: analysis.bpm
     }
     const answered: PendingSong = { song: built, audio }
     // Without fixtures the kit is proposed first: nothing is committed until it is chosen.

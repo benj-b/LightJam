@@ -15,11 +15,14 @@ export type Mount = 'sol' | 'pont' | 'perche'
 export interface Fixture { id: Id; typeId: FixtureTypeId; name: string; role: FixtureRole; position: Vec3; aim: PanTilt; mount: Mount; dmx: { universe: number; address: number; modeId: string } }
 export interface FixtureGroup { id: Id; name: string; fixtureIds: Id[] }
 export type MoodId = 'energique' | 'sombre' | 'melancolique' | 'joyeux' | 'planant' | 'agressif' | 'romantique'
-export interface Section { id: Id; name: string; start: Beat; end: Beat; free: boolean }
+export type SectionKind = 'intro' | 'couplet' | 'pre-refrain' | 'refrain' | 'pont' | 'breakdown' | 'solo' | 'silence' | 'outro' | 'autre'
+export type GenreId = 'metal' | 'rock' | 'pop' | 'electro' | 'hiphop' | 'jazz' | 'folk' | 'autre'
+export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean }
 export interface MeterChange { atBeat: number; beatsPerBar: number; denominator: 2 | 4 | 8 }   // atBeat entier
-export interface TempoMarker { id: Id; atBeat: Beat; ratio: number }
+/** `feel` (ratio 0.5 or 2): felt tempo, the grid is unchanged. `tempo`: the section's beats follow the new tempo. */
+export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }
 export interface BeatGrid { beatTimes: number[]; meters: MeterChange[]; tempoMarkers: TempoMarker[] }
-export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur' }
+export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur'; genre: GenreId; mainColor: RGB; mainColorCustom: boolean; programSeed: number; baseBpm: number }
 export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe'
 export type ParamValue = number | RGB | PanTilt
 export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' }
@@ -30,5 +33,5 @@ export interface Track { id: Id; target: { kind: 'fixture' | 'group'; id: Id }; 
 export interface Program { tracks: Track[] }
 export type TabId = 'scene' | 'studio' | 'programmation' | 'live' | 'rendu'
 export type Quality = 'basse' | 'moyenne' | 'haute'
-export interface Project { schemaVersion: 1; id: Id; name: string; stage: Stage; members: Member[]; fixtures: Fixture[]; groups: FixtureGroup[]; song: Song | null; program: Program; ui: { lastTab: TabId; quality: Quality } }
+export interface Project { schemaVersion: 2; id: Id; name: string; stage: Stage; members: Member[]; fixtures: Fixture[]; groups: FixtureGroup[]; song: Song | null; program: Program; ui: { lastTab: TabId; quality: Quality } }
 export interface FixtureState { intensity: number; color: RGB; colorTemp: number | null; pan: number; tilt: number; zoom: number; strobeHz: number }

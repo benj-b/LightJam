@@ -18,7 +18,7 @@ export function venueWidth(stage: Pick<Stage, 'width'>): number {
 export function createEmptyProject(name: string, venue: VenueKind = 'salle'): Project {
   const preset = VENUE_PRESETS[venue]
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: newId(),
     name,
     stage: {

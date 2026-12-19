@@ -1,5 +1,6 @@
 import type { BeatGrid, MoodId, Section, Song } from '../model/types'
 import { newId } from '../model/ids'
+import { kindFromName } from '../model/sectionKinds'
 import { constantGrid, secondsToBeat } from '../time/beatGrid'
 import type { MonoAudio } from './wav'
 import { chromaPerFrame, computeSpectra, spectralFlux, type Spectra } from './spectrum'
@@ -92,6 +93,7 @@ function toSections(grid: BeatGrid, parts: { startBar: number; name: string }[])
   return parts.map((p, i) => ({
     id: newId(),
     name: p.name,
+    kind: kindFromName(p.name),
     start: p.startBar * BEATS_PER_BAR,
     end: i + 1 < parts.length ? parts[i + 1].startBar * BEATS_PER_BAR : last,
     free: false

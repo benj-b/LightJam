@@ -3,17 +3,19 @@ import { createProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Clip, Song } from '@core/model/types'
+import { suggestedMainColor } from '@core/autoprog/genres'
 
 function makeSong(): Song {
   return {
     kind: 'compo', title: 't', artist: null, mood: 'energique', audioFileName: 'a.wav',
     durationSec: 32, grid: constantGrid(120, 32),
     sections: [
-      { id: 'A', name: 'A', start: 0, end: 16, free: false },
-      { id: 'B', name: 'B', start: 16, end: 32, free: false },
-      { id: 'C', name: 'C', start: 32, end: 48, free: true }
+      { id: 'A', name: 'A', kind: 'autre', start: 0, end: 16, free: false },
+      { id: 'B', name: 'B', kind: 'autre', start: 16, end: 32, free: false },
+      { id: 'C', name: 'C', kind: 'autre', start: 32, end: 48, free: true }
     ],
-    energyPerBeat: Array(48).fill(0.5), kicks: [0, 1, 2], mode: 'majeur'
+    energyPerBeat: Array(48).fill(0.5), kicks: [0, 1, 2], mode: 'majeur',
+    genre: 'autre', mainColor: { r: 1, g: 0.5, b: 0 }, mainColorCustom: false, programSeed: 1, baseBpm: 120
   }
 }
 
@@ -157,7 +159,7 @@ describe('projectStore sections', () => {
     st.getState().setMeter(8, 7, 8)
     expect(st.getState().project.song!.grid.meters.at(-1)).toEqual({ atBeat: 8, beatsPerBar: 7, denominator: 8 })
     const id = st.getState().addTempoMarker(16, 0.9)
-    expect(st.getState().project.song!.grid.tempoMarkers).toEqual([{ id, atBeat: 16, ratio: 0.9 }])
+    expect(st.getState().project.song!.grid.tempoMarkers).toEqual([{ id, atBeat: 16, ratio: 0.9, kind: 'tempo' }])
     st.getState().removeTempoMarker(id)
     expect(st.getState().project.song!.grid.tempoMarkers).toEqual([])
   })
@@ -393,5 +395,72 @@ describe('projectStore track folding (final review I7)', () => {
     st.getState().setStage({ haze: 0.9 })
     st.getState().undo()
     expect(st.getState().project.program.tracks[0].expanded).toBe(false)
+  })
+})
+
+describe('projectStore v2 song settings', () => {
+  it('setSectionKind changes the kind in one undo step', () => {
+    const st = songStore()
+    st.getState().setSectionKind('A', 'refrain')
+    expect(st.getState().project.song!.sections[0].kind).toBe('refrain')
+    st.getState().undo()
+    expect(st.getState().project.song!.sections[0].kind).toBe('autre')
+  })
+
+  it('updateSong follows genre and mood while the colour is not custom, in one undo step', () => {
+    const st = songStore()
+    st.getState().updateSong({ genre: 'metal' })
+    expect(st.getState().project.song!.mainColor).toEqual(suggestedMainColor('metal', 'energique'))
+    st.getState().updateSong({ mood: 'sombre' })
+    expect(st.getState().project.song!.mainColor).toEqual(suggestedMainColor('metal', 'sombre'))
+    st.getState().undo()
+    expect(st.getState().project.song!.mood).toBe('energique')
+    expect(st.getState().project.song!.mainColor).toEqual(suggestedMainColor('metal', 'energique'))
+    st.getState().undo()
+    expect(st.getState().project.song!.genre).toBe('autre')
+    expect(st.getState().project.song!.mainColor).toEqual({ r: 1, g: 0.5, b: 0 })
+  })
+
+  it('updateSong leaves a custom colour alone', () => {
+    const st = songStore()
+    st.getState().setMainColor({ r: 0.5, g: 0, b: 1 })
+    st.getState().updateSong({ genre: 'pop', mood: 'joyeux' })
+    expect(st.getState().project.song!.mainColor).toEqual({ r: 0.5, g: 0, b: 1 })
+    expect(st.getState().project.song!.mainColorCustom).toBe(true)
+  })
+
+  it('setMainColor sets a custom colour, null goes back to the proposed one; each is one undo', () => {
+    const st = songStore()
+    st.getState().updateSong({ genre: 'electro' })
+    st.getState().setMainColor({ r: 0.1, g: 0.2, b: 0.3 })
+    expect(st.getState().project.song!.mainColorCustom).toBe(true)
+    st.getState().setMainColor(null)
+    const song = st.getState().project.song!
+    expect(song.mainColorCustom).toBe(false)
+    expect(song.mainColor).toEqual(suggestedMainColor('electro', 'energique'))
+    st.getState().undo()
+    expect(st.getState().project.song!.mainColor).toEqual({ r: 0.1, g: 0.2, b: 0.3 })
+    expect(st.getState().project.song!.mainColorCustom).toBe(true)
+    st.getState().undo()
+    expect(st.getState().project.song!.mainColorCustom).toBe(false)
+  })
+
+  it('newProgramSeed draws a new seed in one undo step', () => {
+    const st = songStore()
+    const before = st.getState().project.song!.programSeed
+    st.getState().newProgramSeed()
+    const seed = st.getState().project.song!.programSeed
+    expect(Number.isInteger(seed) && seed >= 0).toBe(true)
+    expect(seed).not.toBe(before)
+    st.getState().undo()
+    expect(st.getState().project.song!.programSeed).toBe(before)
+  })
+
+  it('addTempoMarker records ×½ and ×2 as felt tempo', () => {
+    const st = songStore()
+    st.getState().addTempoMarker(8, 0.5)
+    st.getState().addTempoMarker(16, 2)
+    st.getState().addTempoMarker(24, 1.1)
+    expect(st.getState().project.song!.grid.tempoMarkers.map((m) => m.kind)).toEqual(['feel', 'feel', 'tempo'])
   })
 })

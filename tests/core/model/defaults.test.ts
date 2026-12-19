@@ -2,9 +2,9 @@ import { describe, expect, test } from 'vitest'
 import { createEmptyProject } from '@core/model/defaults'
 
 describe('createEmptyProject', () => {
-  test('crée un projet vide au schéma v1 avec les valeurs par défaut', () => {
+  test('crée un projet vide au schéma v2 avec les valeurs par défaut', () => {
     const p = createEmptyProject('Test')
-    expect(p.schemaVersion).toBe(1)
+    expect(p.schemaVersion).toBe(2)
     expect(p.name).toBe('Test')
     expect(p.stage.width).toBe(10)
     expect(p.stage.haze).toBe(0.4)

@@ -2,13 +2,14 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
   Beat, Clip, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
-  Program, Project, Quality, Section, Song, Stage, TabId, Track, Vec3
+  Program, Project, Quality, RGB, Section, SectionKind, Song, Stage, TabId, Track, Vec3
 } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { setMeterFrom } from '@core/time/beatGrid'
+import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
 
 export const MAX_HISTORY = 200
@@ -46,6 +47,11 @@ export interface ProjectState {
   splitSection(atBeat: Beat): void
   removeSection(id: Id): void
   setSectionFree(id: Id, free: boolean): void
+  setSectionKind(id: Id, kind: SectionKind): void
+  /** `null` goes back to the colour proposed for the genre and mood (automatic following). */
+  setMainColor(rgb: RGB | null): void
+  /** Draws a new program seed: the next regeneration gives another variant. */
+  newProgramSeed(): void
   setMeter(atBeat: number, beatsPerBar: number, denominator: 2 | 4 | 8): void
   addTempoMarker(atBeat: Beat, ratio: number): Id
   removeTempoMarker(id: Id): void
@@ -305,6 +311,9 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           if (!p.song) return cancel()
           Object.assign(p.song, structuredClone(patch))
+          if (('genre' in patch || 'mood' in patch) && !('mainColor' in patch) && !p.song.mainColorCustom) {
+            p.song.mainColor = suggestedMainColor(p.song.genre, p.song.mood)
+          }
         })
       },
 
@@ -338,7 +347,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const sec = sections[i]
           const at = Math.round(atBeat)
           if (at <= sec.start || at >= sec.end) return cancel()
-          const right: Section = { id: newId(), name: `${sec.name} (suite)`, start: at, end: sec.end, free: sec.free }
+          const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
           sec.end = at
           sections.splice(i + 1, 0, right)
         })
@@ -362,6 +371,27 @@ export function createProjectStore(initial?: Project): ProjectStore {
         })
       },
 
+      setSectionKind: (id, kind) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s || s.kind === kind) return cancel()
+          s.kind = kind
+        })
+      },
+      setMainColor: (rgb) => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          p.song.mainColor = rgb ? { ...rgb } : suggestedMainColor(p.song.genre, p.song.mood)
+          p.song.mainColorCustom = rgb !== null
+        })
+      },
+      newProgramSeed: () => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          p.song.programSeed = Math.floor(Math.random() * 2 ** 31)
+        })
+      },
+
       setMeter: (atBeat, beatsPerBar, denominator) => {
         mutate((p) => {
           if (!p.song) return cancel()
@@ -372,7 +402,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
         const id = newId()
         mutate((p) => {
           if (!p.song) return cancel()
-          p.song.grid.tempoMarkers.push({ id, atBeat, ratio })
+          p.song.grid.tempoMarkers.push({ id, atBeat, ratio, kind: ratio === 0.5 || ratio === 2 ? 'feel' : 'tempo' })
           p.song.grid.tempoMarkers.sort((a, b) => a.atBeat - b.atBeat)
         })
         return id
