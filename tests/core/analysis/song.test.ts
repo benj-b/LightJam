@@ -3,7 +3,6 @@ import type { MoodId } from '@core/model/types'
 import type { MonoAudio } from '@core/analysis/wav'
 import { MOODS, suggestMood } from '@core/analysis/mood'
 import { detectMode } from '@core/analysis/keyMode'
-import { segmentSections } from '@core/analysis/sections'
 import { analyzeSong, loudnessEnergy, type AnalysisResult } from '@core/analysis/analyzeSong'
 import { clickTrack, loudnessSteps, silence } from '../../helpers/synth'
 
@@ -103,48 +102,6 @@ describe('detectMode', () => {
     expect(
       detectMode(chroma({ [A]: 1, [C]: 0.8, [E]: 0.9, [B]: 0.3, [D]: 0.3, [F]: 0.3, [G]: 0.3 }))
     ).toBe('mineur')
-  })
-})
-
-describe('segmentSections', () => {
-  it('un morceau uniforme donne une seule section', () => {
-    const bars = Array.from({ length: 32 }, () => [0.5, 0.2, ...new Array(12).fill(0.1)])
-    const out = segmentSections(bars, new Array(32).fill(0.5))
-    expect(out.map((s) => s.startBar)).toEqual([0])
-  })
-
-  it('Intro / Couplet / Refrain / Outro', () => {
-    // 8 segments of 8 bars, each with its own dominant pitch class so every boundary is novel;
-    // the energies alone decide the names (median 0.6).
-    const levels = [0.2, 0.5, 1, 0.5, 1, 0.7, 1, 0.1]
-    const barEnergy = levels.flatMap((l) => new Array(8).fill(l))
-    const bars = barEnergy.map((e, bar) => {
-      const pitch = new Array(12).fill(0)
-      pitch[Math.floor(bar / 8)] = 1
-      return [e, 0.2, ...pitch]
-    })
-    const out = segmentSections(bars, barEnergy)
-    expect(out.map((s) => s.startBar)).toEqual([0, 8, 16, 24, 32, 40, 48, 56])
-    expect(out.map((s) => s.name)).toEqual([
-      'Intro',
-      'Couplet 1',
-      'Refrain 1',
-      'Couplet 2',
-      'Refrain 2',
-      'Refrain 3',
-      'Refrain 4',
-      'Outro'
-    ])
-  })
-
-  it('pas de frontière à moins de 4 mesures du début ou de la fin', () => {
-    const barEnergy = [1, 1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 1]
-    const bars = barEnergy.map((e) => [e, 0.2, ...new Array(12).fill(0.1)])
-    const out = segmentSections(bars, barEnergy)
-    for (let i = 0; i < out.length; i++) {
-      const end = i + 1 < out.length ? out[i + 1].startBar : bars.length
-      expect(end - out[i].startBar).toBeGreaterThanOrEqual(4)
-    }
   })
 })
 

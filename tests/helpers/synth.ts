@@ -1,4 +1,5 @@
 import type { MonoAudio } from '@core/analysis/wav'
+import type { SectionKind } from '@core/model/types'
 
 const DEFAULT_RATE = 44100
 const KICK_SEC = 0.08
@@ -217,4 +218,175 @@ export function tempoSequence(parts: { bpm: number; beats: number }[]): MonoAudi
     at += s.length
   }
   return { samples, sampleRate: DEFAULT_RATE }
+}
+
+export type FormTexture = 'a' | 'b' | 'c' | 'd' | 'quiet' | 'silence'
+
+/** Rate of the songForm signals: the analysis rate, so no resampling is needed. */
+const FORM_RATE = 22050
+/** Bars of one texture loop: a song part repeats it, cut to the part's length. */
+const FORM_LOOP_BARS = 2
+
+const midiHz = (m: number): number => 440 * 2 ** ((m - 69) / 12)
+
+interface TextureVoice {
+  /** One chord (MIDI notes) per bar of the loop. */
+  chords: number[][]
+  /** Harmonic amplitudes (index 0 = fundamental). */
+  harmonics: number[]
+  /** Peak level of the chord. */
+  level: number
+  /** Note onsets per bar: 1 = one sustained chord per bar, 8 = repeated eighth-note chords. */
+  strikes: number
+  /** Arpeggiate the chord, one note per strike, instead of striking it whole. */
+  arpeggio: boolean
+  /** Drum pattern: kicks, snares and hats as beat offsets within a 4-beat bar. */
+  drums: { kick: number[]; snare: number[]; hat: number[]; gain: number } | null
+}
+
+const TEXTURES: Record<Exclude<FormTexture, 'silence'>, TextureVoice> = {
+  // A minor / F major, soft round tone, sustained; rock beat.
+  a: {
+    chords: [
+      [57, 60, 64],
+      [53, 57, 60]
+    ],
+    harmonics: [1, 0.4, 0.15],
+    level: 0.12,
+    strikes: 2,
+    arpeggio: false,
+    drums: { kick: [0, 2], snare: [1, 3], hat: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5], gain: 0.7 }
+  },
+  // D / E major, hollow square-like tone, eighth-note arpeggio; four-on-the-floor.
+  b: {
+    chords: [
+      [62, 66, 69, 74],
+      [64, 68, 71, 76]
+    ],
+    harmonics: [1, 0, 0.33, 0, 0.2, 0, 0.14],
+    level: 0.12,
+    strikes: 8,
+    arpeggio: true,
+    drums: { kick: [0, 1, 2, 3], snare: [1, 3], hat: [0.5, 1.5, 2.5, 3.5], gain: 0.75 }
+  },
+  // C / G major, bright saw-like tone, loud repeated chords; driving beat.
+  c: {
+    chords: [
+      [48, 60, 64, 67, 72],
+      [43, 55, 59, 62, 67]
+    ],
+    harmonics: [1, 0.5, 0.33, 0.25, 0.2, 0.17, 0.14, 0.12],
+    level: 0.16,
+    strikes: 4,
+    arpeggio: false,
+    drums: { kick: [0, 1.5, 2], snare: [1, 3], hat: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5], gain: 1 }
+  },
+  // Low E power chord, dense harmonics, one hit per bar; heavy beat.
+  d: {
+    chords: [
+      [40, 47, 52],
+      [40, 47, 52]
+    ],
+    harmonics: [1, 0.8, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1],
+    level: 0.18,
+    strikes: 1,
+    arpeggio: false,
+    drums: { kick: [0, 0.5, 2, 2.5], snare: [1, 3], hat: [0, 1, 2, 3], gain: 1 }
+  },
+  // Soft A minor sine pad with a faint downbeat pulse.
+  quiet: {
+    chords: [
+      [57, 64],
+      [57, 64]
+    ],
+    harmonics: [1],
+    level: 0.02,
+    strikes: 1,
+    arpeggio: false,
+    drums: { kick: [0], snare: [], hat: [0, 1, 2, 3], gain: 0.04 }
+  }
+}
+
+/** Half-time drums: kick on 1, snare on 3, hi-hat only with them (hits every other beat). */
+const HALF_TIME_DRUMS = { kick: [0], snare: [2], hat: [0, 2] }
+
+function addTone(
+  out: Float32Array,
+  start: number,
+  len: number,
+  hz: number,
+  harmonics: number[],
+  level: number
+): void {
+  const attack = Math.round(0.01 * FORM_RATE)
+  for (let i = 0; i < len && start + i < out.length; i++) {
+    const t = i / FORM_RATE
+    const env = Math.min(1, i / attack) * Math.exp((-1.5 * i) / len) * (1 - i / len)
+    let v = 0
+    for (let h = 0; h < harmonics.length; h++) {
+      if (harmonics[h] && hz * (h + 1) < FORM_RATE / 2)
+        v += harmonics[h] * Math.sin(2 * Math.PI * hz * (h + 1) * t)
+    }
+    out[start + i] += level * env * v
+  }
+}
+
+/** One loop (FORM_LOOP_BARS bars of 4 beats) of a texture, identical each time it is rendered. */
+function textureLoop(
+  texture: Exclude<FormTexture, 'silence'>,
+  halfTime: boolean,
+  bpm: number
+): Float32Array {
+  const voice = TEXTURES[texture]
+  const beatLen = (60 / bpm) * FORM_RATE
+  const barLen = 4 * beatLen
+  const out = new Float32Array(Math.round(FORM_LOOP_BARS * barLen))
+  const seed = texture.charCodeAt(0) * 7919 + (halfTime ? 1 : 0)
+  const rnd = noiseSource(seed)
+  for (let bar = 0; bar < FORM_LOOP_BARS; bar++) {
+    const b0 = bar * barLen
+    const chord = voice.chords[bar % voice.chords.length]
+    const strikeLen = Math.round(barLen / voice.strikes)
+    for (let s = 0; s < voice.strikes; s++) {
+      const at = Math.round(b0 + s * (barLen / voice.strikes))
+      const notes = voice.arpeggio ? [chord[s % chord.length]] : chord
+      for (const n of notes) addTone(out, at, strikeLen, midiHz(n), voice.harmonics, voice.level)
+    }
+    if (!voice.drums) continue
+    const drums = halfTime ? { ...HALF_TIME_DRUMS, gain: voice.drums.gain } : voice.drums
+    const at = (beat: number): number => Math.round(b0 + beat * beatLen)
+    for (const k of drums.kick) addKick(out, at(k), FORM_RATE, 0.8 * drums.gain)
+    for (const k of drums.snare) addSnare(out, at(k), FORM_RATE, SNARE_GAIN * drums.gain, rnd)
+    for (const k of drums.hat) addHat(out, at(k), FORM_RATE, PATTERN_HAT_GAIN * drums.gain, rnd)
+  }
+  return out
+}
+
+/**
+ * Synthetic song with a known form, in 4/4 at `bpm`, at 22050 Hz. Each texture has its own
+ * chords, timbre and rhythm ('quiet' is a faint pad, 'silence' is digital silence), and the same
+ * texture is the same audio every time it comes back. `halfTime` plays the part's drums in
+ * half-time (kick on 1, snare on 3). The first sample is beat 1 of bar 0.
+ */
+export function songForm(
+  parts: { kind: SectionKind; bars: number; texture: FormTexture; halfTime?: boolean }[],
+  bpm: number
+): MonoAudio {
+  const barLen = ((4 * 60) / bpm) * FORM_RATE
+  const totalBars = parts.reduce((n, p) => n + p.bars, 0)
+  const out = new Float32Array(Math.round(totalBars * barLen))
+  const loops = new Map<string, Float32Array>()
+  let bar = 0
+  for (const p of parts) {
+    if (p.texture !== 'silence') {
+      const key = `${p.texture}${p.halfTime ? 'h' : ''}`
+      if (!loops.has(key)) loops.set(key, textureLoop(p.texture, p.halfTime ?? false, bpm))
+      const loop = loops.get(key)!
+      const start = Math.round(bar * barLen)
+      const len = Math.min(Math.round(p.bars * barLen), out.length - start)
+      for (let i = 0; i < len; i++) out[start + i] += loop[i % loop.length]
+    }
+    bar += p.bars
+  }
+  return { samples: out, sampleRate: FORM_RATE }
 }
