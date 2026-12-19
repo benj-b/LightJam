@@ -1,0 +1,48 @@
+import type { Fixture, FixtureTypeId, PanTilt, Vec3 } from '../model/types'
+
+/** Height aimed at for a douche on a singer: about head height, in metres above the stage. */
+export const DOUCHE_AIM_HEIGHT = 1.7
+/** Height aimed at for a spot on a guitarist: about the guitar body. */
+export const SOLO_AIM_HEIGHT = 1.3
+
+/**
+ * Height of the tilt axis above the floor for a floor-mounted fixture: the 3D model raises its
+ * base onto the floor (arm + base height, see LOOKS in three/FixtureModel.tsx), so the beam
+ * starts there and not at `position.y`. Hanging fixtures start at `position`.
+ */
+const FLOOR_PIVOT_HEIGHT: Record<FixtureTypeId, number> = {
+  'par-led': 0.22,
+  'wash-led': 0.25,
+  'lyre-wash': 0.44,
+  'lyre-spot': 0.44,
+  'lyre-beam': 0.4,
+  strobe: 0.19,
+  blinder: 0.22,
+  'barre-led': 0.13
+}
+
+/** Where the beam of a fixture starts, taking its mount into account. */
+export function beamOrigin(fixture: Fixture): Vec3 {
+  const p = fixture.position
+  if (fixture.mount !== 'sol') return { ...p }
+  return { x: p.x, y: Math.max(p.y, FLOOR_PIVOT_HEIGHT[fixture.typeId] ?? 0), z: p.z }
+}
+
+/**
+ * Absolute pan / tilt (degrees) pointing the fixture's beam at `target`. Phase 1 convention:
+ * pan 0 toward -z, tilt -90 straight down, direction = (sin p·cos t, sin t, -cos p·cos t).
+ * Among the equivalent pans, the one nearest the fixture's rest pan is chosen, so the movement
+ * offset stays small; straight up or down, the rest pan is kept.
+ */
+export function aimAt(fixture: Fixture, target: Vec3): PanTilt {
+  const o = beamOrigin(fixture)
+  const dx = target.x - o.x
+  const dy = target.y - o.y
+  const dz = target.z - o.z
+  const horizontal = Math.hypot(dx, dz)
+  const tilt = (Math.atan2(dy, horizontal) * 180) / Math.PI
+  if (horizontal < 1e-9) return { pan: fixture.aim.pan, tilt }
+  const raw = (Math.atan2(dx, -dz) * 180) / Math.PI
+  const pan = raw + 360 * Math.round((fixture.aim.pan - raw) / 360)
+  return { pan, tilt }
+}

@@ -49,8 +49,9 @@ function fixture() {
   const song: Song = {
     kind: 'compo', title: 't', artist: null, mood: 'energique', audioFileName: 'a.wav',
     durationSec: 4, grid: constantGrid(120, 4),
-    sections: [{ id: 'A', name: 'A', start: 0, end: 8, free: false }],
-    energyPerBeat: Array(8).fill(0.5), kicks: [], mode: 'majeur'
+    sections: [{ id: 'A', name: 'A', kind: 'autre', start: 0, end: 8, free: false }],
+    energyPerBeat: Array(8).fill(0.5), kicks: [], mode: 'majeur',
+    genre: 'autre', mainColor: { r: 1, g: 0.5, b: 0 }, mainColorCustom: false, programSeed: 1, baseBpm: 120
   }
   const bytes = encodeWav16({ samples: new Float32Array(400), sampleRate: 100 })
   store.getState().setSong(song, { name: 'a.wav', bytes })
@@ -64,7 +65,7 @@ describe('correctTempo', () => {
     const { store, ui, bytes } = fixture()
     const result: AnalysisResult = {
       durationSec: 4, grid: constantGrid(60, 4),
-      sections: [{ id: 'N', name: 'Partie 1', start: 0, end: 4, free: false }],
+      sections: [{ id: 'N', name: 'Partie 1', kind: 'autre', start: 0, end: 4, free: false }],
       energyPerBeat: [0.1, 0.2, 0.3], kicks: [1], mode: 'mineur',
       suggestedMood: 'sombre', bpm: 60, baseBpm: 60, tempoMarkers: [], usedFallback: false
     }
@@ -109,7 +110,7 @@ describe('correctTempo history (final review I7)', () => {
     const past = store.getState().past.length
     const result: AnalysisResult = {
       durationSec: 4, grid: constantGrid(60, 4),
-      sections: [{ id: 'N', name: 'Partie 1', start: 0, end: 4, free: false }],
+      sections: [{ id: 'N', name: 'Partie 1', kind: 'autre', start: 0, end: 4, free: false }],
       energyPerBeat: [0.1, 0.2, 0.3], kicks: [1], mode: 'mineur',
       suggestedMood: 'sombre', bpm: 60, baseBpm: 60, tempoMarkers: [], usedFallback: false
     }

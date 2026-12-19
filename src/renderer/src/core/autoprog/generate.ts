@@ -1,31 +1,43 @@
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
-import { MOODS } from '../analysis/mood'
 import { newId } from '../model/ids'
 import type {
+  Beat,
+  BeatGrid,
   Clip,
-  EffectId,
   Fixture,
   FixtureRole,
   Lane,
+  Member,
   ParamId,
   Program,
   Project,
-  RGB,
   Section,
-  Track
+  Track,
+  Vec3
 } from '../model/types'
+import { barAt, barStartBeat, beatsPerBarAt, feltBeat } from '../time/beatGrid'
+import { aimAt, DOUCHE_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
 import { sectionEnergyClasses, type EnergyClass } from './energy'
+import { paletteFor, type Palette } from './palette'
+import { seeded } from './random'
+import {
+  accentBefore,
+  color,
+  GENRE_STYLES,
+  KIND_RULES,
+  level,
+  phraseBars,
+  type ClipSpec,
+  type GenreStyle,
+  type KindCell,
+  type SpecCtx
+} from './styles'
 
-type Palette = { base: RGB; accent: RGB; peak: RGB }
+const EPS = 1e-6
 
-/** One effect to place in a rule cell; the lane is given by the effect itself. */
-interface ClipSpec {
-  effectId: EffectId
-  params: (p: Palette) => Clip['params']
-  /** 'section' (default) covers the whole section; 'first-beat' only its first beat. */
-  span?: 'section' | 'first-beat'
-}
+// ---------------------------------------------------------------------------------------------
+// Phase 1 energy rules, still used by sections of kind 'autre'.
 
 interface RuleCell {
   clips: ClipSpec[]
@@ -33,11 +45,6 @@ interface RuleCell {
   freeLevel?: number
 }
 
-const level = (v: number): ClipSpec => ({ effectId: 'niveau', params: () => ({ level: v }) })
-const color = (key: keyof Palette): ClipSpec => ({
-  effectId: 'couleur-fixe',
-  params: (p) => ({ color: p[key] })
-})
 const NONE: RuleCell = { clips: [] }
 
 export const RULES: Record<FixtureRole, Record<EnergyClass, RuleCell>> = {
@@ -45,7 +52,10 @@ export const RULES: Record<FixtureRole, Record<EnergyClass, RuleCell>> = {
     basse: { clips: [level(0.5), color('base')] },
     moyenne: { clips: [level(0.7), color('base')] },
     haute: {
-      clips: [level(0.9), { effectId: 'fondu-couleur', params: (p) => ({ from: p.base, to: p.accent }) }]
+      clips: [
+        level(0.9),
+        { effectId: 'fondu-couleur', params: (c) => ({ from: c.palette.base, to: c.palette.accent }) }
+      ]
     }
   },
   'contre-jour': {
@@ -97,69 +107,204 @@ function mobileBeam(): Record<EnergyClass, RuleCell> {
   }
 }
 
-const LANE_ORDER: ParamId[] = ['intensity', 'color', 'colorTemp', 'movement', 'zoom', 'strobe']
-
 /** Rhythmic effects have no clip at all in a free section unless they have a non-rhythmic stand-in. */
-function freeSubstitute(spec: ClipSpec, cell: RuleCell): ClipSpec | null {
+function freeSubstitute(spec: ClipSpec, freeLevel: number): ClipSpec | null {
   if (!EFFECTS[spec.effectId].rhythmic) return spec
   switch (EFFECTS[spec.effectId].param) {
     case 'movement':
       return { effectId: 'position-fixe', params: () => ({ pan: 0, tilt: 0 }) }
     case 'intensity':
-      return spec.effectId === 'flash' ? null : level(cell.freeLevel ?? 0.5)
+      return spec.effectId === 'flash' ? null : level(freeLevel)
     default:
       return null
   }
 }
 
-function buildClip(spec: ClipSpec, section: Section, palette: Palette): Clip {
+// ---------------------------------------------------------------------------------------------
+// Phrases.
+
+/** Grid beat whose felt position is `felt`, searched in [lo, hi] (felt beats grow with grid beats). */
+function gridBeatAtFelt(grid: BeatGrid, felt: number, lo: Beat, hi: Beat): Beat {
+  if (feltBeat(grid, lo) >= felt) return lo
+  if (feltBeat(grid, hi) <= felt) return hi
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2
+    if (feltBeat(grid, mid) < felt) lo = mid
+    else hi = mid
+  }
+  return (lo + hi) / 2
+}
+
+/** Grid bars of a section, clipped to it. */
+function sectionBars(grid: BeatGrid, section: Section): [Beat, Beat][] {
+  const cuts = [section.start]
+  let bar = barAt(grid, section.start).bar + 1
+  for (let b = barStartBeat(grid, bar); b < section.end - EPS; b = barStartBeat(grid, ++bar)) {
+    if (b > section.start + EPS) cuts.push(b)
+  }
+  cuts.push(section.end)
+  const bars: [Beat, Beat][] = []
+  for (let i = 0; i + 1 < cuts.length; i++) bars.push([cuts[i], cuts[i + 1]])
+  return bars
+}
+
+/**
+ * Cuts a section into phrases of `bars` felt bars, following the grid's meters. A felt bar is
+ * `beatsPerBar` felt beats of the meter where the phrase starts (spec §9: a half-time section
+ * counts one felt beat for two grid beats). Phrases start on grid bars. A bar shorter than that
+ * meter (a downbeat realignment, a bar cut by the section edge) counts for its share, and right
+ * after a full phrase it stays in it. The last phrase may be shorter.
+ */
+export function sectionPhrases(grid: BeatGrid, section: Section, bars: number): [Beat, Beat][] {
+  const list = sectionBars(grid, section)
+  const phrases: [Beat, Beat][] = []
+  let i = 0
+  while (i < list.length) {
+    const from = list[i][0]
+    const bpb = beatsPerBarAt(grid, from)
+    let count = 0
+    while (i < list.length && count < bars - EPS) {
+      const [a, b] = list[i++]
+      count += (feltBeat(grid, b) - feltBeat(grid, a)) / bpb
+    }
+    while (i < list.length && list[i][1] - list[i][0] < bpb - EPS) i++
+    phrases.push([from, list[i - 1][1]])
+  }
+  return phrases
+}
+
+/** Start of the last felt bar of a section; null when the section is not longer than one bar. */
+function lastBarStart(grid: BeatGrid, section: Section): Beat | null {
+  const bpb = beatsPerBarAt(grid, section.end - EPS)
+  const at = gridBeatAtFelt(grid, feltBeat(grid, section.end) - bpb, section.start, section.end)
+  // The search is approximate: land exactly on a grid beat when it is one.
+  const snapped = Math.abs(at - Math.round(at)) < 1e-4 ? Math.round(at) : at
+  return snapped > section.start + EPS ? snapped : null
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tracks.
+
+const LANE_ORDER: ParamId[] = ['intensity', 'color', 'colorTemp', 'movement', 'zoom', 'strobe']
+
+interface Plan {
+  track: Track
+  role: FixtureRole
+  /** Gets the rules of its role (group tracks and fixtures outside any group). */
+  regular: boolean
+  /** Set on a fixture's own track. */
+  fixture?: Fixture
+}
+
+function makeLanes(members: Fixture[]): Lane[] {
+  const supported = new Set<ParamId>(members.flatMap((f) => FIXTURE_TYPES[f.typeId].params))
+  return LANE_ORDER.filter((p) => supported.has(p)).map((param) => ({ param, clips: [], keyframes: [] }))
+}
+
+function place(plan: Plan, spec: ClipSpec, from: Beat, to: Beat, ctx: SpecCtx): void {
   const effect = EFFECTS[spec.effectId]
-  const length = spec.span === 'first-beat' ? Math.min(1, section.end - section.start) : section.end - section.start
-  return {
+  const lane = plan.track.lanes.find((l) => l.param === effect.param)
+  if (!lane || to - from <= EPS) return
+  lane.clips.push({
     id: newId(),
     effectId: spec.effectId,
-    start: section.start,
-    length,
-    params: { ...effect.defaults, ...spec.params(palette) }
+    start: from,
+    length: spec.span === 'first-beat' ? Math.min(1, to - from) : to - from,
+    params: { ...effect.defaults, ...spec.params(ctx) }
+  })
+}
+
+/** Removes [from, to) from a lane: overlapping clips are shortened (or split). */
+function carve(lane: Lane, from: Beat, to: Beat): void {
+  const out: Clip[] = []
+  for (const c of lane.clips) {
+    const end = c.start + c.length
+    if (end <= from + EPS || c.start >= to - EPS) {
+      out.push(c)
+      continue
+    }
+    if (c.start < from - EPS) out.push({ ...c, length: from - c.start })
+    if (end > to + EPS) out.push({ ...c, id: newId(), start: to, length: end - to })
+  }
+  lane.clips = out
+}
+
+function intensityLane(plan: Plan): Lane | undefined {
+  return plan.track.lanes.find((l) => l.param === 'intensity')
+}
+
+/** Effects whose look depends on the clip length: two back-to-back copies differ from one long clip. */
+const LENGTH_DEPENDENT = new Set(['montee', 'fondu-couleur', 'flash'])
+
+/** Joins back-to-back identical clips inside a section (a motif repeated over phrases). */
+function mergeLane(lane: Lane, sectionStarts: Set<number>): void {
+  lane.clips.sort((a, b) => a.start - b.start)
+  const out: Clip[] = []
+  for (const c of lane.clips) {
+    const prev = out[out.length - 1]
+    if (
+      prev &&
+      prev.effectId === c.effectId &&
+      !LENGTH_DEPENDENT.has(c.effectId) &&
+      Math.abs(prev.start + prev.length - c.start) < EPS &&
+      !sectionStarts.has(c.start) &&
+      JSON.stringify(prev.params) === JSON.stringify(c.params)
+    ) {
+      prev.length += c.length
+    } else out.push(c)
+  }
+  lane.clips = out
+}
+
+/** Pan / tilt offset (from the rest aim) pointing a fixture at a member, at the given height. */
+function aimSpec(fixture: Fixture, m: Member, height: number): ClipSpec {
+  const target: Vec3 = { x: m.position.x, y: height, z: m.position.z }
+  const a = aimAt(fixture, target)
+  return {
+    effectId: 'position-fixe',
+    params: () => ({ pan: a.pan - fixture.aim.pan, tilt: a.tilt - fixture.aim.tilt })
   }
 }
 
-function makeTrack(
-  target: Track['target'],
-  members: Fixture[],
-  sections: Section[],
-  classes: Record<string, EnergyClass>,
-  palette: Palette
-): Track {
-  const role = members[0].role
-  const supported = new Set<ParamId>(members.flatMap((f) => FIXTURE_TYPES[f.typeId].params))
-  const lanes: Lane[] = LANE_ORDER.filter((p) => supported.has(p)).map((param) => ({
-    param,
-    clips: [],
-    keyframes: []
-  }))
-  for (const section of sections) {
-    if (section.end <= section.start) continue
-    const cell = RULES[role][classes[section.id]]
-    for (const original of cell.clips) {
-      const spec = section.free ? freeSubstitute(original, cell) : original
-      if (!spec) continue
-      const lane = lanes.find((l) => l.param === EFFECTS[spec.effectId].param)
-      if (lane) lane.clips.push(buildClip(spec, section, palette))
-    }
-  }
-  return { id: newId(), target, lanes, expanded: false }
+const MONTEE_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'mobile-wash', 'mobile-spot', 'mobile-beam', 'decor'])
+const FLASH_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'strobe', 'blinder'])
+
+// ---------------------------------------------------------------------------------------------
+
+/** Picks a motif index for one phrase from one draw, never repeating the previous one. */
+function chooseMotif(draw: number, count: number, previous: number): number {
+  if (count <= 1) return 0
+  if (previous < 0) return Math.floor(draw * count)
+  const i = Math.floor(draw * (count - 1))
+  return i >= previous ? i + 1 : i
 }
 
 export function generateProgram(project: Project): Program {
   const song = project.song
   if (!song) throw new Error('Aucun morceau chargé')
-  const palette = MOODS[song.mood].palette
+  const grid = song.grid
+  const palette: Palette = paletteFor(song)
+  const style: GenreStyle = GENRE_STYLES[song.genre]
   const classes = sectionEnergyClasses(song)
+  const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
+
+  const singer = project.members.find((m) => m.instrument === 'chant')
+  const guitarist = project.members.find((m) => m.instrument === 'guitare')
+  const douche =
+    singer && sections.some((s) => s.kind === 'silence')
+      ? (project.fixtures.find((f) => f.role === 'mobile-spot') ??
+        project.fixtures.find((f) => f.role === 'mobile-wash'))
+      : undefined
+  const soloSpots = new Set(
+    guitarist && sections.some((s) => s.kind === 'solo')
+      ? project.fixtures.filter((f) => f.role === 'mobile-spot').map((f) => f.id)
+      : []
+  )
+
+  // Tracks in rig order: groups, then fixtures outside any group, or needing their own aim.
   const byId = new Map(project.fixtures.map((f) => [f.id, f]))
   const grouped = new Set<string>()
-  const tracks: Track[] = []
-
+  const plans: Plan[] = []
   for (const group of project.groups) {
     const members = group.fixtureIds
       .filter((id) => !grouped.has(id))
@@ -167,11 +312,124 @@ export function generateProgram(project: Project): Program {
       .filter((f): f is Fixture => f !== undefined)
     members.forEach((f) => grouped.add(f.id))
     if (members.length === 0) continue
-    tracks.push(makeTrack({ kind: 'group', id: group.id }, members, song.sections, classes, palette))
+    plans.push({
+      track: { id: newId(), target: { kind: 'group', id: group.id }, lanes: makeLanes(members), expanded: false },
+      role: members[0].role,
+      regular: true
+    })
   }
   for (const f of project.fixtures) {
-    if (grouped.has(f.id)) continue
-    tracks.push(makeTrack({ kind: 'fixture', id: f.id }, [f], song.sections, classes, palette))
+    const orphan = !grouped.has(f.id)
+    if (!orphan && f.id !== douche?.id && !soloSpots.has(f.id)) continue
+    plans.push({
+      track: { id: newId(), target: { kind: 'fixture', id: f.id }, lanes: makeLanes([f]), expanded: false },
+      role: f.role,
+      regular: orphan,
+      fixture: f
+    })
   }
-  return { tracks }
+
+  // All randomness comes from the project seed: one sub-seed per section (in time order), then
+  // one draw per phrase for every regular track (in rig order), whatever its rule.
+  const master = seeded(song.programSeed)
+  for (const section of sections) {
+    const rng = seeded(Math.floor(master() * 4294967296))
+    const whole = (k = 0, n = 1): SpecCtx => ({ palette, style, phrase: k, phrases: n })
+    const substitute = (spec: ClipSpec, freeLevel = 0.5): ClipSpec | null =>
+      section.free ? freeSubstitute(spec, freeLevel) : spec
+
+    if (section.kind === 'autre') {
+      for (const plan of plans) {
+        if (!plan.regular) continue
+        const cell = RULES[plan.role][classes[section.id]]
+        for (const original of cell.clips) {
+          const spec = substitute(original, cell.freeLevel)
+          if (spec) place(plan, spec, section.start, section.end, whole())
+        }
+      }
+      continue
+    }
+
+    if (section.kind === 'silence') {
+      for (const plan of plans) {
+        if (douche && singer && plan.fixture?.id === douche.id) {
+          for (const spec of [level(1), color('peak'), aimSpec(douche, singer, DOUCHE_AIM_HEIGHT)]) {
+            place(plan, spec, section.start, section.end, whole())
+          }
+        } else if (plan.regular) place(plan, level(0), section.start, section.end, whole())
+      }
+      continue
+    }
+
+    const phrases = section.free ? [[section.start, section.end] as [Beat, Beat]] : sectionPhrases(grid, section, phraseBars(section.kind, style))
+    const aimSolo = section.kind === 'solo' && guitarist !== undefined && soloSpots.size > 0
+    for (const plan of plans) {
+      if (aimSolo && guitarist && plan.fixture && soloSpots.has(plan.fixture.id)) {
+        place(plan, aimSpec(plan.fixture, guitarist, SOLO_AIM_HEIGHT), section.start, section.end, whole())
+      }
+      if (!plan.regular) continue
+      let cell: KindCell = KIND_RULES[section.kind][plan.role](style)
+      if (aimSolo && plan.role === 'mobile-spot') {
+        const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'
+        cell = { section: cell.section.filter(keep), motifs: cell.motifs.map((m) => m.filter(keep)) }
+      }
+      for (const original of cell.section) {
+        const spec = substitute(original)
+        if (spec) place(plan, spec, section.start, section.end, whole())
+      }
+      let previous = -1
+      phrases.forEach(([from, to], k) => {
+        const draw = rng()
+        if (cell.motifs.length === 0) return
+        previous = chooseMotif(draw, cell.motifs.length, previous)
+        for (const original of cell.motifs[previous]) {
+          const spec = substitute(original)
+          if (spec) place(plan, spec, from, to, whole(k, phrases.length))
+        }
+      })
+    }
+  }
+
+  // Section ends: accents on the last bar, then the blackout on the last beat.
+  sections.forEach((section, i) => {
+    const next = sections[i + 1]
+    if (!next || Math.abs(next.start - section.end) > EPS || next.kind === section.kind) return
+    const accent = accentBefore(next.kind, style)
+    const barStart = lastBarStart(grid, section)
+    if (section.kind !== 'silence' && barStart !== null) {
+      if (accent === 'montee' && section.kind !== 'pre-refrain') {
+        for (const plan of plans) {
+          const lane = intensityLane(plan)
+          if (!plan.regular || !lane || !MONTEE_ROLES.has(plan.role)) continue
+          carve(lane, barStart, section.end)
+          place(plan, { effectId: 'montee', params: () => ({ from: 0.2, to: 1 }) }, barStart, section.end, {
+            palette, style, phrase: 0, phrases: 1
+          })
+        }
+      } else if (accent === 'flash' && !section.free) {
+        for (const plan of plans) {
+          const lane = intensityLane(plan)
+          if (!plan.regular || !lane || !FLASH_ROLES.has(plan.role)) continue
+          carve(lane, barStart, section.end)
+          for (let b = barStart; b < section.end - EPS; b += 1) {
+            const spec: ClipSpec = { effectId: 'flash', params: () => ({}) }
+            place(plan, spec, b, Math.min(b + 1, section.end), { palette, style, phrase: 0, phrases: 1 })
+          }
+        }
+      }
+    }
+    if (accent === 'coupure') {
+      const from = Math.max(section.start, next.start - 1)
+      for (const plan of plans) {
+        const lane = intensityLane(plan)
+        if (!lane) continue
+        carve(lane, from, next.start)
+        if (plan.regular) place(plan, level(0), from, next.start, { palette, style, phrase: 0, phrases: 1 })
+      }
+    }
+  })
+
+  const sectionStarts = new Set(sections.map((s) => s.start))
+  for (const plan of plans) for (const lane of plan.track.lanes) mergeLane(lane, sectionStarts)
+  return { tracks: plans.map((p) => p.track) }
 }

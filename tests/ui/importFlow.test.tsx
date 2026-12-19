@@ -16,7 +16,7 @@ vi.mock('../../src/renderer/src/three/StageView', () => ({
 const analysis: AnalysisResult = {
   durationSec: 16,
   grid: constantGrid(120, 16),
-  sections: [{ id: 'N', name: 'Partie 1', start: 0, end: 32, free: false }],
+  sections: [{ id: 'N', name: 'Partie 1', kind: 'autre', start: 0, end: 32, free: false }],
   energyPerBeat: Array(32).fill(0.5),
   kicks: [0, 4, 8],
   mode: 'majeur',
