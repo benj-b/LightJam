@@ -34,6 +34,14 @@ export function deleteSelection(project: ProjectStore, ui: UiStore): boolean {
   return true
 }
 
+/** Shown when the song audio cannot be decoded for playback. */
+export const AUDIO_ERROR = 'Lecture impossible : audio illisible'
+
+/** True while an application modal (`role="dialog"` + `aria-modal="true"`) is open. */
+export function isModalOpen(doc: Document = document): boolean {
+  return doc.querySelector('[role="dialog"][aria-modal="true"]') !== null
+}
+
 /** True when keyboard shortcuts must not fire (typing in a field). */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false

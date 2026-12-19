@@ -1,6 +1,7 @@
 import type { Beat, ParamId, ParamValue, Project, Track } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { evaluateFixtureState } from '@core/effects/evaluate'
+import { EFFECTS } from '@core/effects/registry'
 
 export const PARAM_ORDER: ParamId[] = [
   'intensity',
@@ -87,4 +88,42 @@ export function evaluatedValue(
     case 'strobe':
       return s.strobeHz
   }
+}
+
+/** A block of a collapsed track: the clips of all lanes sharing one span. */
+export interface SummaryBlock {
+  start: Beat
+  length: Beat
+  /** Params of the merged clips, in PARAM_ORDER. */
+  params: ParamId[]
+  /** Effect labels joined with « · ». */
+  label: string
+  clipIds: string[]
+}
+
+/**
+ * Clips of every lane of a track as full-height blocks for the collapsed row. Clips with
+ * the same span (as the auto-programming makes per section) merge into one labelled block.
+ */
+export function summaryBlocks(track: Track): SummaryBlock[] {
+  const bySpan = new Map<string, SummaryBlock & { labels: string[] }>()
+  const lanes = [...track.lanes].sort(
+    (a, b) => PARAM_ORDER.indexOf(a.param) - PARAM_ORDER.indexOf(b.param)
+  )
+  for (const lane of lanes) {
+    for (const c of lane.clips) {
+      const key = `${c.start}:${c.length}`
+      let block = bySpan.get(key)
+      if (!block) {
+        block = { start: c.start, length: c.length, params: [], label: '', labels: [], clipIds: [] }
+        bySpan.set(key, block)
+      }
+      if (!block.params.includes(lane.param)) block.params.push(lane.param)
+      block.labels.push(EFFECTS[c.effectId].label)
+      block.clipIds.push(c.id)
+    }
+  }
+  return [...bySpan.values()]
+    .sort((a, b) => a.start - b.start || b.length - a.length)
+    .map(({ labels, ...b }) => ({ ...b, label: labels.join(' · ') }))
 }

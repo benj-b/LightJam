@@ -27,7 +27,7 @@ export function SongQuestions({ suggestedMood, defaultTitle, onDone }: Props): R
   }
 
   return (
-    <form className="dialog" onSubmit={submit}>
+    <form className="dialog" role="dialog" aria-modal="true" aria-label="Le morceau" onSubmit={submit}>
       <fieldset>
         <label>
           <input type="radio" name="kind" checked={kind === 'reprise'} onChange={() => setKind('reprise')} />

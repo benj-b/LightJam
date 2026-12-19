@@ -39,13 +39,22 @@ export function Ruler(): React.JSX.Element {
       })
       return
     }
-    getTransport().seek(Math.max(0, anchor))
+    // Scrub: the playhead follows the pointer (frames stop overwriting it); the sound
+    // restarts at the release position.
+    const transport = getTransport()
+    let at = Math.max(0, anchor)
+    transport.beginScrub()
+    uiStore.getState().setPlayhead(at)
     startDrag(e, {
-      move: (_dx, _dy, ev) => uiStore.getState().setPlayhead(Math.max(0, snap(beatAt(ev.clientX)))),
-      end: (_dx, _dy, moved, ev) => {
-        if (moved) getTransport().seek(Math.max(0, snap(beatAt(ev.clientX))))
+      move: (_dx, _dy, ev) => {
+        at = Math.max(0, snap(beatAt(ev.clientX)))
+        uiStore.getState().setPlayhead(at)
       },
-      cancel: () => {}
+      end: (_dx, _dy, moved, ev) => {
+        if (moved) at = Math.max(0, snap(beatAt(ev.clientX)))
+        transport.endScrub(at)
+      },
+      cancel: () => transport.endScrub(at)
     })
   }
 

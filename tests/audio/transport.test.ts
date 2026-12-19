@@ -7,14 +7,17 @@ import { constantGrid } from '@core/time/beatGrid'
 import type { Song } from '@core/model/types'
 
 /** Fake player whose clock is driven by the test. */
-function fakePlayer() {
+function fakePlayer(opts: { failLoad?: boolean } = {}) {
   const calls: string[] = []
   let sec = 0
   let playing = false
   let ended: (() => void) | null = null
   const loads: Uint8Array[] = []
   const player: Player = {
-    load: async (bytes) => { loads.push(bytes) },
+    load: async (bytes) => {
+      loads.push(bytes)
+      if (opts.failLoad) throw new Error('undecodable')
+    },
     play: (from) => { calls.push(`play ${from}`); sec = from; playing = true },
     pause: () => { calls.push('pause'); playing = false },
     currentSec: () => sec,
@@ -47,15 +50,19 @@ const song: Song = {
   energyPerBeat: [], kicks: [], mode: 'majeur'
 }
 
-async function setup() {
+async function flush(): Promise<void> {
+  for (let i = 0; i < 3; i++) await Promise.resolve()
+}
+
+async function setup(opts: { failLoad?: boolean } = {}) {
   const project = createProjectStore()
   const ui = createUiStore()
-  const p = fakePlayer()
+  const p = fakePlayer(opts)
   const f = fakeFrames()
   const transport = createTransport(p.player, project, ui, f.frames)
   project.getState().setSong(song, { name: 'a.wav', bytes: new Uint8Array([1, 2, 3]) })
-  await Promise.resolve()
-  await Promise.resolve()
+  expect(ui.getState().audioStatus).toBe('loading')
+  await flush()
   return { project, ui, p, f, transport }
 }
 
@@ -122,5 +129,64 @@ describe('transport', () => {
     transport.toggle()
     expect(ui.getState().playing).toBe(false)
     expect(p.calls).toEqual([])
+  })
+
+  it('publishes a decode failure and refuses to play', async () => {
+    const { ui, p, transport } = await setup({ failLoad: true })
+    expect(ui.getState().audioStatus).toBe('error')
+    transport.toggle()
+    expect(ui.getState().playing).toBe(false)
+    expect(p.calls).toEqual([])
+  })
+
+  it('goes from loading to ready, and back to none without audio', async () => {
+    const { ui, project } = await setup()
+    expect(ui.getState().audioStatus).toBe('ready')
+    project.getState().setSong(null, null)
+    expect(ui.getState().audioStatus).toBe('none')
+  })
+
+  it('a new song stops playback and resets the playhead and the loop', async () => {
+    const { ui, p, f, project, transport } = await setup()
+    ui.getState().setLoop({ start: 4, end: 8 })
+    ui.getState().setPlayhead(6)
+    transport.play()
+    p.advance(0.2)
+    f.flush()
+    project.getState().setSong(song, { name: 'b.wav', bytes: new Uint8Array([7]) })
+    expect(ui.getState().playing).toBe(false)
+    expect(ui.getState().playheadBeat).toBe(0)
+    expect(ui.getState().loop).toBeNull()
+    expect(p.calls[p.calls.length - 1]).toBe('pause')
+    expect(f.pending()).toBe(0)
+  })
+
+  it('a loop reaching the song end wraps instead of stopping', async () => {
+    const { ui, p, f, transport } = await setup()
+    ui.getState().setLoop({ start: 56, end: 64 }) // the song ends at beat 60
+    ui.getState().setPlayhead(58)
+    transport.play()
+    p.advance(0.5)
+    f.flush()
+    p.end()
+    expect(ui.getState().playing).toBe(true)
+    expect(ui.getState().playheadBeat).toBe(56)
+    expect(p.calls).toEqual(['play 29', 'play 28'])
+    expect(f.pending()).toBe(1)
+  })
+
+  it('frames do not overwrite the playhead during a scrub; the release seeks', async () => {
+    const { ui, p, f, transport } = await setup()
+    transport.play()
+    transport.beginScrub()
+    ui.getState().setPlayhead(20)
+    p.advance(1)
+    f.flush()
+    expect(ui.getState().playheadBeat).toBe(20)
+    transport.endScrub(24)
+    expect(ui.getState().playheadBeat).toBe(24)
+    expect(p.calls).toEqual(['play 0', 'play 12'])
+    f.flush()
+    expect(ui.getState().playheadBeat).toBe(24)
   })
 })

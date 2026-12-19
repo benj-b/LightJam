@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { BeatGrid } from '@core/model/types'
 import { barAt, beatsPerBarAt } from '@core/time/beatGrid'
 import { projectStore } from '../../store/projectStore'
+import { uiStore } from '../../store/uiStore'
 import { analyzeInWorker } from '../../audio/analyzeInWorker'
 import type { DialogState } from './context'
 import {
@@ -40,7 +41,7 @@ function Frame({
 }): React.JSX.Element {
   return (
     <div className="tl-dialog-backdrop">
-      <div className="tl-dialog" role="dialog" aria-label={title}>
+      <div className="tl-dialog" role="dialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         {children}
       </div>
@@ -165,7 +166,7 @@ function TempoFixDialog({ grid, onClose }: { grid: BeatGrid; onClose(): void }):
     setError(null)
     // Let the status paint before the WAV is decoded on this thread.
     setTimeout(() => {
-      correctTempo(bpm, { store: projectStore, analyze: analyzeInWorker })
+      correctTempo(bpm, { store: projectStore, ui: uiStore, analyze: analyzeInWorker })
         .then(onClose)
         .catch((e: unknown) => {
           setError(e instanceof Error ? e.message : "Échec de l'analyse")

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Timeline } from '../../../src/renderer/src/ui/timeline/Timeline'
 import { projectStore } from '../../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../../src/renderer/src/store/uiStore'
+import { getTransport } from '../../../src/renderer/src/audio/transport'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Project } from '@core/model/types'
@@ -50,9 +51,14 @@ function el(selector: string): Element {
 
 beforeEach(() => {
   projectStore.getState().loadFrom(testProject(), null, null)
-  uiStore.setState({ selection: [], playheadBeat: 0, playing: false, loop: null, snap: 'beat', timelineZoom: 24 })
+  uiStore.setState({
+    selection: [], playheadBeat: 0, playing: false, loop: null, snap: 'beat', timelineZoom: 24, audioStatus: 'none'
+  })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 describe('Timeline', () => {
   it('shows the bars, the sections and the track named after its group', () => {
@@ -283,5 +289,69 @@ describe('Timeline', () => {
     expect(screen.getByText("La grille et les sections seront recalculées et l'éclairage régénéré.")).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Annuler' }))
     expect(screen.queryByLabelText('Tempo (BPM)')).toBeNull()
+  })
+
+  it('Ctrl+wheel zooms the timeline and prevents the page zoom', () => {
+    render(<Timeline />)
+    const body = el('.tl-body')
+    expect(fireEvent.wheel(body, { deltaY: -100, ctrlKey: true, clientX: 240 })).toBe(false)
+    expect(uiStore.getState().timelineZoom).toBeCloseTo(24 * 1.15)
+  })
+
+  it('shortcuts are ignored while an app modal is open, and Space ignores key repeat', () => {
+    const toggle = vi.spyOn(getTransport(), 'toggle')
+    render(<Timeline />)
+    fireEvent.keyDown(window, { key: ' ', code: 'Space', repeat: true })
+    expect(toggle).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' })
+    expect(toggle).toHaveBeenCalledTimes(1)
+
+    uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
+    const modal = document.createElement('div')
+    modal.setAttribute('role', 'dialog')
+    modal.setAttribute('aria-modal', 'true')
+    document.body.appendChild(modal)
+    fireEvent.keyDown(window, { key: 'Delete' })
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' })
+    modal.remove()
+    expect(clipOf('C1')).toBeDefined()
+    expect(toggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('the tempo dialogs are app modals: Suppr does nothing while one is open', () => {
+    render(<Timeline />)
+    uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
+    fireEvent.contextMenu(el('[data-tempo-lane]'), { clientX: 10, clientY: 5 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Corriger le tempo…' }))
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect(clipOf('C1')).toBeDefined()
+  })
+
+  it('Play is disabled until the audio is ready and an undecodable audio is reported', () => {
+    render(<Timeline />)
+    const play = screen.getByRole('button', { name: 'Lecture' }) as HTMLButtonElement
+    expect(play.disabled).toBe(true)
+    act(() => uiStore.getState().setAudioStatus('ready'))
+    expect(play.disabled).toBe(false)
+    act(() => uiStore.getState().setAudioStatus('error'))
+    expect(play.disabled).toBe(true)
+    expect(screen.getByRole('alert').textContent).toBe('Lecture impossible : audio illisible')
+  })
+
+  it('an undecodable audio shows the status in the waveform row instead of throwing', () => {
+    projectStore.getState().loadFrom(testProject(), { name: 'a.wav', bytes: new Uint8Array([1, 2, 3]) }, null)
+    render(<Timeline />)
+    expect(el('[data-wave-error]').textContent).toBe('Lecture impossible : audio illisible')
+  })
+
+  it('a collapsed track shows its clips as labelled full-height blocks', () => {
+    render(<Timeline />)
+    fireEvent.click(screen.getByRole('button', { name: 'Replier la piste' }))
+    expect(document.querySelector('[data-lane="T1:intensity"]')).toBeNull()
+    const block = el('[data-block="4:4"]')
+    expect(block.className).toContain('tl-block')
+    expect(block.textContent).toBe('Niveau')
+    fireEvent.pointerDown(block, { button: 0, pointerId: 1 })
+    expect(uiStore.getState().selection).toEqual([{ kind: 'clip', id: 'C1' }])
   })
 })

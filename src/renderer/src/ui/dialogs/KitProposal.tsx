@@ -15,7 +15,7 @@ interface Props {
 export function KitProposal({ suggested, onChoose }: Props): React.JSX.Element {
   const [choosing, setChoosing] = useState(false)
   return (
-    <div className="dialog">
+    <div className="dialog" role="dialog" aria-modal="true" aria-label="Kit d'éclairage">
       <p>
         Aucun appareil sur scène. Je te propose le kit <em>{KIT_LABELS[suggested]}</em> adapté à ce
         lieu.

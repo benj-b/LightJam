@@ -11,7 +11,7 @@ import {
   type MenuEntry,
   type TimelineContextValue
 } from './context'
-import { deleteSelection, isEditableTarget } from './actions'
+import { AUDIO_ERROR, deleteSelection, isEditableTarget, isModalOpen } from './actions'
 import { estimateBpm } from './tempoFix'
 import { ContextMenu } from './ContextMenu'
 import { TimelineDialog } from './TimelineDialogs'
@@ -95,9 +95,9 @@ function TimelineBody({
   const view = useMemo<TimelineView>(() => ({ zoom, scrollBeat: scroll }), [zoom, scroll])
 
   // Latest values for the window/wheel listeners registered once.
-  const live = useRef({ maxScroll, dialogOpen: false })
+  const live = useRef({ maxScroll, menuOpen: false })
   useLayoutEffect(() => {
-    live.current = { maxScroll, dialogOpen: dialog !== null || menu !== null }
+    live.current = { maxScroll, menuOpen: menu !== null }
   })
 
   const setScroll = useCallback((next: Beat | ((prev: Beat) => Beat)): void => {
@@ -165,10 +165,10 @@ function TimelineBody({
     if (el && Math.abs(el.scrollLeft - scroll * zoom) > 1) el.scrollLeft = scroll * zoom
   }, [scroll, zoom])
 
-  // Keyboard shortcuts (ignored while typing or while a menu/dialog is open).
+  // Keyboard shortcuts (ignored while typing, or while a menu or any app modal is open).
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (isEditableTarget(e.target) || live.current.dialogOpen) return
+      if (isEditableTarget(e.target) || live.current.menuOpen || isModalOpen()) return
       const st = projectStore.getState()
       const key = e.key.toLowerCase()
       if (e.ctrlKey || e.metaKey) {
@@ -185,7 +185,7 @@ function TimelineBody({
       if (e.altKey) return
       if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault()
-        getTransport().toggle()
+        if (!e.repeat) getTransport().toggle()
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (deleteSelection(projectStore, uiStore)) e.preventDefault()
       }
@@ -297,6 +297,7 @@ function Toolbar({
   onZoom(factor: number): void
 }): React.JSX.Element {
   const playing = useUiStore((s) => s.playing)
+  const audioStatus = useUiStore((s) => s.audioStatus)
   const snap = useUiStore((s) => s.snap)
   const loop = useUiStore((s) => s.loop)
   const name = useId()
@@ -332,12 +333,24 @@ function Toolbar({
         type="button"
         className="tl-tool tl-play"
         aria-label={playing ? 'Pause' : 'Lecture'}
-        title={playing ? 'Pause (Espace)' : 'Lecture (Espace)'}
+        title={
+          audioStatus === 'loading'
+            ? "Chargement de l'audio…"
+            : playing
+              ? 'Pause (Espace)'
+              : 'Lecture (Espace)'
+        }
+        disabled={audioStatus !== 'ready'}
         onClick={() => getTransport().toggle()}
       >
         {playing ? '❚❚' : '▶'}
       </button>
       <PositionReadout grid={grid} />
+      {audioStatus === 'error' && (
+        <span role="alert" className="tl-audio-error">
+          {AUDIO_ERROR}
+        </span>
+      )}
       <button
         type="button"
         className="tl-tool"

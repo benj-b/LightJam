@@ -2,6 +2,7 @@ import type { BeatGrid } from '@core/model/types'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { decodeWav, type MonoAudio } from '@core/analysis/wav'
 import type { ProjectStore } from '../../store/projectStore'
+import type { UiStore } from '../../store/uiStore'
 
 export const MIN_BPM = 30
 export const MAX_BPM = 300
@@ -26,26 +27,38 @@ export function formatRatio(ratio: number): string {
   return `×${String(Math.round(ratio * 100) / 100).replace('.', ',')}`
 }
 
-/** Song tempo from the grid: 60 / median beat interval. */
+/**
+ * Song tempo from the grid: least-squares slope of beat time against beat index. Unlike a
+ * median interval, it is not biased by frame-quantised beat times (alternating intervals).
+ */
 export function estimateBpm(grid: BeatGrid): number {
   const t = grid.beatTimes
-  const intervals: number[] = []
-  for (let i = 1; i < t.length; i++) intervals.push(t[i] - t[i - 1])
-  if (intervals.length === 0) return FALLBACK_BPM
-  intervals.sort((a, b) => a - b)
-  const mid = intervals.length >> 1
-  const median = intervals.length % 2 ? intervals[mid] : (intervals[mid - 1] + intervals[mid]) / 2
-  return median > 0 ? 60 / median : FALLBACK_BPM
+  const n = t.length
+  if (n < 2) return FALLBACK_BPM
+  const meanI = (n - 1) / 2
+  let meanT = 0
+  for (const x of t) meanT += x
+  meanT /= n
+  let num = 0
+  let den = 0
+  for (let i = 0; i < n; i++) {
+    num += (i - meanI) * (t[i] - meanT)
+    den += (i - meanI) * (i - meanI)
+  }
+  const period = num / den
+  return period > 0 ? 60 / period : FALLBACK_BPM
 }
 
 export interface CorrectTempoDeps {
   store: ProjectStore
+  ui: UiStore
   analyze(audio: MonoAudio, opts: { forcedBpm: number }): Promise<AnalysisResult>
 }
 
 /**
  * Re-analyses the stored audio at a forced tempo, then replaces the grid, sections and
- * analysis data of the song and regenerates the lighting program.
+ * analysis data of the song and regenerates the lighting program. The loop is cleared: its
+ * beats no longer cover the same music. On failure the project is left untouched.
  */
 export async function correctTempo(bpm: number, deps: CorrectTempoDeps): Promise<void> {
   const audio = deps.store.getState().audio
@@ -62,4 +75,5 @@ export async function correctTempo(bpm: number, deps: CorrectTempoDeps): Promise
     mode: r.mode
   })
   st.regenerateProgram()
+  deps.ui.getState().setLoop(null)
 }

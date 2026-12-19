@@ -1,10 +1,11 @@
+import { useMemo } from 'react'
 import type { Project, Track } from '@core/model/types'
 import { useProjectStore, projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 import { clipRect } from './geometry'
 import { useTimeline } from './context'
 import { LaneView } from './LaneView'
-import { PARAM_LABELS, trackLabel, trackParams } from './params'
+import { PARAM_LABELS, summaryBlocks, trackLabel, trackParams } from './params'
 
 /** Expandable tracks (group or fixture), one lane per param when expanded. */
 export function TrackList(): React.JSX.Element {
@@ -97,24 +98,55 @@ function TrackRows({
   )
 }
 
-/** Read-only overview of every clip of the track. */
+/** Below this width a block shows no label. */
+const MIN_LABEL_PX = 24
+
+/**
+ * Clips of the track on its header row. Collapsed: full-height labelled blocks (clicking
+ * one selects its clips); expanded: a thin overview, the lanes below show the details.
+ */
 function TrackSummary({ track }: { track: Track }): React.JSX.Element {
   const { view, width } = useTimeline()
+  const selection = useUiStore((s) => s.selection)
+  const blocks = useMemo(() => summaryBlocks(track), [track])
   return (
     <>
-      {track.lanes.flatMap((lane) =>
-        lane.clips.map((c) => {
-          const { x, w } = clipRect(c, view)
-          if (x > width || x + w < 0) return null
+      {blocks.map((b) => {
+        const { x, w } = clipRect(b, view)
+        if (x > width || x + w < 0) return null
+        const key = `${b.start}:${b.length}`
+        if (track.expanded) {
           return (
             <div
-              key={c.id}
-              className={`tl-mini tl-mini-${lane.param}`}
+              key={key}
+              className={`tl-mini tl-mini-${b.params[0]}`}
               style={{ left: x, width: Math.max(1, w) }}
             />
           )
-        })
-      )}
+        }
+        const selected = b.clipIds.some((id) =>
+          selection.some((s) => s.kind === 'clip' && s.id === id)
+        )
+        return (
+          <div
+            key={key}
+            className={`tl-block tl-block-${b.params[0]}`}
+            data-block={key}
+            data-selected={selected}
+            title={b.label}
+            style={{ left: x, width: Math.max(2, w) }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              uiStore.getState().select(
+                b.clipIds.map((id) => ({ kind: 'clip' as const, id })),
+                e.shiftKey || e.ctrlKey || e.metaKey
+              )
+            }}
+          >
+            {w >= MIN_LABEL_PX && <span className="tl-block-label">{b.label}</span>}
+          </div>
+        )
+      })}
     </>
   )
 }

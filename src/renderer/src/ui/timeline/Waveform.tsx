@@ -3,10 +3,13 @@ import { useProjectStore } from '../../store/projectStore'
 import { peaksFor, type Peaks } from '../../audio/peaks'
 import { useTimeline } from './context'
 import { waveformPath } from './waveformPath'
+import { AUDIO_ERROR } from './actions'
+import { useUiStore } from '../../store/uiStore'
 
 /** Waveform of the song audio (peaks computed once per audio, visible slice drawn as SVG). */
 export function Waveform({ height }: { height: number }): React.JSX.Element {
   const audio = useProjectStore((s) => s.audio)
+  const playerError = useUiStore((s) => s.audioStatus === 'error')
   const { view, width, grid } = useTimeline()
 
   const peaks = useMemo((): Peaks | null => {
@@ -22,6 +25,15 @@ export function Waveform({ height }: { height: number }): React.JSX.Element {
     () => (peaks ? waveformPath(peaks, grid, view, width, height) : ''),
     [peaks, grid, view, width, height]
   )
+
+  // Undecodable audio: no waveform, only the status (never throw from render).
+  if (audio && (!peaks || playerError)) {
+    return (
+      <div className="tl-wave tl-wave-error" data-wave-error>
+        {AUDIO_ERROR}
+      </div>
+    )
+  }
 
   return (
     <div className="tl-wave">

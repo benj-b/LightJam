@@ -31,9 +31,15 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
     s.disconnect()
   }
 
+  /**
+   * Song position being HEARD: the context clock minus the output latency, so the lights
+   * do not run ahead of the sound. Never before the start position (nothing heard yet).
+   */
   const currentSec = (): number => {
     if (!source || !ctx || !buffer) return pausedAt
-    return Math.min(startOffset + ctx.currentTime - startedAt, buffer.duration)
+    const latency = ctx.outputLatency || ctx.baseLatency || 0
+    const heard = startOffset + ctx.currentTime - startedAt - latency
+    return Math.min(Math.max(startOffset, heard, 0), buffer.duration)
   }
 
   return {

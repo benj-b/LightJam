@@ -3,8 +3,13 @@ import { useStore } from 'zustand'
 import type { Beat, Id, TabId } from '@core/model/types'
 
 export type SelectionKind = 'fixture' | 'group' | 'member' | 'clip' | 'keyframe' | 'section'
-export interface SelectionItem { kind: SelectionKind; id: Id }
+export interface SelectionItem {
+  kind: SelectionKind
+  id: Id
+}
 export type SnapMode = 'off' | 'beat' | 'bar' | 'half'
+/** State of the song audio in the player: none loaded, decoding, playable, undecodable. */
+export type AudioStatus = 'none' | 'loading' | 'ready' | 'error'
 
 export interface UiState {
   activeTab: TabId
@@ -15,6 +20,7 @@ export interface UiState {
   snap: SnapMode
   /** Pixels per beat. */
   timelineZoom: number
+  audioStatus: AudioStatus
   setTab(tab: TabId): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -23,6 +29,7 @@ export interface UiState {
   setLoop(loop: { start: Beat; end: Beat } | null): void
   setSnap(snap: SnapMode): void
   setZoom(zoom: number): void
+  setAudioStatus(status: AudioStatus): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -36,6 +43,7 @@ export function createUiStore(): UiStore {
     loop: null,
     snap: 'beat',
     timelineZoom: 24,
+    audioStatus: 'none',
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -51,7 +59,8 @@ export function createUiStore(): UiStore {
     setPlaying: (playing) => set({ playing }),
     setLoop: (loop) => set({ loop }),
     setSnap: (snap) => set({ snap }),
-    setZoom: (timelineZoom) => set({ timelineZoom })
+    setZoom: (timelineZoom) => set({ timelineZoom }),
+    setAudioStatus: (audioStatus) => set({ audioStatus })
   }))
 }
 
