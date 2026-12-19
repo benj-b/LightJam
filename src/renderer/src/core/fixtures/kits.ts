@@ -74,17 +74,46 @@ function spreadX(n: number, width: number): number[] {
   return Array.from({ length: n }, (_, i) => -span / 2 + (i * span) / (n - 1))
 }
 
+/**
+ * x of every fixture, per batch. Batches sharing a placement are interleaved on one row
+ * (instead of each spreading over the same x values, which stacked fixtures): the slots
+ * of the whole row are handed out in the order of each fixture's own spread, ties going
+ * outwards-first by batch order so that the row stays symmetric.
+ */
+function batchXs(batches: Batch[], width: number): number[][] {
+  const xs = batches.map(() => [] as number[])
+  const placements = new Set(batches.map((b) => b.placement))
+  for (const placement of placements) {
+    const row: { batch: number; i: number; ideal: number }[] = []
+    batches.forEach((b, batch) => {
+      if (b.placement !== placement) return
+      spreadX(b.count, width).forEach((ideal, i) => row.push({ batch, i, ideal }))
+    })
+    row.sort((a, b) => {
+      if (Math.abs(a.ideal - b.ideal) > 1e-9) return a.ideal - b.ideal
+      return a.ideal > 0 ? b.batch - a.batch : a.batch - b.batch
+    })
+    const slots = spreadX(row.length, width)
+    row.forEach((r, slot) => {
+      xs[r.batch][r.i] = slots[slot]
+    })
+  }
+  return xs
+}
+
 export function buildKit(level: KitLevel, stage: Stage): { fixtures: Fixture[]; groups: FixtureGroup[] } {
   const fixtures: Fixture[] = []
   const groups: FixtureGroup[] = []
   let address = 1
+  const batches = BATCHES[level]
+  const xs = batchXs(batches, stage.width)
 
-  for (const batch of BATCHES[level]) {
+  batches.forEach((batch, b) => {
     const type = FIXTURE_TYPES[batch.typeId]
     const place = PLACEMENTS[batch.placement]
     const dmxMode = type.dmxModes[0]
     const ids: string[] = []
-    spreadX(batch.count, stage.width).forEach((x, i) => {
+    xs[b].forEach((x, i) => {
       const id = newId()
       ids.push(id)
       fixtures.push({
@@ -100,7 +129,7 @@ export function buildKit(level: KitLevel, stage: Stage): { fixtures: Fixture[]; 
       address += dmxMode.channels.length
     })
     groups.push({ id: newId(), name: `${batch.plural} ${batch.where} (×${batch.count})`, fixtureIds: ids })
-  }
+  })
 
   return { fixtures, groups }
 }

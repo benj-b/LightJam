@@ -65,6 +65,23 @@ describe('buildKit', () => {
     expect(blinder.position.z).toBeGreaterThan(0)
   })
 
+  test('aucun appareil empilé : au moins 0,3 m entre deux appareils, pour chaque lieu (revue finale I1)', () => {
+    for (const venue of Object.keys(VENUE_PRESETS) as (keyof typeof VENUE_PRESETS)[]) {
+      const stage: Stage = { venue, ...VENUE_PRESETS[venue], haze: 0.4, decor: 'noir', crowdEnabled: true }
+      for (const level of ['debutant', 'intermediaire', 'pro'] as const) {
+        const { fixtures } = buildKit(level, stage)
+        for (let i = 0; i < fixtures.length; i++) {
+          for (let j = i + 1; j < fixtures.length; j++) {
+            const a = fixtures[i].position
+            const b = fixtures[j].position
+            const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+            expect(d, `${venue} ${level}: ${fixtures[i].name} / ${fixtures[j].name}`).toBeGreaterThanOrEqual(0.3)
+          }
+        }
+      }
+    }
+  })
+
   test('ids uniques', () => {
     const { fixtures } = buildKit('pro', salle)
     expect(new Set(fixtures.map((f) => f.id)).size).toBe(fixtures.length)
