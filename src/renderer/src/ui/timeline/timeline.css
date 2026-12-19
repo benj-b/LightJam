@@ -704,3 +704,11 @@
   min-width: 0;
   text-shadow: 0 0 2px rgba(255, 255, 255, 0.5);
 }
+
+.tl-tempo-add {
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  font-size: 11px;
+  padding: 0 6px;
+}

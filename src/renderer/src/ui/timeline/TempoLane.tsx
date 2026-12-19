@@ -3,7 +3,8 @@ import { beatToX } from './geometry'
 import { useTimeline, type MenuEntry } from './context'
 import { formatRatio } from './tempoFix'
 import { projectStore } from '../../store/projectStore'
-import { snapBeat } from '@core/time/beatGrid'
+import { bpmAt, snapBeat } from '@core/time/beatGrid'
+import { uiStore } from '../../store/uiStore'
 
 /** Meter changes and tempo markers; context menu to edit the grid. */
 export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
@@ -59,10 +60,21 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
             title="Marqueur de tempo"
             onContextMenu={(e) => menu(e, t)}
           >
-            {formatRatio(t.ratio)}
+            {t.kind === 'feel' && <span className="tl-tempo-ratio">{formatRatio(t.ratio)} </span>}
+            {grid.beatTimes.length >= 2 ? `${Math.round(bpmAt(grid, t.atBeat))} BPM` : formatRatio(t.ratio)}
           </span>
         ) : null
       })}
+      <button
+        type="button"
+        className="tl-tempo-add"
+        onClick={(e) => {
+          e.stopPropagation()
+          openDialog({ kind: 'marker', atBeat: Math.max(0, snap(uiStore.getState().playheadBeat)) })
+        }}
+      >
+        + Changement de tempo
+      </button>
     </div>
   )
 }

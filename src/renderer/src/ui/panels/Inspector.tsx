@@ -17,10 +17,12 @@ import type {
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { EFFECTS } from '@core/effects/registry'
 import { MOODS } from '@core/analysis/mood'
-import { beatsPerBarAt } from '@core/time/beatGrid'
+import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { PARAM_LABELS } from '../timeline/params'
+import { setSectionTempo, setSectionTempoLikeSong, type SectionTempoDeps } from '../timeline/sectionTempo'
+import { retrackInWorker } from '../../audio/analyzeInWorker'
 import {
   ColorField,
   ConfirmDialog,
@@ -459,6 +461,7 @@ function SectionInspector({ section, song }: { section: Section; song: Song }): 
       <p className="pn-hint">
         Sans tempo : les effets ne suivent plus les temps dans cette section.
       </p>
+      {!section.free && <SectionTempoRow section={section} song={song} />}
       <h3 className="pn-heading">Métrique</h3>
       <NumberField
         label="Temps par mesure"
@@ -476,6 +479,54 @@ function SectionInspector({ section, song }: { section: Section; song: Song }): 
       />
       <p className="pn-hint">S&apos;applique à partir du début de cette section.</p>
     </div>
+  )
+}
+
+const SECTION_TEMPO_DEPS: SectionTempoDeps = { store: projectStore, retrack: retrackInWorker }
+
+/** Tempo of a section: editable, defaulting to the song's; x0.5 / x2 are felt tempos. */
+function SectionTempoRow({ section, song }: { section: Section; song: Song }): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const at = Math.max(0, section.start)
+  const shown = Math.round(bpmAt(song.grid, at))
+  const felt = feltRatioAt(song.grid, at) !== 1
+  const run = (job: Promise<void>): void => {
+    setBusy(true)
+    setError(null)
+    job
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Recalage impossible'))
+      .finally(() => setBusy(false))
+  }
+  const apply = (bpm: number): void => run(setSectionTempo(section.id, bpm, SECTION_TEMPO_DEPS))
+  return (
+    <>
+      <h3 className="pn-heading">Tempo</h3>
+      <NumberField
+        label="Tempo (BPM)"
+        value={shown}
+        min={30}
+        max={300}
+        decimals={0}
+        disabled={busy}
+        onCommit={apply}
+      />
+      {busy && <p className="pn-hint">Recalage…</p>}
+      {!busy && felt && <p className="pn-hint">ressenti</p>}
+      {error && <p className="pn-hint" role="alert">{error}</p>}
+      <div className="pn-actions">
+        <button type="button" className="pn-button" disabled={busy} onClick={() => apply(shown * 2)}>×2</button>
+        <button type="button" className="pn-button" disabled={busy} onClick={() => apply(shown / 2)}>÷2</button>
+        <button
+          type="button"
+          className="pn-button"
+          disabled={busy}
+          onClick={() => run(setSectionTempoLikeSong(section.id, SECTION_TEMPO_DEPS))}
+        >
+          Même tempo que le morceau
+        </button>
+      </div>
+    </>
   )
 }
 

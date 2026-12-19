@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createEmptyProject } from '@core/model/defaults'
-import { constantGrid } from '@core/time/beatGrid'
+import { beatToSeconds, bpmAt, constantGrid } from '@core/time/beatGrid'
 import type { Clip, Song } from '@core/model/types'
 import { suggestedMainColor } from '@core/autoprog/genres'
 
@@ -462,5 +462,101 @@ describe('projectStore v2 song settings', () => {
     st.getState().addTempoMarker(16, 2)
     st.getState().addTempoMarker(24, 1.1)
     expect(st.getState().project.song!.grid.tempoMarkers.map((m) => m.kind)).toEqual(['feel', 'feel', 'tempo'])
+  })
+})
+
+describe('projectStore section tempo', () => {
+  /** A 120 BPM grid; the range of section A re-tracked at 100 BPM (0.6 s per beat). */
+  function retrackedStore() {
+    const st = songStore()
+    const grid = st.getState().project.song!.grid
+    const endSec = grid.beatTimes[16]
+    const range: number[] = []
+    for (let t = 0; t < endSec - 1e-9; t += 0.6) range.push(t)
+    return { st, range }
+  }
+
+  it('setSectionFeel puts a feel marker at the section start and a reset at its end, in one undo step', () => {
+    const st = songStore()
+    const before = st.getState().project
+    st.getState().setSectionFeel('A', 0.5)
+    expect(st.getState().project.song!.grid.tempoMarkers).toMatchObject([
+      { atBeat: 0, ratio: 0.5, kind: 'feel' },
+      { atBeat: 16, ratio: 1, kind: 'feel' }
+    ])
+    expect(bpmAt(st.getState().project.song!.grid, 4)).toBeCloseTo(60, 3)
+    expect(bpmAt(st.getState().project.song!.grid, 20)).toBeCloseTo(120, 3)
+    expect(st.getState().past).toHaveLength(2) // setSong + the feel
+    st.getState().undo()
+    expect(st.getState().project).toEqual(before)
+  })
+
+  it('setSectionFeel replaces, then removes the markers (ratio 1) and keeps a next section own marker', () => {
+    const st = songStore()
+    st.getState().setSectionFeel('B', 2)
+    st.getState().setSectionFeel('A', 0.5)
+    st.getState().setSectionFeel('A', 2)
+    const markers = () => st.getState().project.song!.grid.tempoMarkers
+    expect(markers()).toMatchObject([
+      { atBeat: 0, ratio: 2 }, { atBeat: 16, ratio: 2 }, { atBeat: 32, ratio: 1 }
+    ])
+    st.getState().setSectionFeel('A', 1)
+    expect(markers()).toMatchObject([{ atBeat: 16, ratio: 2 }, { atBeat: 32, ratio: 1 }])
+    st.getState().setSectionFeel('B', 1)
+    expect(markers()).toEqual([])
+  })
+
+  it('setSectionFeel is a no-op without change', () => {
+    const st = songStore()
+    const past = st.getState().past.length
+    st.getState().setSectionFeel('A', 1)
+    expect(st.getState().past).toHaveLength(past)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('applySectionRetrack: bpmAt is the new tempo inside the section and the previous one right after', () => {
+    const { st, range } = retrackedStore()
+    st.getState().applySectionRetrack('A', range, 100)
+    const song = st.getState().project.song!
+    expect(song.grid.tempoMarkers).toHaveLength(2)
+    expect(song.grid.tempoMarkers[0]).toMatchObject({ kind: 'tempo' })
+    expect(song.grid.tempoMarkers[0].ratio).toBeCloseTo(100 / 120, 6)
+    expect(bpmAt(song.grid, 8)).toBeCloseTo(100, 1)
+    const after = Math.round(song.sections[0].end) + 3
+    expect(bpmAt(song.grid, after)).toBeCloseTo(120, 1)
+  })
+
+  it('applySectionRetrack keeps clips, keyframes and section ends at the same seconds; one undo restores all', () => {
+    const { st, range } = retrackedStore()
+    st.getState().addTrackFor({ kind: 'group', id: 'g' })
+    const track = st.getState().project.program.tracks[0]
+    st.getState().addClip(track.id, 'intensity', { ...clip, start: 8, length: 8 })
+    st.getState().addKeyframe(track.id, 'intensity', { id: 'k1', beat: 20, value: 1, curve: 'linear' })
+    const before = st.getState().project
+    const past = st.getState().past.length
+    const g0 = before.song!.grid
+    const clipSec = beatToSeconds(g0, 8)
+    const kfSec = beatToSeconds(g0, 20)
+    st.getState().applySectionRetrack('A', range, 100)
+    const after = st.getState().project
+    const g1 = after.song!.grid
+    const lane = after.program.tracks[0].lanes.find((l) => l.param === 'intensity')!
+    expect(beatToSeconds(g1, lane.clips[0].start)).toBeCloseTo(clipSec, 6)
+    expect(beatToSeconds(g1, lane.keyframes[0].beat)).toBeCloseTo(kfSec, 6)
+    expect(beatToSeconds(g1, after.song!.sections[1].start)).toBeCloseTo(beatToSeconds(g0, 16), 6)
+    expect(st.getState().past).toHaveLength(past + 1)
+    st.getState().undo()
+    expect(st.getState().project).toEqual(before)
+  })
+
+  it('applySectionRetrack removes the marker when the tempo is the song tempo', () => {
+    const { st, range } = retrackedStore()
+    st.getState().applySectionRetrack('A', range, 100)
+    const grid = st.getState().project.song!.grid
+    const base: number[] = []
+    for (let t = 0; t < grid.beatTimes[Math.round(st.getState().project.song!.sections[0].end)] - 1e-9; t += 0.5) base.push(t)
+    st.getState().applySectionRetrack('A', base, 120.2)
+    // No tempo change left at the section start (the marker at its end belongs to the next span).
+    expect(st.getState().project.song!.grid.tempoMarkers.filter((m) => m.atBeat < 1)).toEqual([])
   })
 })
