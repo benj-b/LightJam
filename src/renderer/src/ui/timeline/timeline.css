@@ -734,3 +734,32 @@
   font-size: 11px;
   padding: 0 6px;
 }
+
+.tl-section-add {
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  font-size: 11px;
+  padding: 0 6px;
+  z-index: 2;
+}
+.tl-sections[data-placing='true'] {
+  cursor: copy;
+}
+.tl-section-ghost {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px dashed var(--tl-select);
+  pointer-events: none;
+}
+.tl-section-status {
+  position: absolute;
+  right: 90px;
+  top: 4px;
+  z-index: 2;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--tl-text-dim);
+  pointer-events: none;
+}

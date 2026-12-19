@@ -442,6 +442,8 @@ const DENOMINATORS: [string, string][] = [
 
 function SectionInspector({ section, song }: { section: Section; song: Song }): React.JSX.Element {
   const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
+  /** « Type de partie » changed since this section was selected and its lights not regenerated. */
+  const [kindChanged, setKindChanged] = useState(false)
   const at = Math.max(0, Math.round(section.start))
   const beats = beatsPerBarAt(song.grid, at)
   const meter = song.grid.meters.filter((m) => m.atBeat <= at).pop() ?? song.grid.meters[0]
@@ -469,8 +471,25 @@ function SectionInspector({ section, song }: { section: Section; song: Song }): 
         label="Type de partie"
         value={section.kind}
         options={SECTION_KINDS.map((k) => [k.id, k.label] as [SectionKind, string])}
-        onChange={(kind) => st().setSectionKind(section.id, kind)}
+        onChange={(kind) => {
+          if (kind === section.kind) return
+          st().setSectionKind(section.id, kind)
+          setKindChanged(true)
+        }}
       />
+      {kindChanged && (
+        <p className="pn-hint">Type modifié : régénérer l&apos;éclairage de cette section ?</p>
+      )}
+      <button
+        type="button"
+        className="pn-button"
+        onClick={() => {
+          st().regenerateSection(section.id)
+          setKindChanged(false)
+        }}
+      >
+        Régénérer cette section
+      </button>
       {!section.free && <SectionTempoRow section={section} song={song} />}
       <h3 className="pn-heading">Métrique</h3>
       <NumberField

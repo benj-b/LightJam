@@ -12,6 +12,8 @@ import { beatToSeconds, feltRatioAt, secondsToBeat, setMeterFrom } from '@core/t
 import { retimeProject } from '@core/time/retime'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
+import { generateSection } from '@core/autoprog/generateSection'
+import { insertSection } from '@core/model/insertSection'
 
 export const MAX_HISTORY = 200
 
@@ -89,6 +91,15 @@ export interface ProjectState {
   ): void
   setProgram(p: Program): void
   regenerateProgram(): void
+  /**
+   * Inserts a section of `kind` over [startBeat, endBeat) (see `insertSection`: neighbours
+   * shortened, covered sections removed, named per kind) and generates the lights of that section
+   * only. One undo step. Returns the new section id, or null (nothing changed) when the range is
+   * shorter than one bar.
+   */
+  addSectionWithLights(startBeat: Beat, endBeat: Beat, kind: SectionKind): Id | null
+  /** Generates the lights of one section only (see `generateSection`). One undo step. */
+  regenerateSection(id: Id): void
   addClip(trackId: Id, param: ParamId, clip: Clip): void
   updateClip(clipId: Id, patch: Partial<Clip>): void
   removeClip(clipId: Id): void
@@ -571,6 +582,32 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           if (!p.song) return cancel()
           p.program = structuredClone(generateProgram(p))
+        })
+      },
+      addSectionWithLights: (startBeat, endBeat, kind) => {
+        let added: Id | null = null
+        mutate((p) => {
+          const song = p.song
+          if (!song) return cancel()
+          let sections: Section[]
+          try {
+            sections = insertSection(song.sections, startBeat, endBeat, kind, null, song.grid)
+          } catch {
+            return cancel()
+          }
+          // The new section is the first new id: a section cut in two gets its new id after it.
+          const before = new Set(song.sections.map((s) => s.id))
+          const fresh = sections.find((s) => !before.has(s.id))!
+          song.sections = sections
+          p.program = structuredClone(generateSection(p, fresh.id))
+          added = fresh.id
+        })
+        return added
+      },
+      regenerateSection: (id) => {
+        mutate((p) => {
+          if (!p.song?.sections.some((s) => s.id === id)) return cancel()
+          p.program = structuredClone(generateSection(p, id))
         })
       },
       addClip: (trackId, param, clip) => {

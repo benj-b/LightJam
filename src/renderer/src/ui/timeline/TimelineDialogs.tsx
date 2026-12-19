@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import type { BeatGrid, TempoMarker } from '@core/model/types'
+import type { BeatGrid, SectionKind, TempoMarker } from '@core/model/types'
+import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { barAt, beatsPerBarAt, bpmAt } from '@core/time/beatGrid'
 import { projectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
 import { analyzeInWorker, retrackInWorker } from '../../audio/analyzeInWorker'
 import { errorText, measuredRangeBpm, setTempoMarkerBpm, tempoMarkerSpan } from './sectionTempo'
-import type { DialogState } from './context'
+import type { DialogState, NewSectionSpec } from './context'
 import {
   clampBpm,
   correctTempo,
@@ -36,6 +37,8 @@ export function TimelineDialog({ dialog, grid, onClose }: Props): React.JSX.Elem
       return <MessageDialog title={dialog.title} text={dialog.text} onClose={onClose} />
     case 'tempo':
       return <TempoFixDialog grid={grid} onClose={onClose} />
+    case 'newSection':
+      return <NewSectionDialog onPlace={dialog.onPlace} onClose={onClose} />
   }
 }
 
@@ -370,6 +373,97 @@ function TempoFixDialog({ grid, onClose }: { grid: BeatGrid; onClose(): void }):
         </>
       )}
       {step === 'running' && <p role="status">Analyse du morceau…</p>}
+    </Frame>
+  )
+}
+
+/** Default length of a new section, in bars: 4 for a pre-refrain or a silence, else 8. */
+function defaultBars(kind: SectionKind): number {
+  return kind === 'pre-refrain' || kind === 'silence' ? 4 : 8
+}
+
+/** « + Section »: kind, tempo (the song's base tempo by default) and length, then placement. */
+function NewSectionDialog({
+  onPlace,
+  onClose
+}: {
+  onPlace(spec: NewSectionSpec): void
+  onClose(): void
+}): React.JSX.Element {
+  const [kind, setKind] = useState<SectionKind>('couplet')
+  const [bpm, setBpm] = useState(() => {
+    const base = projectStore.getState().project.song?.baseBpm ?? 120
+    return String(Math.round(base * 10) / 10)
+  })
+  const [bars, setBars] = useState(String(defaultBars('couplet')))
+  /** Once the length is typed, a change of kind no longer resets it. */
+  const [barsTyped, setBarsTyped] = useState(false)
+  const n = Number(bars)
+  const validBpm = Number.isFinite(Number(bpm)) && Number(bpm) > 0
+  const valid = validBpm && Number.isInteger(n) && n >= 1 && n <= 999
+  const place = (): void => {
+    if (!valid) return
+    onClose()
+    onPlace({ kind, bpm: clampBpm(Number(bpm)), bars: n })
+  }
+  const onEnter = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Enter') place()
+  }
+  return (
+    <Frame title="Nouvelle section">
+      <label>
+        Type de partie
+        <select
+          value={kind}
+          onChange={(e) => {
+            const k = e.target.value as SectionKind
+            setKind(k)
+            if (!barsTyped) setBars(String(defaultBars(k)))
+          }}
+        >
+          {SECTION_KINDS.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Tempo (BPM)
+        <input
+          type="number"
+          min={MIN_BPM}
+          max={MAX_BPM}
+          step={0.1}
+          value={bpm}
+          onChange={(e) => setBpm(e.target.value)}
+          onKeyDown={onEnter}
+        />
+      </label>
+      <label>
+        Longueur (mesures)
+        <input
+          type="number"
+          min={1}
+          max={999}
+          step={1}
+          value={bars}
+          onChange={(e) => {
+            setBars(e.target.value)
+            setBarsTyped(true)
+          }}
+          onKeyDown={onEnter}
+        />
+      </label>
+      <p>Ensuite, clique sur la ligne des sections pour la poser.</p>
+      <div className="tl-dialog-buttons">
+        <button type="button" onClick={onClose}>
+          Annuler
+        </button>
+        <button type="button" disabled={!valid} onClick={place}>
+          Placer
+        </button>
+      </div>
     </Frame>
   )
 }

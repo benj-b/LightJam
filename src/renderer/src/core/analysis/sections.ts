@@ -66,6 +66,15 @@ function median(values: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
 }
 
+/**
+ * Name of the `rank`-th (from 1) of `total` sections of a kind: the label, numbered when the kind
+ * comes back (« Couplet 2 »).
+ */
+export function kindName(kind: SectionKind, rank: number, total: number): string {
+  const label = LABEL.get(kind)!
+  return total > 1 ? `${label} ${rank}` : label
+}
+
 /** Names from the kinds: the label, numbered from 1 when the kind comes back (« Couplet 2 »). */
 function named(segments: { start: number; kind: SectionKind }[]): SectionPart[] {
   const totals = new Map<SectionKind, number>()
@@ -74,12 +83,7 @@ function named(segments: { start: number; kind: SectionKind }[]): SectionPart[] 
   return segments.map((s) => {
     const k = (seen.get(s.kind) ?? 0) + 1
     seen.set(s.kind, k)
-    const label = LABEL.get(s.kind)!
-    return {
-      startBar: s.start,
-      kind: s.kind,
-      name: totals.get(s.kind)! > 1 ? `${label} ${k}` : label
-    }
+    return { startBar: s.start, kind: s.kind, name: kindName(s.kind, k, totals.get(s.kind)!) }
   })
 }
 

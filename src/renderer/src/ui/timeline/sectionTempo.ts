@@ -1,6 +1,6 @@
-import type { Beat, Id, Section, Song, TempoMarker } from '@core/model/types'
+import type { Beat, Id, Section, SectionKind, Song, TempoMarker } from '@core/model/types'
 import type { MonoAudio } from '@core/analysis/wav'
-import { beatToSeconds, bpmAt, estimateBpm, feltRatioAt } from '@core/time/beatGrid'
+import { beatToSeconds, bpmAt, estimateBpm, feltRatioAt, secondsToBeat } from '@core/time/beatGrid'
 import { decodedMono } from '../../audio/decode'
 import type { ProjectStore } from '../../store/projectStore'
 import type { UiStore } from '../../store/uiStore'
@@ -11,6 +11,9 @@ const FEEL_TOLERANCE = 0.02
 
 /** BPM within which a section is at the song tempo. */
 const BASE_TEMPO_TOLERANCE = 0.5
+
+/** Beat positions closer than this are the same position. */
+const BEAT_EPS = 0.01
 
 export interface SectionTempoDeps {
   store: ProjectStore
@@ -131,6 +134,51 @@ export async function setSectionTempo(sectionId: Id, bpm: number, deps: SectionT
     setFeel: (ratio) => st.setSectionFeel(sectionId, ratio),
     afterRetrack: () => st.setSectionFeel(sectionId, 1)
   })
+}
+
+/**
+ * Adds a section of `kind` over [startBeat, endBeat) at `bpm`, with its lights (spec §11.3).
+ * When `bpm` is not the measured tempo of the range, it is applied as a section tempo first: a
+ * felt tempo for x0.5 / x2, else the range is re-tracked (async) and the section then covers the
+ * same instants. Tempo, section and lights are one undo step; on failure nothing changes and the
+ * promise rejects. The felt tempo after the range is kept. Resolves to the new section id.
+ */
+export async function addSectionWithTempo(
+  startBeat: Beat,
+  endBeat: Beat,
+  kind: SectionKind,
+  bpm: number,
+  deps: SectionTempoDeps
+): Promise<Id> {
+  const song = deps.store.getState().project.song
+  if (!song) throw new Error('Aucun morceau chargé')
+  const st = deps.store.getState()
+  const startSec = beatToSeconds(song.grid, startBeat)
+  const endSec = beatToSeconds(song.grid, endBeat)
+  const hasNext = endBeat < song.sections[song.sections.length - 1].end - BEAT_EPS
+  const feltAfter = feltRatioAt(song.grid, endBeat)
+  let added: Id | null = null
+  /** Felt tempo of the new range, then the section and its lights (inside the caller's batch). */
+  const place = (start: Beat, end: Beat, ratio: 0.5 | 1 | 2): void => {
+    st.setRangeFeel(start, end, ratio, hasNext)
+    // The felt tempo that followed the range goes on after the new section.
+    const grid = deps.store.getState().project.song!.grid
+    const restorable = feltAfter === 0.5 || feltAfter === 1 || feltAfter === 2
+    if (hasNext && restorable && feltRatioAt(grid, end) !== feltAfter) {
+      st.setRangeFeel(end, end, feltAfter, false)
+    }
+    added = st.addSectionWithLights(start, end, kind)
+    // Rolls the batch back: no tempo change without its section.
+    if (added === null) throw new Error("Moins d'une mesure : section non ajoutée")
+  }
+  await setRangeTempo(startBeat, endBeat, bpm, deps, {
+    setFeel: (ratio) => st.batch(() => place(startBeat, endBeat, ratio)),
+    afterRetrack: () => {
+      const grid = deps.store.getState().project.song!.grid
+      place(secondsToBeat(grid, startSec), secondsToBeat(grid, endSec), 1)
+    }
+  })
+  return added!
 }
 
 /** Gives the section the tempo of the song: no felt tempo, and no tempo change of its own. */

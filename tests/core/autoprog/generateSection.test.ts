@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest'
+import { generateProgram } from '@core/autoprog/generate'
+import { generateSection, sectionWriteRange } from '@core/autoprog/generateSection'
+import { evaluateFixtureState } from '@core/effects/evaluate'
+import { buildKit } from '@core/fixtures/kits'
+import { constantGrid } from '@core/time/beatGrid'
+import { createEmptyProject } from '@core/model/defaults'
+import type {
+  Clip, Fixture, GenreId, Instrument, Member, Program, Project, Section, SectionKind, Song, Track, Vec3
+} from '@core/model/types'
+
+function typedSong(spec: [SectionKind, number][], genre: GenreId = 'metal'): Song {
+  const sections: Section[] = []
+  let at = 0
+  spec.forEach(([kind, bars], i) => {
+    sections.push({ id: `s${i}`, name: kind, kind, start: at, end: at + bars * 4, free: false })
+    at += bars * 4
+  })
+  const kicks: number[] = []
+  for (let b = 0; b < at; b += 2) kicks.push(b)
+  return {
+    kind: 'compo', title: 't', artist: null, mood: 'agressif', audioFileName: 'a.wav',
+    durationSec: at * 0.5, grid: constantGrid(120, at * 0.5), sections,
+    energyPerBeat: Array(at).fill(0.5), kicks, mode: 'mineur',
+    genre, mainColor: { r: 0.55, g: 0.1, b: 1 }, mainColorCustom: true, programSeed: 1234, baseBpm: 120
+  }
+}
+
+function member(name: string, instrument: Instrument, position: Vec3): Member {
+  return { id: name, name, instrument, position, rotationY: 0 }
+}
+
+function project(spec: [SectionKind, number][], genre: GenreId = 'metal'): Project {
+  const p = createEmptyProject('t')
+  const kit = buildKit('pro', p.stage)
+  p.fixtures = kit.fixtures
+  p.groups = kit.groups
+  p.members = [
+    member('Chant', 'chant', { x: 0.5, y: 0, z: -2.1 }),
+    member('Guitare', 'guitare', { x: -3, y: 0, z: -2.1 })
+  ]
+  p.song = typedSong(spec, genre)
+  return p
+}
+
+const SPEC: [SectionKind, number][] = [
+  ['intro', 4], ['couplet', 8], ['refrain', 8], ['pont', 4], ['couplet', 4], ['refrain', 8], ['outro', 4]
+]
+// s2 = first refrain: beats 48..80.
+
+const sameTarget = (a: Track, b: Track): boolean => a.target.kind === b.target.kind && a.target.id === b.target.id
+
+/** Clips of every lane overlapping [from, to), cut to it, ids removed, keyed by track target and lane. */
+function clipsIn(prog: Program, from: number, to: number): Record<string, unknown[]> {
+  const out: Record<string, unknown[]> = {}
+  for (const t of prog.tracks) {
+    for (const l of t.lanes) {
+      const list = l.clips
+        .filter((c) => c.start + c.length > from + 1e-9 && c.start < to - 1e-9)
+        .map((c) => {
+          const start = Math.max(c.start, from)
+          const end = Math.min(c.start + c.length, to)
+          return { effectId: c.effectId, start, length: end - start, params: c.params }
+        })
+        .sort((a, b) => a.start - b.start || a.effectId.localeCompare(b.effectId))
+      if (list.length) out[`${t.target.kind}:${t.target.id}:${l.param}`] = list
+    }
+  }
+  return out
+}
+
+function lit(p: Project, beat: number): Fixture[] {
+  return p.fixtures.filter((f) => evaluateFixtureState(p, f.id, beat).intensity > 0)
+}
+
+/** A hand-made program on the first group: clips across the refrain bounds, keyframes in and out. */
+function handProgram(p: Project): Program {
+  const g = p.groups[0]
+  const clip = (id: string, start: number, length: number): Clip => ({
+    id, effectId: 'niveau', start, length, params: { level: 0.3 }
+  })
+  return {
+    tracks: [{
+      id: 'T1', target: { kind: 'group', id: g.id }, expanded: true,
+      lanes: [{
+        param: 'intensity',
+        clips: [clip('before', 0, 40), clip('across-start', 40, 16), clip('inside', 60, 4), clip('across-end', 76, 8), clip('after', 84, 8)],
+        keyframes: [
+          { id: 'k-out', beat: 20, value: 0.5, curve: 'linear' },
+          { id: 'k-in', beat: 50, value: 0.5, curve: 'linear' },
+          { id: 'k-end', beat: 80, value: 0.5, curve: 'linear' }
+        ]
+      }]
+    }]
+  }
+}
+
+describe('generateSection', () => {
+  it('gives for the section exactly the clips of the full generation, ids aside', () => {
+    const p = project(SPEC)
+    p.program = handProgram(p)
+    const out = generateSection(p, 's2')
+    expect(clipsIn(out, 48, 80)).toEqual(clipsIn(generateProgram(p), 48, 80))
+    // Also from an empty program, and from a full one with another seed.
+    p.program = { tracks: [] }
+    expect(clipsIn(generateSection(p, 's2'), 48, 80)).toEqual(clipsIn(generateProgram(p), 48, 80))
+    const q = structuredClone(p)
+    q.song!.programSeed = 99
+    p.program = generateProgram(q)
+    expect(clipsIn(generateSection(p, 's2'), 48, 80)).toEqual(clipsIn(generateProgram(p), 48, 80))
+  })
+
+  it('leaves everything outside the range untouched, cuts the clips across its bounds, drops keyframes inside', () => {
+    const p = project(SPEC)
+    p.program = handProgram(p)
+    const before = p.program.tracks[0]
+    const out = generateSection(p, 's2')
+    const track = out.tracks.find((t) => sameTarget(t, before))!
+    const lane = track.lanes.find((l) => l.param === 'intensity')!
+    const byId = new Map(lane.clips.map((c) => [c.id, c]))
+    expect(byId.get('before')).toEqual(before.lanes[0].clips[0])
+    expect(byId.get('after')).toEqual(before.lanes[0].clips[4])
+    expect(byId.get('across-start')).toEqual({ ...before.lanes[0].clips[1], length: 8 })
+    expect(byId.has('inside')).toBe(false)
+    const tail = lane.clips.find((c) => c.start === 80 && c.params.level === 0.3)!
+    expect(tail).toMatchObject({ effectId: 'niveau', length: 4 })
+    expect(lane.keyframes.map((k) => k.id)).toEqual(['k-out', 'k-end'])
+    // Nothing outside [48, 80) differs, on any lane.
+    expect(clipsIn(out, 0, 48)).toEqual(clipsIn(p.program, 0, 48))
+    expect(clipsIn(out, 80, 112)).toEqual(clipsIn(p.program, 80, 112))
+    // No overlap on any lane.
+    for (const t of out.tracks) for (const l of t.lanes) {
+      const sorted = [...l.clips].sort((a, b) => a.start - b.start)
+      sorted.forEach((c, i) => {
+        if (i > 0) expect(c.start).toBeGreaterThanOrEqual(sorted[i - 1].start + sorted[i - 1].length - 1e-9)
+      })
+    }
+    // The project is not mutated.
+    expect(p.program.tracks[0]).toBe(before)
+    expect(before.lanes[0].clips).toHaveLength(5)
+  })
+
+  it('another seed gives other lights for the section', () => {
+    const p = project(SPEC)
+    const q = structuredClone(p)
+    q.song!.programSeed = 99
+    expect(clipsIn(generateSection(p, 's2'), 48, 80)).not.toEqual(clipsIn(generateSection(q, 's2'), 48, 80))
+  })
+
+  it('the lights of a section do not depend on the sections before it', () => {
+    const p = project(SPEC)
+    const q = structuredClone(p)
+    // Cut the intro in two: one more section before the refrains.
+    const intro = q.song!.sections[0]
+    q.song!.sections.splice(1, 0, { ...intro, id: 'extra', start: 8 })
+    intro.end = 8
+    for (const [from, to] of [[48, 80], [96, 128]]) {
+      expect(clipsIn(generateProgram(q), from, to)).toEqual(clipsIn(generateProgram(p), from, to))
+    }
+  })
+
+  it('a breakdown owns the blackout beat before it when the style asks for it', () => {
+    const p = project([['couplet', 8], ['refrain', 8], ['couplet', 8]], 'metal')
+    expect(sectionWriteRange(p, 's1')).toEqual({ start: 32, end: 64 })
+    p.program = generateProgram(p)
+    // The refrain becomes a breakdown: regenerating it darkens the beat before it.
+    p.song!.sections[1].kind = 'breakdown'
+    expect(sectionWriteRange(p, 's1')).toEqual({ start: 31, end: 64 })
+    expect(sectionWriteRange(p, 's0')).toEqual({ start: 0, end: 31 })
+    expect(lit(p, 31.5).length).toBeGreaterThan(0)
+    const before = structuredClone(p.program)
+    p.program = generateSection(p, 's1')
+    expect(lit(p, 31.5)).toHaveLength(0)
+    expect(lit(p, 30.5).length).toBeGreaterThan(0)
+    expect(clipsIn(p.program, 0, 31)).toEqual(clipsIn(before, 0, 31))
+    // Pop has no blackout before a breakdown.
+    p.song!.genre = 'pop'
+    expect(sectionWriteRange(p, 's1')).toEqual({ start: 32, end: 64 })
+  })
+
+  it('adds the own track a silence needs (the douche) when the program lacks it', () => {
+    const p = project([['refrain', 4], ['couplet', 4], ['refrain', 4]])
+    p.program = generateProgram(p)
+    const tracks = p.program.tracks.length
+    p.song!.sections[1].kind = 'silence'
+    p.program = generateSection(p, 's1')
+    expect(p.program.tracks.length).toBe(tracks + 1)
+    const on = lit(p, 24)
+    expect(on).toHaveLength(1)
+    expect(on[0].role).toBe('mobile-spot')
+  })
+})

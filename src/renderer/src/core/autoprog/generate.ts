@@ -20,7 +20,7 @@ import { barAt, barStartBeat, beatsPerBarAt, feltBeat } from '../time/beatGrid'
 import { aimAt, DOUCHE_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
 import { sectionEnergyClasses, type EnergyClass } from './energy'
 import { paletteFor, type Palette } from './palette'
-import { seeded } from './random'
+import { hashString, mixSeeds, seeded } from './random'
 import {
   accentBefore,
   color,
@@ -215,7 +215,7 @@ function place(plan: Plan, spec: ClipSpec, from: Beat, to: Beat, ctx: SpecCtx): 
 }
 
 /** Removes [from, to) from a lane: overlapping clips are shortened (or split). */
-function carve(lane: Lane, from: Beat, to: Beat): void {
+export function carve(lane: Lane, from: Beat, to: Beat): void {
   const out: Clip[] = []
   for (const c of lane.clips) {
     const end = c.start + c.length
@@ -270,6 +270,11 @@ const MONTEE_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'mobile-w
 const FLASH_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'strobe', 'blinder'])
 
 // ---------------------------------------------------------------------------------------------
+
+/** Seed of the random draws of one section: the program seed mixed with the section id. */
+export function sectionSeed(programSeed: number, sectionId: string): number {
+  return mixSeeds(programSeed, hashString(sectionId))
+}
 
 /** Picks a motif index for one phrase from one draw, never repeating the previous one. */
 function chooseMotif(draw: number, count: number, previous: number): number {
@@ -329,11 +334,11 @@ export function generateProgram(project: Project): Program {
     })
   }
 
-  // All randomness comes from the project seed: one sub-seed per section (in time order), then
-  // one draw per phrase for every regular track (in rig order), whatever its rule.
-  const master = seeded(song.programSeed)
+  // All randomness comes from the project seed and the section: each section draws from its own
+  // generator (so its lights do not depend on the other sections, spec §11.3), one draw per phrase
+  // for every regular track (in rig order), whatever its rule.
   for (const section of sections) {
-    const rng = seeded(Math.floor(master() * 4294967296))
+    const rng = seeded(sectionSeed(song.programSeed, section.id))
     const whole = (k = 0, n = 1): SpecCtx => ({ palette, style, phrase: k, phrases: n })
     const substitute = (spec: ClipSpec, freeLevel = 0.5): ClipSpec | null =>
       section.free ? freeSubstitute(spec, freeLevel) : spec
