@@ -8,6 +8,9 @@ import { clampBpm } from './tempoFix'
 /** A target within this ratio of x0.5, x1 or x2 of the measured tempo is a felt tempo, not a new grid. */
 const FEEL_TOLERANCE = 0.02
 
+/** BPM within which a section is at the song tempo. */
+const BASE_TEMPO_TOLERANCE = 0.5
+
 export interface SectionTempoDeps {
   store: ProjectStore
   /** Re-tracks the beats of [startSec, endSec) at `bpm` (the worker, in the app). */
@@ -30,13 +33,6 @@ export function measuredSectionBpm(song: Song, section: Section): number {
 
 function near(value: number, target: number): boolean {
   return Math.abs(value - target) <= FEEL_TOLERANCE * target
-}
-
-/** True when a `tempo` marker sits at or inside the section (it follows its own tempo). */
-function hasOwnTempo(song: Song, section: Section): boolean {
-  return song.grid.tempoMarkers.some(
-    (m) => m.kind === 'tempo' && m.atBeat >= section.start - 0.01 && m.atBeat < section.end - 0.01
-  )
 }
 
 function find(deps: SectionTempoDeps, sectionId: Id): { song: Song; section: Section } {
@@ -83,6 +79,6 @@ export async function setSectionTempo(sectionId: Id, bpm: number, deps: SectionT
 /** Gives the section the tempo of the song: no felt tempo, and no tempo change of its own. */
 export async function setSectionTempoLikeSong(sectionId: Id, deps: SectionTempoDeps): Promise<void> {
   const { song, section } = find(deps, sectionId)
-  if (hasOwnTempo(song, section)) await retrackSection(sectionId, song.baseBpm, deps)
+  if (Math.abs(measuredSectionBpm(song, section) - song.baseBpm) > BASE_TEMPO_TOLERANCE) await retrackSection(sectionId, song.baseBpm, deps)
   else deps.store.getState().setSectionFeel(sectionId, 1)
 }

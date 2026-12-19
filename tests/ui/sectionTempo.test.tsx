@@ -181,6 +181,19 @@ describe('setSectionTempo (injected deps)', () => {
     expect(retrack).not.toHaveBeenCalled()
     expect(store.getState().project.song!.grid.tempoMarkers).toEqual([])
   })
+  it('« Même tempo » re-tracks a section that inherits a non-base tempo without its own marker', async () => {
+    const store = createProjectStore(testProject())
+    store.getState().setSong(testProject().song, { name: 'a.wav', bytes: new Uint8Array(4) })
+    const retrack = vi.fn(async (_a, bpm: number, _s, endSec: number) => beatsEvery(60 / bpm, endSec))
+    const deps = { store, retrack, decode: async () => ({ ...mono }) }
+    await setSectionTempo('S1', 100, deps)
+    // S2 was not touched but now starts on a 100 BPM... re-track it at 100 too: its marker is omitted.
+    await setSectionTempo('S2', 100, deps)
+    retrack.mockClear()
+    await setSectionTempoLikeSong('S2', deps)
+    expect(retrack).toHaveBeenCalledTimes(1)
+    expect(retrack.mock.calls[0][1]).toBe(120)
+  })
 })
 
 describe('tempo lane', () => {

@@ -472,7 +472,9 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const before = JSON.stringify(song.grid.tempoMarkers)
           const at = (m: TempoMarker, beat: Beat): boolean => m.kind === 'feel' && Math.abs(m.atBeat - beat) < BEAT_EPS
           let markers = song.grid.tempoMarkers.filter((m) => !at(m, section.start))
-          if (ratio !== 1) markers.push({ id: newId(), atBeat: section.start, ratio, kind: 'feel' })
+          // Ratio 1 still needs a marker when the previous section's felt ratio would leak in.
+          const inherited = feltRatioAt({ ...song.grid, tempoMarkers: markers }, section.start - BEAT_EPS)
+          if (ratio !== 1 || inherited !== 1) markers.push({ id: newId(), atBeat: section.start, ratio, kind: 'feel' })
           const hasNext = song.sections.some((x) => Math.abs(x.start - section.end) < BEAT_EPS)
           const ownsEnd = markers.some((m) => at(m, section.end))
           if (ratio !== 1 && hasNext && !ownsEnd)

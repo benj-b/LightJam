@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createEmptyProject } from '@core/model/defaults'
-import { beatToSeconds, bpmAt, constantGrid } from '@core/time/beatGrid'
+import { beatToSeconds, bpmAt, constantGrid, feltRatioAt } from '@core/time/beatGrid'
 import type { Clip, Song } from '@core/model/types'
 import { suggestedMainColor } from '@core/autoprog/genres'
 
@@ -558,5 +558,18 @@ describe('projectStore section tempo', () => {
     st.getState().applySectionRetrack('A', base, 120.2)
     // No tempo change left at the section start (the marker at its end belongs to the next span).
     expect(st.getState().project.song!.grid.tempoMarkers.filter((m) => m.atBeat < 1)).toEqual([])
+  })
+})
+
+describe('projectStore section feel leaks', () => {
+  it('resetting B to 1 after A=x2, B=x0.5 keeps the felt ratio 1 in B and after it', () => {
+    const st = songStore()
+    st.getState().setSectionFeel('A', 2)
+    st.getState().setSectionFeel('B', 0.5)
+    st.getState().setSectionFeel('B', 1)
+    const grid = st.getState().project.song!.grid
+    expect(feltRatioAt(grid, 8)).toBe(2)
+    expect(feltRatioAt(grid, 20)).toBe(1)
+    expect(feltRatioAt(grid, 36)).toBe(1)
   })
 })
