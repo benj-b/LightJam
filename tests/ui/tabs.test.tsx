@@ -68,7 +68,12 @@ function fullProject(lastTab: Project['ui']['lastTab'] = 'scene'): Project {
     sections: [{ id: 'S1', name: 'Intro', start: 0, end: 32, free: false }],
     energyPerBeat: [],
     kicks: [],
-    mode: 'majeur'
+    mode: 'majeur',
+    genre: 'autre',
+    mainColor: { r: 1, g: 1, b: 1 },
+    mainColorCustom: false,
+    programSeed: 1,
+    baseBpm: 120
   }
   p.program = {
     tracks: [

@@ -249,10 +249,9 @@ function App(): React.JSX.Element {
       energyPerBeat: analysis.energyPerBeat,
       kicks: analysis.kicks,
       mode: analysis.mode,
-      // The genre and the main colour come from the questions (task 7); until then 'autre'.
-      genre: 'autre',
-      mainColor: suggestedMainColor('autre', answers.mood),
-      mainColorCustom: false,
+      genre: answers.genre,
+      mainColor: answers.mainColor ?? suggestedMainColor(answers.genre, answers.mood),
+      mainColorCustom: answers.mainColor !== null,
       programSeed: Math.floor(Math.random() * 2 ** 31),
       baseBpm: analysis.baseBpm
     }

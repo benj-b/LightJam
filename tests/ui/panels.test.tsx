@@ -9,6 +9,7 @@ import { Timeline } from '../../src/renderer/src/ui/timeline/Timeline'
 import { projectStore, type ProjectState } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
+import { suggestedMainColor } from '@core/autoprog/genres'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Fixture, Project, Song } from '@core/model/types'
 
@@ -23,8 +24,9 @@ function song(): Song {
   return {
     kind: 'compo', title: 'Mon morceau', artist: null, mood: 'energique', audioFileName: 'a.wav',
     durationSec: 60, grid: constantGrid(120, 60),
-    sections: [{ id: 'S1', name: 'Intro', start: 0, end: 32, free: false }],
-    energyPerBeat: [], kicks: [], mode: 'majeur'
+    sections: [{ id: 'S1', name: 'Intro', kind: 'intro', start: 0, end: 32, free: false }],
+    energyPerBeat: [], kicks: [], mode: 'majeur',
+    genre: 'metal', mainColor: { r: 1, g: 0, b: 0 }, mainColorCustom: false, programSeed: 7, baseBpm: 120
   }
 }
 
@@ -80,7 +82,7 @@ function dragEvent(kind: 'dragOver' | 'drop', target: Element, dataTransfer: obj
  * every change, so a spy from an earlier test can live on in later states; vi.spyOn then
  * returns that same mock with its old calls.
  */
-type StoreAction = 'updateFixture' | 'updateMember' | 'updateClip' | 'regenerateProgram' | 'setStage' | 'setMeter'
+type StoreAction = 'newProgramSeed' | 'setSectionKind' | 'updateFixture' | 'updateMember' | 'updateClip' | 'regenerateProgram' | 'setStage' | 'setMeter'
 
 function spyStore<K extends StoreAction>(name: K): MockInstance<ProjectState[K]> {
   const spy = vi.spyOn(projectStore.getState(), name) as unknown as MockInstance<ProjectState[K]>
@@ -217,6 +219,61 @@ describe('Inspector', () => {
     fireEvent.click(screen.getByRole('button', { name: "Régénérer l'éclairage" }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remplacer' }))
     expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it('« Couleur principale » shows « personnalisée » after a change and can go back', () => {
+    render(<Inspector />)
+    expect(screen.queryByText('personnalisée')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Revenir à la couleur proposée' })).toBeNull()
+    const color = screen.getByLabelText('Couleur principale')
+    fireEvent.change(color, { target: { value: '#8000ff' } })
+    fireEvent.blur(color)
+    expect(projectStore.getState().project.song?.mainColorCustom).toBe(true)
+    expect(screen.getByText('personnalisée')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir à la couleur proposée' }))
+    const s = projectStore.getState().project.song
+    expect(s?.mainColorCustom).toBe(false)
+    expect(s?.mainColor).toEqual(suggestedMainColor('metal', 'energique'))
+    expect(screen.queryByText('personnalisée')).toBeNull()
+  })
+
+  it('the genre list changes the song genre and the followed colour', () => {
+    render(<Inspector />)
+    fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'pop' } })
+    const s = projectStore.getState().project.song
+    expect(s?.genre).toBe('pop')
+    expect(s?.mainColor).toEqual(suggestedMainColor('pop', 'energique'))
+  })
+
+  it('« Type de partie » calls setSectionKind', () => {
+    uiStore.getState().select([{ kind: 'section', id: 'S1' }])
+    const spy = spyStore('setSectionKind')
+    render(<Inspector />)
+    const list = screen.getByLabelText('Type de partie') as HTMLSelectElement
+    expect(list.options).toHaveLength(10)
+    fireEvent.change(list, { target: { value: 'refrain' } })
+    expect(spy).toHaveBeenCalledWith('S1', 'refrain')
+    expect(projectStore.getState().project.song?.sections[0].kind).toBe('refrain')
+  })
+
+  it('« Autre variante » changes the seed and regenerates after confirmation, in one undo entry', () => {
+    const seed = spyStore('newProgramSeed')
+    const regen = spyStore('regenerateProgram')
+    render(<Inspector />)
+    const before = projectStore.getState().past.length
+    fireEvent.click(screen.getByRole('button', { name: 'Autre variante' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('Remplacer toute la programmation actuelle ?')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }))
+    expect(seed).not.toHaveBeenCalled()
+    expect(regen).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Autre variante' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remplacer' }))
+    expect(seed).toHaveBeenCalledTimes(1)
+    expect(regen).toHaveBeenCalledTimes(1)
+    expect(seed.mock.invocationCallOrder[0]).toBeLessThan(regen.mock.invocationCallOrder[0])
+    expect(projectStore.getState().past.length).toBe(before + 1)
   })
 
   it('a fixture name commits on Enter, Escape reverts', () => {
