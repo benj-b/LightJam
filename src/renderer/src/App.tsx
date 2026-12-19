@@ -13,8 +13,40 @@ import { useWindowDrop } from './ui/useWindowDrop'
 import { confirmDiscardChanges, openProject, saveProject } from './ui/fileActions'
 import { StageView } from './three/StageView'
 import { Timeline } from './ui/timeline/Timeline'
+import { Library, type LibraryTab } from './ui/panels/Library'
+import { Inspector } from './ui/panels/Inspector'
+import { PlanView } from './ui/panels/PlanView'
+import { StepRail } from './ui/panels/StepRail'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
+
+const SIDE_COLUMN: React.CSSProperties = {
+  width: 260,
+  flex: 'none',
+  minHeight: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  background: '#15161a',
+  borderRight: '1px solid #2e323b'
+}
+
+const VIEW_TOGGLE: React.CSSProperties = {
+  position: 'absolute',
+  left: 8,
+  bottom: 8,
+  display: 'flex',
+  gap: 2
+}
+
+const toggleButton = (active: boolean): React.CSSProperties => ({
+  padding: '4px 10px',
+  fontSize: 13,
+  borderRadius: 4,
+  border: '1px solid rgba(255,255,255,0.18)',
+  background: active ? 'rgba(76,201,255,0.28)' : 'rgba(10,12,18,0.7)',
+  color: '#e8ecf2',
+  cursor: 'pointer'
+})
 
 function App(): React.JSX.Element {
   const hasSong = useProjectStore((s) => s.project.song !== null)
@@ -128,6 +160,13 @@ function App(): React.JSX.Element {
   }
 
   const venue = useProjectStore((s) => s.project.stage.venue)
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('lieu')
+  const [centre, setCentre] = useState<'3d' | 'plan'>('3d')
+  const timelineRef = useRef<HTMLDivElement>(null)
+  const showTimeline = (): void => {
+    timelineRef.current?.scrollIntoView({ block: 'nearest' })
+    timelineRef.current?.focus()
+  }
 
   return (
     <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -146,11 +185,45 @@ function App(): React.JSX.Element {
         />
       )}
       {song && <KitProposal suggested={suggestKitLevel(venue)} onChoose={finishProgram} />}
-      <div style={{ flex: 55, minHeight: 0 }}>
-        <StageView showCameraButtons />
-      </div>
-      <div style={{ flex: 45, minHeight: 0, display: 'flex' }}>
-        <Timeline />
+      {/* Temporary layout until the tabs and top bar (Task 15). */}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <aside style={SIDE_COLUMN}>
+          <StepRail
+            onOpenLibrary={setLibraryTab}
+            onImportSong={() => void handleImportClick()}
+            onShowProgram={showTimeline}
+          />
+          <Library tab={libraryTab} onTabChange={setLibraryTab} />
+        </aside>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ flex: 55, minHeight: 0, position: 'relative', display: 'flex' }}>
+            {centre === '3d' ? <StageView showCameraButtons /> : <PlanView />}
+            <div role="group" aria-label="Vue" style={VIEW_TOGGLE}>
+              <button
+                type="button"
+                aria-pressed={centre === '3d'}
+                style={toggleButton(centre === '3d')}
+                onClick={() => setCentre('3d')}
+              >
+                3D
+              </button>
+              <button
+                type="button"
+                aria-pressed={centre === 'plan'}
+                style={toggleButton(centre === 'plan')}
+                onClick={() => setCentre('plan')}
+              >
+                Plan
+              </button>
+            </div>
+          </div>
+          <div ref={timelineRef} tabIndex={-1} style={{ flex: 45, minHeight: 0, display: 'flex', outline: 'none' }}>
+            <Timeline />
+          </div>
+        </div>
+        <aside style={{ ...SIDE_COLUMN, width: 290, borderRight: 'none', borderLeft: '1px solid #2e323b' }}>
+          <Inspector />
+        </aside>
       </div>
     </div>
   )
