@@ -213,3 +213,19 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(r)) })), 'version-future')
   })
 })
+
+describe('serializeShow audio entry (final review M4)', () => {
+  it('stores the audio uncompressed (its bytes appear as is in the file)', () => {
+    const audio = { name: 'a.wav', bytes: new Uint8Array(4000).fill(7) }
+    const bytes = serializeShow(sampleProject(), audio)
+    // Deflate would shrink 4000 identical bytes to a few: stored, the file holds them all.
+    expect(bytes.length).toBeGreaterThan(4000)
+    const needle = audio.bytes
+    let found = false
+    for (let i = 0; i + needle.length <= bytes.length && !found; i++) {
+      if (bytes[i] === 7 && bytes.subarray(i, i + needle.length).every((b) => b === 7)) found = true
+    }
+    expect(found).toBe(true)
+    expect(Array.from(parseShow(bytes).audio!.bytes)).toEqual(Array.from(audio.bytes))
+  })
+})

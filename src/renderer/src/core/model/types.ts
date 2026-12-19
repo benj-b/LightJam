@@ -7,6 +7,7 @@ export type VenueKind = 'club' | 'salle' | 'plein-air'
 export type Decor = 'noir' | 'briques' | 'rideau'
 export interface Stage { venue: VenueKind; width: number; depth: number; trussHeight: number; haze: number; decor: Decor; crowdEnabled: boolean }
 export type Instrument = 'chant' | 'guitare' | 'basse' | 'batterie' | 'clavier' | 'autre'
+/** `rotationY`: turn about the vertical axis, in radians (three.js: positive = counter-clockwise seen from above); 0 = facing the audience (+z). */
 export interface Member { id: Id; name: string; instrument: Instrument; position: Vec3; rotationY: number }
 export type FixtureTypeId = 'par-led' | 'wash-led' | 'lyre-wash' | 'lyre-spot' | 'lyre-beam' | 'strobe' | 'blinder' | 'barre-led'
 export type FixtureRole = 'face' | 'contre-jour' | 'mobile-wash' | 'mobile-spot' | 'mobile-beam' | 'strobe' | 'blinder' | 'decor'

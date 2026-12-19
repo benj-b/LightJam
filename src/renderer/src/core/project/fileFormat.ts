@@ -1,4 +1,4 @@
-import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate'
+import { zipSync, unzipSync, strToU8, strFromU8, type Zippable } from 'fflate'
 import type { Project, Quality, TabId } from '../model/types'
 import { newId } from '../model/ids'
 
@@ -29,10 +29,11 @@ const AUDIO_PREFIX = 'audio/'
 type Audio = { name: string; bytes: Uint8Array }
 
 export function serializeShow(project: Project, audio: Audio | null): Uint8Array {
-  const entries: Record<string, Uint8Array> = {
+  const entries: Zippable = {
     [PROJECT_ENTRY]: strToU8(JSON.stringify(project))
   }
-  if (audio) entries[AUDIO_PREFIX + audio.name] = audio.bytes
+  // Stored, not deflated: WAV data hardly compresses, and deflating it froze the UI on save.
+  if (audio) entries[AUDIO_PREFIX + audio.name] = [audio.bytes, { level: 0 }]
   return zipSync(entries)
 }
 
