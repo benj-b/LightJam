@@ -1,7 +1,7 @@
-import type { BeatGrid, MoodId, Section, Song, TempoMarker } from '../model/types'
+import type { BeatGrid, MeterChange, MoodId, Section, Song, TempoMarker } from '../model/types'
 import { newId } from '../model/ids'
 import { kindFromName } from '../model/sectionKinds'
-import { constantGrid, secondsToBeat } from '../time/beatGrid'
+import { barCount, barStartBeat, constantGrid, secondsToBeat } from '../time/beatGrid'
 import type { MonoAudio } from './wav'
 import { chromaPerFrame, computeSpectra, spectralFlux, type Spectra } from './spectrum'
 import { estimateTempo } from './tempo'
@@ -73,7 +73,8 @@ interface TimedMarker {
  * Applies the detected segments to the grid: each tempo segment's beats are re-tracked at its own
  * tempo (`ratio` × `bpm`) and replace the grid's on its range; a segment that cannot be
  * re-tracked is dropped with its markers. Every marker keeps its instant and is placed on the
- * nearest beat of the final grid.
+ * nearest beat of the final grid. `ends` gives, for each applied segment that does not run to the
+ * end, the beat where it ends and the beat where the next one starts (the last beat if none).
  */
 function applyTempoSegments(
   segments: TempoSegment[],
@@ -82,7 +83,7 @@ function applyTempoSegments(
   hopSec: number,
   bpm: number,
   durationSec: number
-): { beatTimes: number[]; tempoMarkers: TempoMarker[] } {
+): { beatTimes: number[]; tempoMarkers: TempoMarker[]; ends: { end: number; next: number }[] } {
   const last = beatTimes.length - 1
   const secOf = (beat: number): number => beatTimes[Math.min(last, beat)]
   const timed: TimedMarker[] = segments
@@ -90,6 +91,8 @@ function applyTempoSegments(
     .map((s) => ({ sec: secOf(s.startBeat), kind: s.kind, ratio: s.ratio }))
   const tempo = segments.filter((s) => s.kind === 'tempo')
   let times = beatTimes
+  /** Instants of the applied segments' bounds: [start, end or Infinity]. */
+  const bounds: [number, number][] = []
   tempo.forEach((seg, i) => {
     if (seg.ratio === 1) return // the end of the previous segment
     const local = seg.ratio * bpm
@@ -108,14 +111,54 @@ function applyTempoSegments(
     if (mid.length < 2) return
     if (after.length === 0) mid = extendBeatsForward(mid, local, durationSec)
     times = [...before, ...mid, ...after]
+    bounds.push([mid[0], after.length ? after[0] : Infinity])
     timed.push({ sec: mid[0], kind: 'tempo', ratio: seg.ratio })
     if (next?.ratio === 1) timed.push({ sec: after[0], kind: 'tempo', ratio: 1 })
   })
   const grid = gridOf(times, [])
+  const beatOf = (sec: number): number => Math.round(secondsToBeat(grid, sec))
   const tempoMarkers = timed
-    .map((m) => ({ id: newId(), atBeat: Math.round(secondsToBeat(grid, m.sec)), ratio: m.ratio, kind: m.kind }))
+    .map((m) => ({ id: newId(), atBeat: beatOf(m.sec), ratio: m.ratio, kind: m.kind }))
     .sort((a, b) => a.atBeat - b.atBeat)
-  return { beatTimes: times, tempoMarkers }
+  const ends = bounds
+    .map(([, end], i) => ({ end, next: i + 1 < bounds.length ? bounds[i + 1][0] : Infinity }))
+    .filter((b) => Number.isFinite(b.end))
+    .map((b) => ({ end: beatOf(b.end), next: Number.isFinite(b.next) ? beatOf(b.next) : times.length - 1 }))
+  return { beatTimes: times, tempoMarkers, ends }
+}
+
+/** Bars after a tempo segment used to find its downbeats again. */
+const REALIGN_BARS = 16
+
+/**
+ * Meters of the final grid. A re-tracked tempo segment rarely holds whole bars, so after each
+ * one the downbeat phase is measured again (findDownbeatPhase, on the beats up to the next
+ * segment or REALIGN_BARS bars). When the 4/4 bar lines miss that downbeat, the bar that holds it
+ * is shortened: a meter of r beats (1..3) on that bar line, then 4/4 again on the downbeat.
+ */
+function realignedMeters(
+  beatTimes: number[],
+  ends: { end: number; next: number }[],
+  low: Float32Array,
+  hopSec: number
+): MeterChange[] {
+  const meters: MeterChange[] = [{ atBeat: 0, beatsPerBar: BEATS_PER_BAR, denominator: 4 }]
+  let barLine = 0 // a bar line of the current meter
+  for (const { end, next } of ends) {
+    const to = Math.min(next, end + REALIGN_BARS * BEATS_PER_BAR, beatTimes.length - 1)
+    if (to - end < 2 * BEATS_PER_BAR) continue // too little to measure
+    const downbeat = end + findDownbeatPhase(beatTimes.slice(end, to + 1), low, hopSec, BEATS_PER_BAR)
+    const r = (((downbeat - barLine) % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR
+    if (r === 0) continue
+    const shortBar = downbeat - r
+    if (shortBar <= barLine) continue
+    meters.push(
+      { atBeat: shortBar, beatsPerBar: r, denominator: 4 },
+      { atBeat: downbeat, beatsPerBar: BEATS_PER_BAR, denominator: 4 }
+    )
+    barLine = downbeat
+  }
+  return meters
 }
 
 function rms(samples: Float32Array, from: number, to: number): number {
@@ -147,31 +190,33 @@ function kicksAsBeats(low: Float32Array, hopSec: number, grid: BeatGrid): number
     .filter((b) => b >= 0 && b <= last)
 }
 
-function gridOf(beatTimes: number[], tempoMarkers: TempoMarker[]): BeatGrid {
-  return {
-    beatTimes,
-    meters: [{ atBeat: 0, beatsPerBar: BEATS_PER_BAR, denominator: 4 }],
-    tempoMarkers
-  }
+function gridOf(
+  beatTimes: number[],
+  tempoMarkers: TempoMarker[],
+  meters: MeterChange[] = [{ atBeat: 0, beatsPerBar: BEATS_PER_BAR, denominator: 4 }]
+): BeatGrid {
+  return { beatTimes, meters, tempoMarkers }
 }
 
+/** Number of bars of the grid, following its meters. */
 function barCountOf(grid: BeatGrid): number {
-  return Math.max(1, Math.ceil((grid.beatTimes.length - 1) / BEATS_PER_BAR))
+  return Math.max(1, barCount(grid))
 }
 
 function toSections(grid: BeatGrid, parts: { startBar: number; name: string }[]): Section[] {
   const last = grid.beatTimes.length - 1
+  const startOf = (bar: number): number => Math.min(last, barStartBeat(grid, bar))
   return parts.map((p, i) => ({
     id: newId(),
     name: p.name,
     kind: kindFromName(p.name),
-    start: p.startBar * BEATS_PER_BAR,
-    end: i + 1 < parts.length ? parts[i + 1].startBar * BEATS_PER_BAR : last,
+    start: startOf(p.startBar),
+    end: i + 1 < parts.length ? startOf(parts[i + 1].startBar) : last,
     free: false
   }))
 }
 
-/** Per bar: [energy (normalised to max), bass share 30–150 Hz, mean chroma ×12], plus the raw bar energy. */
+/** Per bar of the grid's meters: [energy (normalised to max), bass share 30–150 Hz, mean chroma ×12], plus the raw bar energy. */
 function barFeatures(
   audio: MonoAudio,
   spectra: Spectra,
@@ -188,8 +233,8 @@ function barFeatures(
   const energy: number[] = []
   const rest: number[][] = []
   for (let bar = 0; bar < bars; bar++) {
-    const t0 = t[bar * BEATS_PER_BAR]
-    const t1 = t[Math.min(last, (bar + 1) * BEATS_PER_BAR)]
+    const t0 = t[barStartBeat(grid, bar)]
+    const t1 = t[Math.min(last, barStartBeat(grid, bar + 1))]
     energy.push(rms(audio.samples, t0 * sr, t1 * sr))
     const f0 = Math.max(0, Math.ceil(t0 / hopSec))
     const f1 = Math.min(mags.length, Math.ceil(t1 / hopSec))
@@ -282,8 +327,20 @@ export function analyzeSong(audio: MonoAudio, opts?: { forcedBpm?: number }): An
   if (trackedTimes.length < 2) return fallback(audio, durationSec, low, hopSec, forced ?? FALLBACK_BPM)
 
   const segments = detectTempoSegments(onset, low, hopSec, trackedTimes, BEATS_PER_BAR)
-  const { beatTimes, tempoMarkers } = applyTempoSegments(segments, trackedTimes, onset, hopSec, bpm, durationSec)
-  const grid = gridOf(beatTimes, tempoMarkers.map((m) => ({ ...m })))
+  const { beatTimes, tempoMarkers, ends } = applyTempoSegments(
+    segments,
+    trackedTimes,
+    onset,
+    hopSec,
+    bpm,
+    durationSec
+  )
+  const meters = realignedMeters(beatTimes, ends, low, hopSec)
+  const grid = gridOf(
+    beatTimes,
+    tempoMarkers.map((m) => ({ ...m })),
+    meters
+  )
   const energy = energyPerBeat(audio, beatTimes)
   const chroma = chromaPerFrame(spectra)
   const bars = barFeatures(audio, spectra, chroma, grid)

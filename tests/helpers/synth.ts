@@ -199,3 +199,22 @@ export function tempoChange(o: {
   samples.set(b.samples, a.samples.length)
   return { samples, sampleRate: a.sampleRate }
 }
+
+/**
+ * Click tracks (see clickTrack, downbeats accented) joined end to end, each part `beats` beats
+ * long at its own `bpm`. Every part starts on a downbeat, so a part whose beat count is not a
+ * multiple of 4 ends on an incomplete bar.
+ */
+export function tempoSequence(parts: { bpm: number; beats: number }[]): MonoAudio {
+  const pieces = parts.map((p) => {
+    const click = clickTrack({ bpm: p.bpm, bars: Math.ceil(p.beats / 4) })
+    return click.samples.subarray(0, Math.round((p.beats * 60 * click.sampleRate) / p.bpm))
+  })
+  const samples = new Float32Array(pieces.reduce((n, s) => n + s.length, 0))
+  let at = 0
+  for (const s of pieces) {
+    samples.set(s, at)
+    at += s.length
+  }
+  return { samples, sampleRate: DEFAULT_RATE }
+}

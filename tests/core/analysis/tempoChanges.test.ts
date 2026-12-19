@@ -3,8 +3,8 @@ import type { MonoAudio } from '@core/analysis/wav'
 import { computeSpectra, spectralFlux } from '@core/analysis/spectrum'
 import { detectTempoSegments } from '@core/analysis/tempoChanges'
 import { analyzeSong } from '@core/analysis/analyzeSong'
-import { beatToSeconds, constantGrid } from '@core/time/beatGrid'
-import { clickTrack, drumPattern, silence, tempoChange } from '../../helpers/synth'
+import { barCount, barStartBeat, beatToSeconds, constantGrid } from '@core/time/beatGrid'
+import { clickTrack, drumPattern, silence, tempoChange, tempoSequence } from '../../helpers/synth'
 
 function envelopes(audio: MonoAudio): {
   onset: Float32Array
@@ -20,6 +20,8 @@ function envelopes(audio: MonoAudio): {
     durationSec: audio.samples.length / audio.sampleRate
   }
 }
+
+const FOUR_FOUR = { atBeat: 0, beatsPerBar: 4, denominator: 4 }
 
 describe('detectTempoSegments', () => {
   it('finds nothing in silence', () => {
@@ -66,10 +68,53 @@ describe('analyzeSong : marqueurs de tempo détectés', () => {
     expect(end).toBeLessThanOrEqual(50)
     for (const m of r.tempoMarkers) expect(Number.isInteger(m.atBeat)).toBe(true)
     expect(r.grid.tempoMarkers).toEqual(r.tempoMarkers)
+    expect(r.grid.meters).toEqual([FOUR_FOUR])
   })
 
   it('the same pattern without half-time gets no marker', () => {
-    expect(analyzeSong(drumPattern({ bpm: 120, bars: 36 })).tempoMarkers).toEqual([])
+    const r = analyzeSong(drumPattern({ bpm: 120, bars: 36 }))
+    expect(r.tempoMarkers).toEqual([])
+    expect(r.grid.meters).toEqual([FOUR_FOUR])
+  })
+
+  it('after a tempo segment of 61 beats (not whole bars), the bars land on the downbeats again', () => {
+    // 120 BPM for 20 bars, 150 BPM for 61 beats (15¼ bars), then 120 BPM for 20 bars.
+    const r = analyzeSong(
+      tempoSequence([
+        { bpm: 120, beats: 80 },
+        { bpm: 150, beats: 61 },
+        { bpm: 120, beats: 80 }
+      ])
+    )
+    const back = 40 + (61 * 60) / 150 // start of the last part: a downbeat, then one every 2 s
+    const tempo = r.tempoMarkers.filter((m) => m.kind === 'tempo')
+    expect(tempo.map((m) => m.ratio > 1)).toEqual([true, false])
+    // One short bar realigns the meter: a change to fewer beats, then 4/4 again.
+    expect(r.grid.meters.length).toBe(3)
+    expect(r.grid.meters[0]).toEqual(FOUR_FOUR)
+    const [short, restore] = r.grid.meters.slice(1)
+    expect(short.beatsPerBar).toBeGreaterThanOrEqual(1)
+    expect(short.beatsPerBar).toBeLessThanOrEqual(3)
+    expect(restore).toEqual({
+      atBeat: short.atBeat + short.beatsPerBar,
+      beatsPerBar: 4,
+      denominator: 4
+    })
+    // Every bar of the last part starts on a synthetic downbeat (within half a beat: 0.25 s).
+    const starts: number[] = []
+    for (let bar = 0; bar < barCount(r.grid); bar++)
+      starts.push(beatToSeconds(r.grid, barStartBeat(r.grid, bar)))
+    const after = starts.filter((t) => t > back + 4 && t < r.durationSec - 2)
+    expect(after.length).toBeGreaterThan(10)
+    for (const t of after) {
+      const k = Math.round((t - back) / 2)
+      expect(Math.abs(t - (back + 2 * k))).toBeLessThan(0.25)
+    }
+    // Sections start on bar lines of the meter-aware grid.
+    const barLines = new Set(
+      Array.from({ length: barCount(r.grid) }, (_, b) => barStartBeat(r.grid, b))
+    )
+    for (const s of r.sections) expect(barLines.has(s.start)).toBe(true)
   })
 
   it('120 → 150 BPM gets a tempo marker at the change (±1 bar) and the beats follow 150 after it', () => {
@@ -98,6 +143,7 @@ describe('analyzeSong : marqueurs de tempo détectés', () => {
     const r = analyzeSong(clickTrack({ bpm, bars: 32 }))
     expect(r.tempoMarkers).toEqual([])
     expect(r.grid.tempoMarkers).toEqual([])
+    expect(r.grid.meters).toEqual([FOUR_FOUR])
     expect(r.baseBpm).toBe(r.bpm)
   })
 
