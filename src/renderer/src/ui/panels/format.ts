@@ -22,8 +22,9 @@ export function rgbToHex(c: RGB): string {
   return `#${h(c.r)}${h(c.g)}${h(c.b)}`
 }
 
-export function hexToRgb(hex: string): RGB {
+/** `#rrggbb` → RGB 0..1, or null when the text is not such a colour. */
+export function hexToRgb(hex: string): RGB | null {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
-  if (!m) return { r: 1, g: 1, b: 1 }
+  if (!m) return null
   return { r: parseInt(m[1], 16) / 255, g: parseInt(m[2], 16) / 255, b: parseInt(m[3], 16) / 255 }
 }

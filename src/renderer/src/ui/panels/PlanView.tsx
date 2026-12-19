@@ -14,6 +14,8 @@ const BACK_MARGIN = 1
 const FRONT_MARGIN = 2.6
 /** Scale assumed when the SVG cannot be measured (jsdom). */
 const FALLBACK_PX_PER_M = 40
+/** Fixtures may hang this far in front of the stage edge (front truss, as in the kits). */
+const FRONT_TRUSS_REACH = 0.5
 /** Fixture colours refresh at most this often while playing. */
 const PLAYING_REFRESH_MS = 100
 
@@ -119,10 +121,12 @@ export function PlanView(): React.JSX.Element {
     if (additive) ui.select([entry], true)
     else if (!isSelected(kind, item.id)) ui.select([entry])
     const scale = pxPerMetre()
+    // Dragging keeps items on the stage (fixtures may also sit on the front truss).
+    const front = kind === 'fixture' ? FRONT_TRUSS_REACH : 0
     const moved = (dx: number, dy: number): Vec3 => ({
       ...item.position,
-      x: clamp(snap5cm(item.position.x + dx / scale), box.x, box.x + box.w),
-      z: clamp(snap5cm(item.position.z + dy / scale), box.y, box.y + box.h)
+      x: clamp(snap5cm(item.position.x + dx / scale), -stage.width / 2, stage.width / 2),
+      z: clamp(snap5cm(item.position.z + dy / scale), -stage.depth, front)
     })
     startDrag(e, {
       move: (dx, dy) => {

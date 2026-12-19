@@ -356,7 +356,17 @@ function isRGB(v: unknown): v is RGB {
 }
 
 function ClipInspector({ clip, param }: { clip: Clip; param: ParamId }): React.JSX.Element {
-  const fx = EFFECTS[clip.effectId]
+  const fx = Object.prototype.hasOwnProperty.call(EFFECTS, clip.effectId)
+    ? EFFECTS[clip.effectId]
+    : undefined
+  if (!fx) {
+    return (
+      <div className="pn-form">
+        <h2 className="pn-title">Effet inconnu</h2>
+        <p className="pn-hint">Ce clip utilise un effet que cette version ne connaît pas.</p>
+      </div>
+    )
+  }
   const keys = Object.keys(fx.defaults)
   const set = (key: string, value: Clip['params'][string]): void =>
     projectStore.getState().updateClip(clip.id, { params: { ...clip.params, [key]: value } })
