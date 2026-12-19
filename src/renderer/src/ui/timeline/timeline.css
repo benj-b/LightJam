@@ -339,6 +339,28 @@
   border-left: 2px solid var(--tl-accent);
   color: var(--tl-accent);
 }
+.tl-tempo-marker {
+  cursor: grab;
+  user-select: none;
+}
+.tl-tempo-marker[data-selected='true'] {
+  outline: 1px solid var(--tl-accent);
+  background: #7a5426;
+}
+.tl-tempo-marker[data-dragging='true'] {
+  cursor: grabbing;
+  opacity: 0.8;
+}
+.tl-tempo-marker[data-busy='true'] {
+  cursor: progress;
+}
+.tl-tempo-status {
+  position: absolute;
+  right: 160px;
+  top: 2px;
+  font-size: 11px;
+  color: var(--tl-text-dim);
+}
 .tl-bpm {
   background: transparent;
   border: none;

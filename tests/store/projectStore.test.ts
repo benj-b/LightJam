@@ -573,3 +573,59 @@ describe('projectStore section feel leaks', () => {
     expect(feltRatioAt(grid, 36)).toBe(1)
   })
 })
+
+describe('projectStore tempo markers (move, felt ratio, range re-tracking)', () => {
+  it('moveTempoMarker moves and re-sorts in one undo step, clamps at 0, ignores an unchanged position', () => {
+    const st = songStore()
+    const a = st.getState().addTempoMarker(8, 2)
+    const b = st.getState().addTempoMarker(16, 0.5)
+    const past = st.getState().past.length
+    st.getState().moveTempoMarker(a, 20)
+    expect(st.getState().project.song!.grid.tempoMarkers.map((m) => m.id)).toEqual([b, a])
+    expect(st.getState().past).toHaveLength(past + 1)
+    st.getState().moveTempoMarker(a, 20)
+    expect(st.getState().past).toHaveLength(past + 1)
+    st.getState().moveTempoMarker(b, -5)
+    expect(st.getState().project.song!.grid.tempoMarkers.find((m) => m.id === b)!.atBeat).toBe(0)
+    st.getState().undo()
+    st.getState().undo()
+    expect(st.getState().project.song!.grid.tempoMarkers.find((m) => m.id === a)!.atBeat).toBe(8)
+  })
+
+  it('setTempoMarkerFeel changes the ratio of a feel marker only', () => {
+    const st = songStore()
+    const a = st.getState().addTempoMarker(8, 2)
+    const t = st.getState().addTempoMarker(24, 1.1)
+    st.getState().setTempoMarkerFeel(a, 0.5)
+    expect(feltRatioAt(st.getState().project.song!.grid, 10)).toBe(0.5)
+    st.getState().setTempoMarkerFeel(a, 1)
+    expect(feltRatioAt(st.getState().project.song!.grid, 10)).toBe(1)
+    const past = st.getState().past.length
+    st.getState().setTempoMarkerFeel(t, 2)
+    expect(st.getState().past).toHaveLength(past)
+    expect(st.getState().project.song!.grid.tempoMarkers.find((m) => m.id === t)!.ratio).toBe(1.1)
+  })
+
+  it('applyRangeRetrack re-tracks any beat range and keeps clips at their instant; one undo restores all', () => {
+    const st = songStore()
+    const before = st.getState().project
+    const g0 = before.song!.grid
+    const range: number[] = []
+    for (let t = g0.beatTimes[8]; t < g0.beatTimes[24] - 1e-9; t += 0.6) range.push(t)
+    st.getState().applyRangeRetrack(8, 24, range, 100)
+    const song = st.getState().project.song!
+    expect(bpmAt(song.grid, 12)).toBeCloseTo(100, 1)
+    expect(song.grid.tempoMarkers.some((m) => m.kind === 'tempo' && Math.abs(m.atBeat - 8) < 0.01)).toBe(true)
+    st.getState().undo()
+    expect(st.getState().project).toEqual(before)
+  })
+
+  it('applyRangeRetrack with placeStartMarker: false leaves no tempo marker at the start', () => {
+    const st = songStore()
+    const g0 = st.getState().project.song!.grid
+    const range: number[] = []
+    for (let t = g0.beatTimes[8]; t < g0.beatTimes[24] - 1e-9; t += 0.6) range.push(t)
+    st.getState().applyRangeRetrack(8, 24, range, 100, { placeStartMarker: false })
+    expect(st.getState().project.song!.grid.tempoMarkers.filter((m) => m.atBeat < 9 && m.kind === 'tempo')).toEqual([])
+  })
+})

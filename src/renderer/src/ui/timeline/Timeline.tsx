@@ -24,6 +24,8 @@ import { TimelineDialog } from './TimelineDialogs'
 import { Ruler } from './Ruler'
 import { SectionsLane } from './SectionsLane'
 import { TempoLane } from './TempoLane'
+import { deleteTempoMarkers, errorText } from './sectionTempo'
+import { retrackInWorker } from '../../audio/analyzeInWorker'
 import { Waveform } from './Waveform'
 import { TrackList } from './TrackList'
 import { Playhead, PositionReadout } from './Playhead'
@@ -181,7 +183,15 @@ function TimelineBody({
         e.preventDefault()
         if (!e.repeat) getTransport().toggle()
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (deleteSelection(projectStore, uiStore)) e.preventDefault()
+        // A selected tempo marker takes the key alone: the marker is deleted (re-tracking its span), not the clips.
+        const markers = uiStore.getState().selection.filter((k) => k.kind === 'tempoMarker').map((k) => k.id)
+        if (markers.length > 0) {
+          e.preventDefault()
+          if (uiStore.getState().retracking) return
+          deleteTempoMarkers(markers, { store: projectStore, retrack: retrackInWorker }, uiStore).catch((err: unknown) =>
+            setDialog({ kind: 'message', title: 'Marqueur de tempo', text: errorText(err) })
+          )
+        } else if (deleteSelection(projectStore, uiStore)) e.preventDefault()
       }
     }
     window.addEventListener('keydown', onKey)

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Beat, BeatGrid } from '@core/model/types'
+import type { Beat, BeatGrid, Id } from '@core/model/types'
 import type { TimelineView } from './geometry'
 
 export interface MenuItem {
@@ -12,7 +12,11 @@ export interface MenuItem {
 export type MenuEntry = MenuItem | 'separator'
 
 export type DialogState =
-  { kind: 'meter'; atBeat: number } | { kind: 'marker'; atBeat: Beat } | { kind: 'tempo' }
+  | { kind: 'meter'; atBeat: number }
+  /** `markerId` set: edits that marker instead of adding one. */
+  | { kind: 'marker'; atBeat: Beat; markerId?: Id }
+  | { kind: 'tempo' }
+  | { kind: 'message'; title: string; text: string }
 
 export interface TimelineContextValue {
   view: TimelineView

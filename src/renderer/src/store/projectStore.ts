@@ -8,7 +8,7 @@ import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
-import { beatToSeconds, feltRatioAt, setMeterFrom } from '@core/time/beatGrid'
+import { beatToSeconds, feltRatioAt, secondsToBeat, setMeterFrom } from '@core/time/beatGrid'
 import { retimeProject } from '@core/time/retime'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
@@ -62,11 +62,31 @@ export interface ProjectState {
    */
   setSectionFeel(sectionId: Id, ratio: 0.5 | 1 | 2): void
   /**
+   * Same as `setSectionFeel` for any beat range: `hasNext` tells whether something follows
+   * `endBeat` (a ratio-1 marker then ends the felt tempo, unless one is already there).
+   */
+  setRangeFeel(startBeat: Beat, endBeat: Beat, ratio: 0.5 | 1 | 2, hasNext: boolean): void
+  /** Moves a tempo marker (`atBeat` >= 0). The grid is untouched. One undo step. */
+  moveTempoMarker(id: Id, atBeat: Beat): void
+  /** Changes the ratio of a `feel` marker (x0.5 / x1 / x2). One undo step. */
+  setTempoMarkerFeel(id: Id, ratio: 0.5 | 1 | 2): void
+  /**
    * Replaces the beats of a section by `rangeBeatTimes` (seconds) at tempo `bpm`: everything
    * placed in beats keeps its instant in seconds, and `tempo` markers delimit the section.
    * One undo step.
    */
   applySectionRetrack(sectionId: Id, rangeBeatTimes: number[], bpm: number): void
+  /**
+   * Same as `applySectionRetrack` for any beat range [startBeat, endBeat). `placeStartMarker: false`
+   * leaves no `tempo` marker at the start (used when deleting a marker). One undo step.
+   */
+  applyRangeRetrack(
+    startBeat: Beat,
+    endBeat: Beat,
+    rangeBeatTimes: number[],
+    bpm: number,
+    opts?: { placeStartMarker?: boolean }
+  ): void
   setProgram(p: Program): void
   regenerateProgram(): void
   addClip(trackId: Id, param: ParamId, clip: Clip): void
@@ -123,7 +143,13 @@ function measuredBpm(beatTimes: number[], from: number, to: number): number {
 const FOLLOWING_TEMPO_BEATS = 8
 
 /** Places the `tempo` markers around a retracked section of a retimed project (mutates `song`). */
-function placeTempoBoundaries(song: Song, section: Section, bpm: number, followingBpm: number): void {
+function placeTempoBoundaries(
+  song: Song,
+  section: { start: Beat; end: Beat },
+  bpm: number,
+  followingBpm: number,
+  placeStart = true
+): void {
   const markers = song.grid.tempoMarkers
   const base = song.baseBpm
   const startAt = Math.round(section.start)
@@ -136,7 +162,7 @@ function placeTempoBoundaries(song: Song, section: Section, bpm: number, followi
   song.grid.tempoMarkers = markers.filter(
     (m) => !isTempo(m) || Math.round(m.atBeat) < startAt || Math.round(m.atBeat) >= endAt
   )
-  if (Math.abs(bpm - beforeBpm) > BPM_EPS)
+  if (placeStart && Math.abs(bpm - beforeBpm) > BPM_EPS)
     song.grid.tempoMarkers.push({ id: newId(), atBeat: section.start, ratio: bpm / base, kind: 'tempo' })
   const hasEnd = song.grid.tempoMarkers.some((m) => isTempo(m) && Math.round(m.atBeat) === endAt)
   if (!hasEnd && followingBpm > 0 && Math.abs(followingBpm - bpm) > BPM_EPS)
@@ -465,26 +491,31 @@ export function createProjectStore(initial?: Project): ProjectStore {
       },
 
       setSectionFeel: (sectionId, ratio) => {
+        const song = get().project.song
+        const section = song?.sections.find((x) => x.id === sectionId)
+        if (!song || !section) return
+        const hasNext = song.sections.some((x) => Math.abs(x.start - section.end) < BEAT_EPS)
+        get().setRangeFeel(section.start, section.end, ratio, hasNext)
+      },
+      setRangeFeel: (startBeat, endBeat, ratio, hasNext) => {
         mutate((p) => {
           const song = p.song
-          const section = song?.sections.find((x) => x.id === sectionId)
-          if (!song || !section) return cancel()
+          if (!song) return cancel()
           const before = JSON.stringify(song.grid.tempoMarkers)
           const at = (m: TempoMarker, beat: Beat): boolean => m.kind === 'feel' && Math.abs(m.atBeat - beat) < BEAT_EPS
-          let markers = song.grid.tempoMarkers.filter((m) => !at(m, section.start))
-          // Ratio 1 still needs a marker when the previous section's felt ratio would leak in.
-          const inherited = feltRatioAt({ ...song.grid, tempoMarkers: markers }, section.start - BEAT_EPS)
-          if (ratio !== 1 || inherited !== 1) markers.push({ id: newId(), atBeat: section.start, ratio, kind: 'feel' })
-          const hasNext = song.sections.some((x) => Math.abs(x.start - section.end) < BEAT_EPS)
-          const ownsEnd = markers.some((m) => at(m, section.end))
+          let markers = song.grid.tempoMarkers.filter((m) => !at(m, startBeat))
+          // Ratio 1 still needs a marker when the previous range's felt ratio would leak in.
+          const inherited = feltRatioAt({ ...song.grid, tempoMarkers: markers }, startBeat - BEAT_EPS)
+          if (ratio !== 1 || inherited !== 1) markers.push({ id: newId(), atBeat: startBeat, ratio, kind: 'feel' })
+          const ownsEnd = markers.some((m) => at(m, endBeat))
           if (ratio !== 1 && hasNext && !ownsEnd)
-            markers.push({ id: newId(), atBeat: section.end, ratio: 1, kind: 'feel' })
+            markers.push({ id: newId(), atBeat: endBeat, ratio: 1, kind: 'feel' })
           if (ratio === 1) {
-            // A reset left at the end of the section is useless once the felt tempo is 1 before it.
-            const reset = markers.find((m) => at(m, section.end) && m.ratio === 1)
+            // A reset left at the end of the range is useless once the felt tempo is 1 before it.
+            const reset = markers.find((m) => at(m, endBeat) && m.ratio === 1)
             if (reset) {
               const without = markers.filter((m) => m !== reset)
-              if (feltRatioAt({ ...song.grid, tempoMarkers: without }, section.end - BEAT_EPS) === 1) markers = without
+              if (feltRatioAt({ ...song.grid, tempoMarkers: without }, endBeat - BEAT_EPS) === 1) markers = without
             }
           }
           markers.sort((a, b) => a.atBeat - b.atBeat)
@@ -492,25 +523,45 @@ export function createProjectStore(initial?: Project): ProjectStore {
           song.grid.tempoMarkers = markers
         })
       },
+      moveTempoMarker: (id, atBeat) => {
+        mutate((p) => {
+          const m = p.song?.grid.tempoMarkers.find((x) => x.id === id)
+          const to = Math.max(0, atBeat)
+          if (!p.song || !m || m.atBeat === to) return cancel()
+          m.atBeat = to
+          p.song.grid.tempoMarkers.sort((a, b) => a.atBeat - b.atBeat)
+        })
+      },
+      setTempoMarkerFeel: (id, ratio) => {
+        mutate((p) => {
+          const m = p.song?.grid.tempoMarkers.find((x) => x.id === id)
+          if (!m || m.kind !== 'feel' || m.ratio === ratio) return cancel()
+          m.ratio = ratio
+        })
+      },
       applySectionRetrack: (sectionId, rangeBeatTimes, bpm) => {
+        const section = get().project.song?.sections.find((x) => x.id === sectionId)
+        if (section) get().applyRangeRetrack(section.start, section.end, rangeBeatTimes, bpm)
+      },
+      applyRangeRetrack: (startBeat, endBeat, rangeBeatTimes, bpm, opts) => {
         get().batch(() => {
           mutate((p) => {
             const song = p.song
-            const section = song?.sections.find((x) => x.id === sectionId)
-            if (!song || !section) return cancel()
+            if (!song) return cancel()
             const old = song.grid.beatTimes
-            const startSec = beatToSeconds(song.grid, section.start)
-            const endSec = beatToSeconds(song.grid, section.end)
-            // Tempo that follows the section, measured on the grid before it changes.
-            const endIdx = Math.round(section.end)
+            const startSec = beatToSeconds(song.grid, startBeat)
+            const endSec = beatToSeconds(song.grid, endBeat)
+            // Tempo that follows the range, measured on the grid before it changes.
+            const endIdx = Math.round(endBeat)
             const followingBpm = measuredBpm(old, endIdx, endIdx + FOLLOWING_TEMPO_BEATS)
             const range = rangeBeatTimes.filter((t) => t >= startSec && t < endSec)
             const newTimes = [...old.filter((t) => t < startSec), ...range, ...old.filter((t) => t >= endSec)]
             const retimed = retimeProject(p, newTimes)
             p.song = retimed.song
             p.program = retimed.program
-            const moved = p.song!.sections.find((x) => x.id === sectionId)!
-            placeTempoBoundaries(p.song!, moved, bpm, followingBpm)
+            const grid = p.song!.grid
+            const moved = { start: secondsToBeat(grid, startSec), end: secondsToBeat(grid, endSec) }
+            placeTempoBoundaries(p.song!, moved, bpm, followingBpm, opts?.placeStartMarker ?? true)
           })
         })
       },

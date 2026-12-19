@@ -1,8 +1,9 @@
-import type { Id, Section, Song } from '@core/model/types'
+import type { Beat, Id, Section, Song, TempoMarker } from '@core/model/types'
 import type { MonoAudio } from '@core/analysis/wav'
-import { beatToSeconds, estimateBpm } from '@core/time/beatGrid'
+import { beatToSeconds, bpmAt, estimateBpm, feltRatioAt } from '@core/time/beatGrid'
 import { decodedMono } from '../../audio/decode'
 import type { ProjectStore } from '../../store/projectStore'
+import type { UiStore } from '../../store/uiStore'
 import { clampBpm } from './tempoFix'
 
 /** A target within this ratio of x0.5, x1 or x2 of the measured tempo is a felt tempo, not a new grid. */
@@ -20,15 +21,20 @@ export interface SectionTempoDeps {
 }
 
 /**
- * Tempo of the section as measured on the grid (felt ratio excluded): 60 / mean beat interval of
- * `grid.beatTimes` inside the section.
+ * Tempo of the beats [startBeat, endBeat) as measured on the grid (felt ratio excluded):
+ * 60 / mean beat interval of `grid.beatTimes` inside the range.
  */
-export function measuredSectionBpm(song: Song, section: Section): number {
+export function measuredRangeBpm(song: Song, startBeat: Beat, endBeat: Beat): number {
   const t = song.grid.beatTimes
-  const from = Math.max(0, Math.round(section.start))
-  const to = Math.min(t.length - 1, Math.round(section.end))
+  const from = Math.max(0, Math.round(startBeat))
+  const to = Math.min(t.length - 1, Math.round(endBeat))
   if (to <= from) return estimateBpm(song.grid)
   return (60 * (to - from)) / (t[to] - t[from])
+}
+
+/** Tempo of the section as measured on the grid (felt ratio excluded). */
+export function measuredSectionBpm(song: Song, section: Section): number {
+  return measuredRangeBpm(song, section.start, section.end)
 }
 
 function near(value: number, target: number): boolean {
@@ -42,38 +48,89 @@ function find(deps: SectionTempoDeps, sectionId: Id): { song: Song; section: Sec
   return { song, section }
 }
 
-/** Re-tracks the section at `bpm` and, in the same undo step, clears its felt tempo. */
-async function retrackSection(sectionId: Id, bpm: number, deps: SectionTempoDeps): Promise<void> {
-  const { song, section } = find(deps, sectionId)
+interface RetrackOptions {
+  /** Runs in the same undo step, once the beats are replaced (the range then has its new extent). */
+  afterRetrack?(): void
+  /** False when no `tempo` marker must be left at the start of the range. */
+  placeStartMarker?: boolean
+}
+
+/** Re-tracks the beats of [startBeat, endBeat) at `bpm`: one undo step, the project untouched on failure. */
+async function retrackRange(
+  startBeat: Beat,
+  endBeat: Beat,
+  bpm: number,
+  deps: SectionTempoDeps,
+  opts: RetrackOptions = {}
+): Promise<void> {
+  const song = deps.store.getState().project.song
   const audio = deps.store.getState().audio
-  if (!audio) throw new Error('Aucun morceau chargé')
-  const startSec = beatToSeconds(song.grid, section.start)
-  const endSec = beatToSeconds(song.grid, section.end)
+  if (!song || !audio) throw new Error('Aucun morceau chargé')
+  const startSec = beatToSeconds(song.grid, startBeat)
+  const endSec = beatToSeconds(song.grid, endBeat)
   // decodedMono returns fresh samples: transferring them to the worker leaves the cache intact.
   const mono = await (deps.decode ?? decodedMono)(audio)
   const beats = await deps.retrack(mono, bpm, startSec, endSec)
-  if (beats.length < 2) throw new Error('Aucun temps trouvé dans cette section')
+  if (beats.length < 2) throw new Error('Aucun temps trouvé dans cette plage')
   const st = deps.store.getState()
   st.batch(() => {
-    st.applySectionRetrack(sectionId, beats, bpm)
-    st.setSectionFeel(sectionId, 1)
+    st.applyRangeRetrack(startBeat, endBeat, beats, bpm, { placeStartMarker: opts.placeStartMarker })
+    opts.afterRetrack?.()
+  })
+}
+
+interface RangeTempoOptions {
+  /** Sets the felt tempo of the range (default: `setRangeFeel` on the range). */
+  setFeel?(ratio: 0.5 | 1 | 2): void
+  afterRetrack?(): void
+}
+
+/**
+ * Sets the tempo of any beat range. x0.5 / x2 of the measured tempo is a felt tempo (the grid is
+ * unchanged); anything else re-tracks the range's beats at that tempo. Rejects when the
+ * re-tracking fails: the project is then untouched.
+ */
+export async function setRangeTempo(
+  startBeat: Beat,
+  endBeat: Beat,
+  bpm: number,
+  deps: SectionTempoDeps,
+  opts: RangeTempoOptions = {}
+): Promise<void> {
+  const target = clampBpm(bpm)
+  const song = deps.store.getState().project.song
+  if (!song) throw new Error('Aucun morceau chargé')
+  const measured = measuredRangeBpm(song, startBeat, endBeat)
+  const st = deps.store.getState()
+  const setFeel =
+    opts.setFeel ??
+    ((ratio: 0.5 | 1 | 2): void =>
+      st.setRangeFeel(startBeat, endBeat, ratio, endBeat < song.grid.beatTimes.length - 1))
+  if (near(target, measured / 2)) setFeel(0.5)
+  else if (near(target, measured * 2)) setFeel(2)
+  else if (near(target, measured)) setFeel(1)
+  else await retrackRange(startBeat, endBeat, target, deps, { afterRetrack: opts.afterRetrack })
+}
+
+/** Re-tracks the section at `bpm` and, in the same undo step, clears its felt tempo. */
+async function retrackSection(sectionId: Id, bpm: number, deps: SectionTempoDeps): Promise<void> {
+  const { section } = find(deps, sectionId)
+  await retrackRange(section.start, section.end, bpm, deps, {
+    afterRetrack: () => deps.store.getState().setSectionFeel(sectionId, 1)
   })
 }
 
 /**
- * Sets the tempo of a section. x0.5 / x2 of the measured tempo is a felt tempo (the grid is
- * unchanged); anything else re-tracks the section's beats at that tempo. Rejects when the
- * re-tracking fails: the project is then untouched.
+ * Sets the tempo of a section: a felt tempo for x0.5 / x2 of the measured tempo, else a
+ * re-tracking of its beats (see `setRangeTempo`).
  */
 export async function setSectionTempo(sectionId: Id, bpm: number, deps: SectionTempoDeps): Promise<void> {
-  const target = clampBpm(bpm)
-  const { song, section } = find(deps, sectionId)
-  const measured = measuredSectionBpm(song, section)
+  const { section } = find(deps, sectionId)
   const st = deps.store.getState()
-  if (near(target, measured / 2)) st.setSectionFeel(sectionId, 0.5)
-  else if (near(target, measured * 2)) st.setSectionFeel(sectionId, 2)
-  else if (near(target, measured)) st.setSectionFeel(sectionId, 1)
-  else await retrackSection(sectionId, target, deps)
+  await setRangeTempo(section.start, section.end, bpm, deps, {
+    setFeel: (ratio) => st.setSectionFeel(sectionId, ratio),
+    afterRetrack: () => st.setSectionFeel(sectionId, 1)
+  })
 }
 
 /** Gives the section the tempo of the song: no felt tempo, and no tempo change of its own. */
@@ -81,4 +138,74 @@ export async function setSectionTempoLikeSong(sectionId: Id, deps: SectionTempoD
   const { song, section } = find(deps, sectionId)
   if (Math.abs(measuredSectionBpm(song, section) - song.baseBpm) > BASE_TEMPO_TOLERANCE) await retrackSection(sectionId, song.baseBpm, deps)
   else deps.store.getState().setSectionFeel(sectionId, 1)
+}
+
+function findMarker(deps: SectionTempoDeps, id: Id): { song: Song; marker: TempoMarker } {
+  const song = deps.store.getState().project.song
+  const marker = song?.grid.tempoMarkers.find((m) => m.id === id)
+  if (!song || !marker) throw new Error('Marqueur introuvable')
+  return { song, marker }
+}
+
+/** Span a `tempo` marker rules: from the marker to the next `tempo` marker, or the song end. */
+export function tempoMarkerSpan(song: Song, marker: TempoMarker): { start: Beat; end: Beat } {
+  const next = song.grid.tempoMarkers.find((m) => m.kind === 'tempo' && m.id !== marker.id && m.atBeat > marker.atBeat)
+  return { start: marker.atBeat, end: next ? next.atBeat : song.grid.beatTimes.length - 1 }
+}
+
+/**
+ * Edits the BPM of a `tempo` marker: re-tracks its span at `bpm`. x0.5 / x2 of the measured
+ * tempo become a felt tempo instead; the measured tempo itself changes nothing.
+ */
+export async function setTempoMarkerBpm(id: Id, bpm: number, deps: SectionTempoDeps): Promise<void> {
+  const { song, marker } = findMarker(deps, id)
+  const { start, end } = tempoMarkerSpan(song, marker)
+  if (near(clampBpm(bpm), measuredRangeBpm(song, start, end))) return
+  await setRangeTempo(start, end, bpm, deps)
+}
+
+/**
+ * Deletes a tempo marker. A `feel` marker is simply removed. A `tempo` marker's span is first
+ * re-tracked at the tempo in force just before it (felt ratio ignored; the song tempo at beat 0),
+ * so that music and grid stay aligned: one undo step.
+ */
+export async function deleteTempoMarker(id: Id, deps: SectionTempoDeps): Promise<void> {
+  const { song, marker } = findMarker(deps, id)
+  const st = deps.store.getState()
+  const { start, end } = tempoMarkerSpan(song, marker)
+  if (marker.kind === 'feel' || end - start < 1 || song.grid.beatTimes.length < 2) {
+    st.removeTempoMarker(id)
+    return
+  }
+  // bpmAt scales the measured tempo by the felt ratio: divide it out to get the grid's own tempo.
+  const before = marker.atBeat - 1
+  const bpm = clampBpm(marker.atBeat < 1 ? song.baseBpm : bpmAt(song.grid, before) / feltRatioAt(song.grid, before))
+  await retrackRange(start, end, bpm, deps, {
+    placeStartMarker: false,
+    afterRetrack: () => {
+      const now = deps.store.getState()
+      if (now.project.song?.grid.tempoMarkers.some((m) => m.id === id)) now.removeTempoMarker(id)
+    }
+  })
+}
+
+/**
+ * Deletes tempo markers one after the other (see `deleteTempoMarker`) while `ui.retracking` is
+ * set, and drops them from the selection. Stops at the first failure and rethrows it.
+ */
+export async function deleteTempoMarkers(ids: Id[], deps: SectionTempoDeps, ui: UiStore): Promise<void> {
+  ui.getState().setRetracking(true)
+  try {
+    for (const id of ids) {
+      await deleteTempoMarker(id, deps)
+      ui.getState().select(ui.getState().selection.filter((s) => !(s.kind === 'tempoMarker' && s.id === id)))
+    }
+  } finally {
+    ui.getState().setRetracking(false)
+  }
+}
+
+/** Message shown to the user for a failed re-tracking. */
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : "Échec de l'analyse"
 }
