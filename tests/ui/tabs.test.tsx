@@ -1,20 +1,29 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useEffect } from 'react'
+import { StrictMode, useEffect, useRef } from 'react'
 import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Project } from '@core/model/types'
 
-/** Mounts of the mocked 3D view: one WebGL context for the whole app. */
-const stageMounts = vi.hoisted(() => ({ count: 0 }))
+/**
+ * Instances of the mocked 3D view (one WebGL context for the whole app): `created` counts
+ * distinct component instances (StrictMode's simulated remount keeps the same one), `live`
+ * the mounted ones.
+ */
+const stageMounts = vi.hoisted(() => ({ created: 0, live: 0 }))
 
 vi.mock('../../src/renderer/src/three/StageView', () => ({
   StageView: ({ compact = false }: { compact?: boolean }) => {
+    const instance = useRef<number | null>(null)
     useEffect(() => {
-      stageMounts.count++
+      instance.current ??= ++stageMounts.created
+      stageMounts.live++
+      return () => {
+        stageMounts.live--
+      }
     }, [])
     return <div data-testid="stage-view" data-compact={String(compact)} />
   }
@@ -108,7 +117,8 @@ beforeEach(() => {
   ;(window as unknown as { api: typeof api }).api = api
   Object.values(api).forEach((f) => f.mockClear())
   api.onCloseRequested.mockImplementation(() => () => {})
-  stageMounts.count = 0
+  stageMounts.created = 0
+  stageMounts.live = 0
   projectStore.getState().loadFrom(createEmptyProject('Sans titre'), null, null)
   uiStore.setState({
     activeTab: 'scene',
@@ -128,11 +138,14 @@ afterEach(() => {
 
 describe('tabs', () => {
   it('a new project shows the Scène tab', () => {
-    uiStore.getState().setTab('studio')
     render(<App />)
+    act(() => projectStore.getState().loadFrom(fullProject('programmation'), null, null))
+    fireEvent.click(tab('Studio'))
+    expect(activePanel()).toBe('studio')
     act(() => projectStore.getState().loadFrom(createEmptyProject('Sans titre'), null, null))
     expect(activePanel()).toBe('scene')
     expect(tab('Scène').getAttribute('aria-selected')).toBe('true')
+    expect(tab('Studio').getAttribute('aria-selected')).toBe('false')
   })
 
   it("loading a project whose lastTab is 'programmation' shows the Programmation tab", () => {
@@ -180,7 +193,70 @@ describe('tabs', () => {
     }
     fireEvent.click(tab('Programmation'))
     expect(screen.getByTestId('stage-view').getAttribute('data-compact')).toBe('true')
-    expect(stageMounts.count).toBe(1)
+    expect(stageMounts).toEqual({ created: 1, live: 1 })
+  })
+
+  it('keeps a single 3D view through quick A→B→A switches under StrictMode', () => {
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    )
+    act(() => projectStore.getState().loadFrom(fullProject(), null, null))
+    act(() => {
+      uiStore.getState().setTab('studio')
+      uiStore.getState().setTab('scene')
+      uiStore.getState().setTab('studio')
+    })
+    expect(activePanel()).toBe('studio')
+    for (const name of ['Scène', 'Studio', 'Scène']) fireEvent.click(tab(name))
+    const views = screen.getAllByTestId('stage-view')
+    expect(views).toHaveLength(1)
+    expect(workspace().contains(views[0])).toBe(true)
+    expect(stageMounts).toEqual({ created: 1, live: 1 })
+  })
+
+  it('the hidden Scène drawer keeps a sane timeline and lays it out again when shown', () => {
+    // Layout stand-ins: jsdom has no layout and no ResizeObserver.
+    let layoutWidth = 0
+    const observers: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private cb: () => void) {}
+        observe(): void {
+          observers.push(this.cb)
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      }
+    )
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => layoutWidth)
+    const relayout = (): void => act(() => observers.forEach((cb) => cb()))
+    try {
+      render(<App />)
+      act(() => projectStore.getState().loadFrom(fullProject(), null, null))
+      layoutWidth = 600
+      relayout()
+      const gridWidth = (): string | null => el('.scene-drawer .tl-grid').getAttribute('width')
+      expect(gridWidth()).toBe('600')
+
+      fireEvent.click(screen.getByRole('button', { name: /Masquer la timeline/ }))
+      expect((el('.scene-drawer-body') as HTMLElement).hidden).toBe(true)
+      layoutWidth = 0 // display: none
+      relayout()
+      expect(gridWidth()).toBe('600')
+      expect(document.querySelectorAll('[style*="NaN"], [width="NaN"], [d*="NaN"]')).toHaveLength(0)
+
+      fireEvent.click(screen.getByRole('button', { name: /Afficher la timeline/ }))
+      expect((el('.scene-drawer-body') as HTMLElement).hidden).toBe(false)
+      layoutWidth = 900
+      relayout()
+      expect(gridWidth()).toBe('900')
+      expect(document.querySelectorAll('[data-bar]').length).toBeGreaterThan(0)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('« Plein écran » in Programmation switches to the Scène tab', () => {
@@ -199,6 +275,40 @@ describe('tabs', () => {
 })
 
 describe('top bar', () => {
+  it('Ctrl+Z gives exactly one undo with the timeline mounted, and works without a song', () => {
+    render(<App />)
+    act(() => projectStore.getState().loadFrom(fullProject(), null, null))
+    expect(document.querySelector('.tl-toolbar')).not.toBeNull()
+    act(() => {
+      projectStore.getState().setStage({ haze: 0.2 })
+      projectStore.getState().setStage({ haze: 0.4 })
+    })
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(projectStore.getState().past).toHaveLength(1)
+    expect(projectStore.getState().project.stage.haze).toBe(0.2)
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
+    expect(projectStore.getState().project.stage.haze).toBe(0.4)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'Z', ctrlKey: true, shiftKey: true })
+    expect(projectStore.getState().project.stage.haze).toBe(0.4)
+
+    act(() => projectStore.getState().loadFrom(createEmptyProject('Sans titre'), null, null))
+    expect(document.querySelector('.tl-toolbar')).toBeNull()
+    act(() => projectStore.getState().setStage({ haze: 0.7 }))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(projectStore.getState().past).toHaveLength(0)
+    expect(projectStore.getState().project.stage.haze).not.toBe(0.7)
+  })
+
+  it('history shortcuts are ignored while typing in a field', () => {
+    render(<App />)
+    act(() => projectStore.getState().setStage({ haze: 0.7 }))
+    fireEvent.click(tab('Studio'))
+    const input = document.querySelector('.studio-library input') as HTMLInputElement
+    fireEvent.keyDown(input, { key: 'z', ctrlKey: true })
+    expect(projectStore.getState().project.stage.haze).toBe(0.7)
+  })
+
   it('Annuler / Rétablir are disabled while their stacks are empty', () => {
     render(<App />)
     const undo = screen.getByRole('button', { name: 'Annuler' }) as HTMLButtonElement

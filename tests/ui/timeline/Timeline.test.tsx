@@ -125,7 +125,7 @@ describe('Timeline', () => {
     expect(screen.queryByDisplayValue('Pont')).toBeNull()
   })
 
-  it('Ctrl+Z undoes and Ctrl+Y redoes', () => {
+  it('leaves Ctrl+Z / Ctrl+Y to the application (single history handler, see tabs.test)', () => {
     render(<Timeline />)
     const clip = el('[data-clip-id="C1"]')
     fireEvent.pointerDown(clip, { clientX: 100, button: 0, pointerId: 1 })
@@ -133,8 +133,6 @@ describe('Timeline', () => {
     fireEvent.pointerUp(clip, { clientX: 181.6, pointerId: 1 })
     expect(clipOf('C1')!.start).toBe(7)
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-    expect(clipOf('C1')!.start).toBe(4)
-    fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
     expect(clipOf('C1')!.start).toBe(7)
   })
 

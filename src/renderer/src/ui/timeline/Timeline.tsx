@@ -175,20 +175,8 @@ function TimelineBody({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (isEditableTarget(e.target) || live.current.menuOpen || isModalOpen()) return
-      const st = projectStore.getState()
-      const key = e.key.toLowerCase()
-      if (e.ctrlKey || e.metaKey) {
-        if (key === 'z') {
-          e.preventDefault()
-          if (e.shiftKey) st.redo()
-          else st.undo()
-        } else if (key === 'y') {
-          e.preventDefault()
-          st.redo()
-        }
-        return
-      }
-      if (e.altKey) return
+      // Ctrl shortcuts (undo / redo, file commands) are handled by the application.
+      if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault()
         if (!e.repeat) getTransport().toggle()

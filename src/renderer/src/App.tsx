@@ -129,7 +129,8 @@ function App(): React.JSX.Element {
     await handleImportClick()
   }
 
-  // File shortcuts (ignored while typing or while a modal is open).
+  // File and history shortcuts (ignored while typing or while a modal is open).
+  // The only handler for them: they work on every tab, with or without a song.
   const shortcuts = useRef({ handleNew, handleOpen })
   useEffect(() => {
     shortcuts.current = { handleNew, handleOpen }
@@ -139,7 +140,15 @@ function App(): React.JSX.Element {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
       if (isEditableTarget(e.target) || isModalOpen()) return
       const key = e.key.toLowerCase()
-      if (key === 's') {
+      const history = projectStore.getState()
+      if (key === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) history.redo()
+        else history.undo()
+      } else if (key === 'y' && !e.shiftKey) {
+        e.preventDefault()
+        history.redo()
+      } else if (key === 's') {
         e.preventDefault()
         void (e.shiftKey ? saveProjectAs(setError) : saveProject(setError))
       } else if (key === 'o' && !e.shiftKey) {
