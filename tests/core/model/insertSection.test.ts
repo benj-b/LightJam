@@ -99,6 +99,24 @@ describe('insertSection', () => {
     expect(pont.find((s) => s.start === 8)!.name).toBe('Pont')
   })
 
+  it('renumbers the automatic names of the kind in time order, and keeps the others', () => {
+    const sections: Section[] = [
+      { id: 'R1', name: 'Refrain 1', kind: 'refrain', start: 0, end: 16, free: false },
+      { id: 'C', name: 'Couplet', kind: 'couplet', start: 16, end: 32, free: false },
+      { id: 'R2', name: 'Refrain 2', kind: 'refrain', start: 32, end: 48, free: false },
+      { id: 'G', name: 'Gros refrain', kind: 'refrain', start: 48, end: 80, free: false },
+      { id: 'O', name: 'Outro', kind: 'outro', start: 80, end: 96, free: false }
+    ]
+    const out = insertSection(sections, 16, 32, 'refrain', null, GRID)
+    expect(out.map((s) => s.name)).toEqual(['Refrain 1', 'Refrain 2', 'Refrain 3', 'Gros refrain', 'Outro'])
+    expect(out[2].id).toBe('R2')
+    expect(sections[2].name).toBe('Refrain 2')
+    // A lone « Refrain » becomes « Refrain 1 » when a second one comes.
+    expect(insertSection(base(), 64, 80, 'refrain', null, GRID).map((s) => s.name)).toEqual([
+      'Couplet', 'Refrain 1', 'Refrain 2', 'Outro'
+    ])
+  })
+
   it('clamps to the song and refuses less than one bar', () => {
     const out = insertSection(base(), 88, 120, 'outro', 'Fin', GRID)
     expectValid(out)

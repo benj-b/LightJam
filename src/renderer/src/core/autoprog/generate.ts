@@ -28,6 +28,7 @@ import {
   KIND_RULES,
   level,
   phraseBars,
+  type Accent,
   type ClipSpec,
   type GenreStyle,
   type KindCell,
@@ -271,6 +272,30 @@ const FLASH_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'strobe', 
 
 // ---------------------------------------------------------------------------------------------
 
+/** Accent at the end of `section` before `next`; null unless `next` follows it with another kind. */
+export function endAccent(
+  section: Section,
+  next: Section | undefined,
+  style: GenreStyle
+): Accent | null {
+  if (!next || Math.abs(next.start - section.end) > EPS || next.kind === section.kind) return null
+  return accentBefore(next.kind, style)
+}
+
+/**
+ * Start of the blackout beat between `section` and `next` (its last beat, never before its
+ * start), or null when there is none. The single rule shared by the generator and the per-section
+ * write ranges (`sectionWriteRange`).
+ */
+export function blackoutStart(
+  section: Section,
+  next: Section | undefined,
+  style: GenreStyle
+): Beat | null {
+  if (!next || endAccent(section, next, style) !== 'coupure') return null
+  return Math.max(section.start, next.start - 1)
+}
+
 /** Seed of the random draws of one section: the program seed mixed with the section id. */
 export function sectionSeed(programSeed: number, sectionId: string): number {
   return mixSeeds(programSeed, hashString(sectionId))
@@ -398,8 +423,8 @@ export function generateProgram(project: Project): Program {
   // Section ends: accents on the last bar, then the blackout on the last beat.
   sections.forEach((section, i) => {
     const next = sections[i + 1]
-    if (!next || Math.abs(next.start - section.end) > EPS || next.kind === section.kind) return
-    const accent = accentBefore(next.kind, style)
+    const accent = endAccent(section, next, style)
+    if (!next || accent === null) return
     const barStart = lastBarStart(grid, section)
     if (section.kind !== 'silence' && barStart !== null) {
       if (accent === 'montee' && section.kind !== 'pre-refrain') {
@@ -423,8 +448,8 @@ export function generateProgram(project: Project): Program {
         }
       }
     }
-    if (accent === 'coupure') {
-      const from = Math.max(section.start, next.start - 1)
+    const from = blackoutStart(section, next, style)
+    if (from !== null) {
       for (const plan of plans) {
         const lane = intensityLane(plan)
         if (!lane) continue

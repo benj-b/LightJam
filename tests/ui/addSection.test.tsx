@@ -5,11 +5,12 @@ import { Timeline } from '../../src/renderer/src/ui/timeline/Timeline'
 import { Inspector } from '../../src/renderer/src/ui/panels/Inspector'
 import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
+import { addSectionWithTempo } from '../../src/renderer/src/ui/timeline/sectionTempo'
 import { generateProgram } from '@core/autoprog/generate'
 import { buildKit } from '@core/fixtures/kits'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
-import type { Program, Project } from '@core/model/types'
+import type { Program, Project, TempoMarker } from '@core/model/types'
 
 const retrackInWorker = vi.fn()
 vi.mock('../../src/renderer/src/audio/analyzeInWorker', () => ({
@@ -282,5 +283,64 @@ describe('« Régénérer cette section »', () => {
     expect(screen.getByText(hint)).toBeTruthy()
     act(() => uiStore.getState().select([{ kind: 'section', id: 'S3' }]))
     await waitFor(() => expect(screen.queryByText(hint)).toBeNull())
+  })
+})
+
+describe('addSectionWithTempo', () => {
+  const deps = (): Parameters<typeof addSectionWithTempo>[4] => ({ store: projectStore, retrack: retrackInWorker })
+  const feel = (): [number, number][] =>
+    song().grid.tempoMarkers.filter((m) => m.kind === 'feel').map((m) => [m.atBeat, m.ratio])
+
+  function withMarkers(markers: TempoMarker[]): void {
+    const p = structuredClone(state().project)
+    p.song!.grid.tempoMarkers = markers
+    projectStore.getState().loadFrom(p, state().audio, null)
+  }
+
+  it('x1 inside a felt x0.5 zone: the zone goes on at x0.5 after the new section', async () => {
+    withMarkers([{ id: 'F', atBeat: 0, ratio: 0.5, kind: 'feel' }])
+    await addSectionWithTempo(16, 32, 'pont', 120, deps())
+    expect(feel()).toEqual([[0, 0.5], [16, 1], [32, 0.5]])
+  })
+
+  it('the same with a tempo marker exactly at the range end: it is kept, and x0.5 restored there', async () => {
+    withMarkers([
+      { id: 'F', atBeat: 0, ratio: 0.5, kind: 'feel' },
+      { id: 'T', atBeat: 32, ratio: 1, kind: 'tempo' }
+    ])
+    await addSectionWithTempo(16, 32, 'pont', 120, deps())
+    expect(feel()).toEqual([[0, 0.5], [16, 1], [32, 0.5]])
+    expect(song().grid.tempoMarkers.filter((m) => m.kind === 'tempo')).toEqual([
+      { id: 'T', atBeat: 32, ratio: 1, kind: 'tempo' }
+    ])
+  })
+
+  it('a felt marker already at the range end is kept as it is', async () => {
+    withMarkers([
+      { id: 'F', atBeat: 0, ratio: 0.5, kind: 'feel' },
+      { id: 'D', atBeat: 32, ratio: 2, kind: 'feel' }
+    ])
+    await addSectionWithTempo(16, 32, 'pont', 120, deps())
+    expect(feel()).toEqual([[0, 0.5], [16, 1], [32, 2]])
+    expect(song().grid.tempoMarkers.find((m) => m.atBeat === 32)!.id).toBe('D')
+  })
+
+  it('after a re-tracking whose beats fall off the old ones, the section bounds are whole beats', async () => {
+    // The re-tracked beats start 0.2 s after the range start.
+    retrackInWorker.mockImplementationOnce(async (_a: unknown, bpm: number, startSec: number, endSec: number) => {
+      const out: number[] = []
+      for (let t = startSec + 0.2; t < endSec - 1e-9; t += 60 / bpm) out.push(t)
+      return out
+    })
+    const id = await addSectionWithTempo(16, 32, 'pont', 100, deps())
+    const added = song().sections.find((x) => x.id === id)!
+    expect(Number.isInteger(added.start)).toBe(true)
+    expect(Number.isInteger(added.end)).toBe(true)
+    expect(added.start).toBe(16)
+    for (const x of song().sections) {
+      expect(Number.isInteger(x.start), `${x.name} start ${x.start}`).toBe(true)
+      expect(Number.isInteger(x.end), `${x.name} end ${x.end}`).toBe(true)
+    }
+    expect(state().past.length).toBe(1)
   })
 })

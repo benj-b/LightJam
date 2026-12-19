@@ -10,13 +10,22 @@ function atLeastOneBar(grid: BeatGrid, start: Beat, end: Beat): boolean {
   return end - start >= beatsPerBarAt(grid, start) - EPS
 }
 
+/** True when `name` is an automatic name of `kind`: its label, possibly numbered (« Refrain 2 »). */
+function isAutomaticName(name: string, kind: SectionKind): boolean {
+  const label = kindName(kind, 1, 1)
+  if (!name.startsWith(label)) return false
+  return /^( \d+)?$/.test(name.slice(label.length))
+}
+
 /**
  * Inserts a section of `kind` over [startBeat, endBeat), clamped to the song (the extent of
  * `sections`). The sections it overlaps are shortened, those it covers entirely disappear, and a
  * section cut in two keeps its id on the left (the right part is « <name> (suite) », as a split).
  * A neighbour piece shorter than one bar is absorbed by the new section, so every section it
- * touches stays at least one bar long. The new section is not free; a null `name` numbers it per
- * kind, as the analysis does (« Refrain 2 »). Pure: returns new sections, in time order.
+ * touches stays at least one bar long. The new section is not free. A null `name` names it per
+ * kind, as the analysis does: the sections of that kind with an automatic name (« Refrain »,
+ * « Refrain 2 »), the new one included, are numbered again in time order; other names are kept.
+ * Pure: returns new sections, in time order.
  * Throws when the new section would be shorter than one bar.
  */
 export function insertSection(
@@ -56,8 +65,12 @@ export function insertSection(
   out.push(fresh)
   out.sort((a, b) => a.start - b.start)
   if (name === null) {
-    const same = out.filter((s) => s.kind === kind)
-    fresh.name = kindName(kind, same.indexOf(fresh) + 1, same.length)
+    const auto = out.filter(
+      (s) => s.kind === kind && (s === fresh || isAutomaticName(s.name, kind))
+    )
+    auto.forEach((s, i) => {
+      s.name = kindName(kind, i + 1, auto.length)
+    })
   }
   return out
 }

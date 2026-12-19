@@ -140,8 +140,9 @@ export async function setSectionTempo(sectionId: Id, bpm: number, deps: SectionT
  * Adds a section of `kind` over [startBeat, endBeat) at `bpm`, with its lights (spec §11.3).
  * When `bpm` is not the measured tempo of the range, it is applied as a section tempo first: a
  * felt tempo for x0.5 / x2, else the range is re-tracked (async) and the section then covers the
- * same instants. Tempo, section and lights are one undo step; on failure nothing changes and the
- * promise rejects. The felt tempo after the range is kept. Resolves to the new section id.
+ * same instants, on the nearest beats of the new grid. Tempo, section and lights are one undo
+ * step; on failure nothing changes and the promise rejects. The felt tempo after the range is
+ * kept. Resolves to the new section id.
  */
 export async function addSectionWithTempo(
   startBeat: Beat,
@@ -174,8 +175,20 @@ export async function addSectionWithTempo(
   await setRangeTempo(startBeat, endBeat, bpm, deps, {
     setFeel: (ratio) => st.batch(() => place(startBeat, endBeat, ratio)),
     afterRetrack: () => {
+      // Same instants on the new grid, on its nearest beats: section bounds stay whole beats. The
+      // retimed boundaries of the sections there are snapped too, else the insertion would absorb
+      // the sliver left between them and the new section.
       const grid = deps.store.getState().project.song!.grid
-      place(secondsToBeat(grid, startSec), secondsToBeat(grid, endSec), 1)
+      const start = Math.round(secondsToBeat(grid, startSec))
+      const end = Math.round(secondsToBeat(grid, endSec))
+      for (const at of [start, end]) {
+        const sections = deps.store.getState().project.song!.sections
+        const near = sections.find(
+          (x, i) => i > 0 && x.start !== at && Math.abs(x.start - at) < 0.5
+        )
+        if (near) st.moveSectionBoundary(near.id, at)
+      }
+      place(start, end, 1)
     }
   })
   return added!

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { generateProgram } from '@core/autoprog/generate'
+import { blackoutStart, generateProgram } from '@core/autoprog/generate'
+import { GENRE_STYLES } from '@core/autoprog/styles'
 import { generateSection, sectionWriteRange } from '@core/autoprog/generateSection'
 import { evaluateFixtureState } from '@core/effects/evaluate'
 import { buildKit } from '@core/fixtures/kits'
 import { constantGrid } from '@core/time/beatGrid'
 import { createEmptyProject } from '@core/model/defaults'
 import type {
-  Clip, Fixture, GenreId, Instrument, Member, Program, Project, Section, SectionKind, Song, Track, Vec3
+  Clip, Fixture, GenreId, Instrument, Member, ParamId, Program, Project, Section, SectionKind, Song, Track, Vec3
 } from '@core/model/types'
+import { SECTION_KINDS } from '@core/model/sectionKinds'
 
 function typedSong(spec: [SectionKind, number][], genre: GenreId = 'metal'): Song {
   const sections: Section[] = []
@@ -50,11 +52,15 @@ const SPEC: [SectionKind, number][] = [
 
 const sameTarget = (a: Track, b: Track): boolean => a.target.kind === b.target.kind && a.target.id === b.target.id
 
-/** Clips of every lane overlapping [from, to), cut to it, ids removed, keyed by track target and lane. */
-function clipsIn(prog: Program, from: number, to: number): Record<string, unknown[]> {
+/**
+ * Clips of every lane (or of the lanes `only` keeps) overlapping [from, to), cut to it, ids
+ * removed, keyed by track target and lane.
+ */
+function clipsIn(prog: Program, from: number, to: number, only?: (p: ParamId) => boolean): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {}
   for (const t of prog.tracks) {
     for (const l of t.lanes) {
+      if (only && !only(l.param)) continue
       const list = l.clips
         .filter((c) => c.start + c.length > from + 1e-9 && c.start < to - 1e-9)
         .map((c) => {
@@ -159,14 +165,14 @@ describe('generateSection', () => {
     }
   })
 
-  it('a breakdown owns the blackout beat before it when the style asks for it', () => {
+  it('a breakdown owns the blackout beat before it, on the intensity lanes, when the style asks for it', () => {
     const p = project([['couplet', 8], ['refrain', 8], ['couplet', 8]], 'metal')
-    expect(sectionWriteRange(p, 's1')).toEqual({ start: 32, end: 64 })
+    expect(sectionWriteRange(p, 's1')).toEqual({ start: 32, end: 64, intensity: { start: 32, end: 64 } })
     p.program = generateProgram(p)
     // The refrain becomes a breakdown: regenerating it darkens the beat before it.
     p.song!.sections[1].kind = 'breakdown'
-    expect(sectionWriteRange(p, 's1')).toEqual({ start: 31, end: 64 })
-    expect(sectionWriteRange(p, 's0')).toEqual({ start: 0, end: 31 })
+    expect(sectionWriteRange(p, 's1')).toEqual({ start: 32, end: 64, intensity: { start: 31, end: 64 } })
+    expect(sectionWriteRange(p, 's0')).toEqual({ start: 0, end: 32, intensity: { start: 0, end: 31 } })
     expect(lit(p, 31.5).length).toBeGreaterThan(0)
     const before = structuredClone(p.program)
     p.program = generateSection(p, 's1')
@@ -175,7 +181,75 @@ describe('generateSection', () => {
     expect(clipsIn(p.program, 0, 31)).toEqual(clipsIn(before, 0, 31))
     // Pop has no blackout before a breakdown.
     p.song!.genre = 'pop'
-    expect(sectionWriteRange(p, 's1')).toEqual({ start: 32, end: 64 })
+    expect(sectionWriteRange(p, 's1')).toEqual({ start: 32, end: 64, intensity: { start: 32, end: 64 } })
+  })
+
+  it('regenerating a breakdown leaves the colour and movement clips of the section before it unchanged', () => {
+    const p = project([['couplet', 8], ['refrain', 8], ['couplet', 8]], 'metal')
+    p.program = generateProgram(p)
+    p.song!.sections[1].kind = 'breakdown'
+    const before = p.program
+    const out = generateSection(p, 's1')
+    const notIntensity = (param: ParamId): boolean => param !== 'intensity'
+    expect(clipsIn(out, 0, 32, notIntensity)).toEqual(clipsIn(before, 0, 32, notIntensity))
+    // Bit for bit: same clips, same ids, same order, up to the section start.
+    for (const t of before.tracks) {
+      const o = out.tracks.find((x) => sameTarget(x, t))!
+      for (const l of t.lanes.filter((x) => x.param !== 'intensity')) {
+        const kept = (c: Clip): boolean => c.start + c.length <= 32 + 1e-9
+        expect(o.lanes.find((x) => x.param === l.param)!.clips.filter(kept)).toEqual(l.clips.filter(kept))
+      }
+    }
+    // And still the full generation inside its ranges.
+    const full = generateProgram(p)
+    expect(clipsIn(out, 32, 64, notIntensity)).toEqual(clipsIn(full, 32, 64, notIntensity))
+    const intensity = (param: ParamId): boolean => param === 'intensity'
+    expect(clipsIn(out, 31, 64, intensity)).toEqual(clipsIn(full, 31, 64, intensity))
+  })
+
+  it('the write range and the generator share one blackout rule, for every genre and pair of kinds', () => {
+    for (const genre of Object.keys(GENRE_STYLES) as GenreId[]) {
+      for (const a of ['couplet', 'silence', 'breakdown', 'autre'] as SectionKind[]) {
+        for (const { id: b } of SECTION_KINDS) {
+          const p = project([[a, 4], ['couplet', 4]], genre)
+          p.program = generateProgram(p)
+          const old = p.program
+          p.song!.sections[1].kind = b
+          const [s0, s1] = p.song!.sections
+          const owns = blackoutStart(s0, s1, GENRE_STYLES[genre]) !== null
+          const label = `${genre} ${a} -> ${b}`
+          expect(sectionWriteRange(p, 's1').intensity.start, label).toBe(owns ? 15 : 16)
+          expect(sectionWriteRange(p, 's0').intensity.end, label).toBe(owns ? 15 : 16)
+          // The blackout beat after regenerating: the full generation's when owned, else untouched.
+          const out = generateSection(p, 's1')
+          const intensity = (param: ParamId): boolean => param === 'intensity'
+          const want = owns ? generateProgram(p) : old
+          expect(clipsIn(out, 15, 16, intensity), label).toEqual(clipsIn(want, 15, 16, intensity))
+          if (owns) expect(lit({ ...p, program: out }, 15.5), label).toHaveLength(0)
+        }
+      }
+    }
+  })
+
+  it('a new seed changes the lights of every section of the song', () => {
+    const p = project(SPEC)
+    const q = structuredClone(p)
+    q.song!.programSeed = 99
+    const a = generateProgram(p)
+    const b = generateProgram(q)
+    for (const s of p.song!.sections) {
+      expect(clipsIn(a, s.start, s.end), s.id).not.toEqual(clipsIn(b, s.start, s.end))
+    }
+  })
+
+  it('keeps the order of the clips outside the range, even when it is not sorted', () => {
+    const p = project(SPEC)
+    p.program = handProgram(p)
+    const lane = p.program.tracks[0].lanes[0]
+    lane.clips = [lane.clips[4], lane.clips[0]] // 'after' (84) before 'before' (0)
+    const out = generateSection(p, 's2')
+    const ids = out.tracks.find((t) => sameTarget(t, p.program.tracks[0]))!.lanes[0].clips.map((c) => c.id)
+    expect(ids.indexOf('after')).toBeLessThan(ids.indexOf('before'))
   })
 
   it('adds the own track a silence needs (the douche) when the program lacks it', () => {
