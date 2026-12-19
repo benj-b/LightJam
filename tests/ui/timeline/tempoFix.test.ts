@@ -66,7 +66,7 @@ describe('correctTempo', () => {
       durationSec: 4, grid: constantGrid(60, 4),
       sections: [{ id: 'N', name: 'Partie 1', start: 0, end: 4, free: false }],
       energyPerBeat: [0.1, 0.2, 0.3], kicks: [1], mode: 'mineur',
-      suggestedMood: 'sombre', bpm: 60, usedFallback: false
+      suggestedMood: 'sombre', bpm: 60, baseBpm: 60, tempoMarkers: [], usedFallback: false
     }
     const analyze = vi.fn(async () => result)
     await correctTempo(400, { store, ui, analyze, decode: async (a) => decodeWav(a.bytes) })
@@ -82,6 +82,7 @@ describe('correctTempo', () => {
     expect(s.energyPerBeat).toEqual([0.1, 0.2, 0.3])
     expect(s.kicks).toEqual([1])
     expect(s.mode).toBe('mineur')
+    expect(s.baseBpm).toBe(60) // the corrected tempo becomes the base tempo
     expect(s.mood).toBe('energique') // the user's answer is kept
     expect(store.getState().project.program.tracks.length).toBeGreaterThan(0)
     expect(store.getState().audio!.bytes).toBe(bytes) // stored audio untouched
@@ -110,7 +111,7 @@ describe('correctTempo history (final review I7)', () => {
       durationSec: 4, grid: constantGrid(60, 4),
       sections: [{ id: 'N', name: 'Partie 1', start: 0, end: 4, free: false }],
       energyPerBeat: [0.1, 0.2, 0.3], kicks: [1], mode: 'mineur',
-      suggestedMood: 'sombre', bpm: 60, usedFallback: false
+      suggestedMood: 'sombre', bpm: 60, baseBpm: 60, tempoMarkers: [], usedFallback: false
     }
     await correctTempo(60, { store, ui, analyze: vi.fn(async () => result), decode: async (a) => decodeWav(a.bytes) })
     expect(store.getState().past).toHaveLength(past + 1)

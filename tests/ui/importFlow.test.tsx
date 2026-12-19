@@ -22,6 +22,9 @@ const analysis: AnalysisResult = {
   mode: 'majeur',
   suggestedMood: 'energique',
   bpm: 120,
+  // Distinct from bpm: the song's base tempo must come from baseBpm.
+  baseBpm: 118,
+  tempoMarkers: [],
   usedFallback: false
 }
 
@@ -246,6 +249,7 @@ describe('importing into a project without a song (final review I7)', () => {
     await click('Utiliser ce kit', dialog("Kit d'éclairage"))
     const st = projectStore.getState()
     expect(st.project.song!.title).toBe('new')
+    expect(st.project.song!.baseBpm).toBe(118)
     expect(st.project.fixtures.length).toBeGreaterThan(0)
     expect(st.project.program.tracks.length).toBeGreaterThan(0)
     expect(st.past).toHaveLength(1)

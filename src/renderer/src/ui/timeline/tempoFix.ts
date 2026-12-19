@@ -39,9 +39,10 @@ export interface CorrectTempoDeps {
 }
 
 /**
- * Re-analyses the stored audio at a forced tempo, then replaces the grid, sections and
- * analysis data of the song and regenerates the lighting program. The loop is cleared: its
- * beats no longer cover the same music. On failure the project is left untouched.
+ * Re-analyses the stored audio at a forced tempo, then replaces the grid (with its re-detected
+ * tempo markers), sections, base tempo and analysis data of the song and regenerates the lighting
+ * program. The loop is cleared: its beats no longer cover the same music. On failure the project
+ * is left untouched.
  */
 export async function correctTempo(bpm: number, deps: CorrectTempoDeps): Promise<void> {
   const audio = deps.store.getState().audio
@@ -57,7 +58,9 @@ export async function correctTempo(bpm: number, deps: CorrectTempoDeps): Promise
       sections: r.sections,
       energyPerBeat: r.energyPerBeat,
       kicks: r.kicks,
-      mode: r.mode
+      mode: r.mode,
+      // The corrected tempo is the new base tempo; the re-detected markers refer to it.
+      baseBpm: r.baseBpm
     })
     st.regenerateProgram()
   })

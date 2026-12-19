@@ -254,7 +254,7 @@ function App(): React.JSX.Element {
       mainColor: suggestedMainColor('autre', answers.mood),
       mainColorCustom: false,
       programSeed: Math.floor(Math.random() * 2 ** 31),
-      baseBpm: analysis.bpm
+      baseBpm: analysis.baseBpm
     }
     const answered: PendingSong = { song: built, audio }
     // Without fixtures the kit is proposed first: nothing is committed until it is chosen.

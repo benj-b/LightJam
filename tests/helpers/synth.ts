@@ -127,3 +127,75 @@ export function loudnessSteps(o: {
       o.levels[Math.min(o.levels.length - 1, Math.floor(bar / o.barsPerStep))]
   })
 }
+
+const SNARE_SEC = 0.12
+const SNARE_BODY_HZ = 190
+const SNARE_GAIN = 0.7
+const PATTERN_HAT_GAIN = 0.35
+// Kick on beat 3 of the rock pattern, relative to the downbeat kick (keeps the downbeat findable).
+const PATTERN_BEAT3_KICK_GAIN = 0.7
+
+function addSnare(
+  out: Float32Array,
+  start: number,
+  sampleRate: number,
+  gain: number,
+  rnd: () => number
+): void {
+  const len = Math.round(SNARE_SEC * sampleRate)
+  for (let i = 0; i < len && start + i < out.length; i++) {
+    const t = i / sampleRate
+    const env = Math.exp((-6 * t) / SNARE_SEC) * (1 - i / len)
+    out[start + i] += gain * env * (0.6 * rnd() + 0.4 * Math.sin(2 * Math.PI * SNARE_BODY_HZ * t))
+  }
+}
+
+/**
+ * Rock drum pattern in 4/4: kick on beats 1 and 3, snare on 2 and 4, hi-hat on every eighth.
+ * Bars in `halfTimeBars` [from, to) are played half-time: kick on 1, snare on 3, hi-hat on
+ * every beat (half as many kick and snare hits). The first sample is beat 1 of bar 0.
+ */
+export function drumPattern(o: {
+  bpm: number
+  bars: number
+  halfTimeBars?: [number, number]
+  sampleRate?: number
+}): MonoAudio {
+  const sampleRate = o.sampleRate ?? DEFAULT_RATE
+  const beatSec = 60 / o.bpm
+  const out = new Float32Array(Math.round(o.bars * 4 * beatSec * sampleRate))
+  const rnd = noiseSource(54321)
+  const at = (beat: number): number => Math.round(beat * beatSec * sampleRate)
+  for (let bar = 0; bar < o.bars; bar++) {
+    const half = o.halfTimeBars !== undefined && bar >= o.halfTimeBars[0] && bar < o.halfTimeBars[1]
+    const b0 = bar * 4
+    addKick(out, at(b0), sampleRate, 0.8)
+    if (half) {
+      addSnare(out, at(b0 + 2), sampleRate, SNARE_GAIN, rnd)
+      for (let k = 0; k < 4; k++) addHat(out, at(b0 + k), sampleRate, PATTERN_HAT_GAIN, rnd)
+    } else {
+      addKick(out, at(b0 + 2), sampleRate, 0.8 * PATTERN_BEAT3_KICK_GAIN)
+      addSnare(out, at(b0 + 1), sampleRate, SNARE_GAIN, rnd)
+      addSnare(out, at(b0 + 3), sampleRate, SNARE_GAIN, rnd)
+      for (let k = 0; k < 8; k++) addHat(out, at(b0 + k / 2), sampleRate, PATTERN_HAT_GAIN, rnd)
+    }
+  }
+  return { samples: out, sampleRate }
+}
+
+/** Click track (see clickTrack) at `bpmA` for `barsA` bars, then at `bpmB` for `barsB` bars. */
+export function tempoChange(o: {
+  bpmA: number
+  bpmB: number
+  barsA: number
+  barsB: number
+  beatsPerBar?: number
+}): MonoAudio {
+  const beatsPerBar = o.beatsPerBar ?? 4
+  const a = clickTrack({ bpm: o.bpmA, bars: o.barsA, beatsPerBar })
+  const b = clickTrack({ bpm: o.bpmB, bars: o.barsB, beatsPerBar })
+  const samples = new Float32Array(a.samples.length + b.samples.length)
+  samples.set(a.samples)
+  samples.set(b.samples, a.samples.length)
+  return { samples, sampleRate: a.sampleRate }
+}
