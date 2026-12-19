@@ -1,0 +1,96 @@
+import { parseShow, serializeShow, ShowFileError } from '@core/project/fileFormat'
+import { projectStore } from '../store/projectStore'
+import { askUnsaved } from './dialogs/UnsavedPrompt'
+
+export type OpenResult =
+  | { status: 'loaded' }
+  | { status: 'cancelled' }
+  | { status: 'error'; message: string }
+
+/**
+ * Saves the current project; resolves false if cancelled or failed
+ * (failures are reported through `report`).
+ */
+export function saveProject(report: (message: string) => void = () => {}): Promise<boolean> {
+  return save(projectStore.getState().filePath, report)
+}
+
+/** « Enregistrer sous… »: always asks for a file name. Same results as `saveProject`. */
+export function saveProjectAs(report: (message: string) => void = () => {}): Promise<boolean> {
+  return save(null, report)
+}
+
+async function save(path: string | null, report: (message: string) => void): Promise<boolean> {
+  // A project without a song (a rig alone) can be saved too.
+  const { project, audio } = projectStore.getState()
+  try {
+    const bytes = serializeShow(project, audio)
+    const name = project.song?.title || project.name || 'Sans titre'
+    const saved = await window.api.saveShow(bytes, path, name)
+    if (saved === null) return false
+    // An edit made while writing is not in the file: the project stays dirty.
+    projectStore.getState().markSaved(saved, project)
+    return true
+  } catch {
+    report("Échec de l'enregistrement")
+    return false
+  }
+}
+
+/** Asks about unsaved changes (when dirty); true when the caller may continue. */
+export function confirmDiscardChanges(report?: (message: string) => void): Promise<boolean> {
+  return askUnsaved(
+    projectStore.getState().dirty,
+    () => window.api.askSaveChanges(),
+    () => saveProject(report)
+  )
+}
+
+type ShowFile = { path: string | null; bytes: Uint8Array }
+
+/** Opens a .show file. The current project is only replaced on 'loaded'. */
+export function openProject(report?: (message: string) => void): Promise<OpenResult> {
+  return openFrom(() => window.api.openShow(), report)
+}
+
+/**
+ * Opens a .show file dropped on the window, after the same unsaved-changes prompt as
+ * « Ouvrir… ». Without a known path on disk, the project opens without a file path.
+ */
+export function openDroppedProject(
+  file: File,
+  report?: (message: string) => void
+): Promise<OpenResult> {
+  return openFrom(
+    async () =>
+      (await window.api.openDroppedShow(file)) ?? {
+        path: null,
+        bytes: new Uint8Array(await file.arrayBuffer())
+      },
+    report
+  )
+}
+
+async function openFrom(
+  read: () => Promise<ShowFile | null>,
+  report?: (message: string) => void
+): Promise<OpenResult> {
+  if (!(await confirmDiscardChanges(report))) return { status: 'cancelled' }
+  let file: ShowFile | null
+  try {
+    file = await read()
+  } catch {
+    return { status: 'error', message: 'Impossible de lire le fichier' }
+  }
+  if (!file) return { status: 'cancelled' }
+  try {
+    const { project, audio } = parseShow(file.bytes)
+    projectStore.getState().loadFrom(project, audio, file.path)
+    return { status: 'loaded' }
+  } catch (e) {
+    return {
+      status: 'error',
+      message: e instanceof ShowFileError ? e.message : 'Fichier .show invalide'
+    }
+  }
+}

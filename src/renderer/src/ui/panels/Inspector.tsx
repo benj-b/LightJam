@@ -1,0 +1,533 @@
+import { useState } from 'react'
+import type {
+  Clip,
+  Fixture,
+  FixtureGroup,
+  FixtureRole,
+  Instrument,
+  Member,
+  MoodId,
+  ParamId,
+  Project,
+  RGB,
+  Section,
+  Song,
+  Vec3
+} from '@core/model/types'
+import { FIXTURE_TYPES } from '@core/fixtures/library'
+import { EFFECTS } from '@core/effects/registry'
+import { MOODS } from '@core/analysis/mood'
+import { beatsPerBarAt } from '@core/time/beatGrid'
+import { projectStore, useProjectStore } from '../../store/projectStore'
+import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
+import { PARAM_LABELS } from '../timeline/params'
+import {
+  ColorField,
+  ConfirmDialog,
+  NumberField,
+  SelectField,
+  SliderField,
+  TextField
+} from './fields'
+import { formatNumber } from './format'
+import { INSTRUMENT_LABELS, MOUNT_LABELS, ROLE_LABELS } from './labels'
+import './panels.css'
+
+const entries = <K extends string>(labels: Record<K, string>): [K, string][] =>
+  Object.entries(labels) as [K, string][]
+
+/** Settings of the current selection, or of the song when nothing is selected. */
+export function Inspector(): React.JSX.Element {
+  const selection = useUiStore((s) => s.selection)
+  const project = useProjectStore((s) => s.project)
+  return (
+    <section className="pn pn-inspector" aria-label="Inspecteur">
+      <div className="pn-body">
+        <InspectorBody project={project} selection={selection} />
+      </div>
+    </section>
+  )
+}
+
+function InspectorBody({
+  project,
+  selection
+}: {
+  project: Project
+  selection: SelectionItem[]
+}): React.JSX.Element {
+  if (selection.length > 1) {
+    return (
+      <>
+        <h2 className="pn-title">Sélection</h2>
+        <p className="pn-hint">{selection.length} éléments sélectionnés.</p>
+      </>
+    )
+  }
+  const item = selection[0]
+  if (item) {
+    // `key`: fields being edited start fresh when the selection changes.
+    switch (item.kind) {
+      case 'fixture': {
+        const f = project.fixtures.find((x) => x.id === item.id)
+        if (f) return <FixtureInspector key={f.id} fixture={f} />
+        break
+      }
+      case 'group': {
+        const g = project.groups.find((x) => x.id === item.id)
+        if (g) return <GroupInspector key={g.id} group={g} fixtures={project.fixtures} />
+        break
+      }
+      case 'member': {
+        const m = project.members.find((x) => x.id === item.id)
+        if (m) return <MemberInspector key={m.id} member={m} />
+        break
+      }
+      case 'clip': {
+        const hit = findClip(project, item.id)
+        if (hit) return <ClipInspector key={hit.clip.id} clip={hit.clip} param={hit.param} />
+        break
+      }
+      case 'section': {
+        const s = project.song?.sections.find((x) => x.id === item.id)
+        if (s && project.song)
+          return <SectionInspector key={s.id} section={s} song={project.song} />
+        break
+      }
+      case 'keyframe':
+        return (
+          <>
+            <h2 className="pn-title">Point de contrôle</h2>
+            <p className="pn-hint">
+              Glisse-le dans la timeline pour changer son moment ou sa valeur.
+            </p>
+          </>
+        )
+    }
+  }
+  return <SongInspector song={project.song} />
+}
+
+function findClip(project: Project, id: string): { clip: Clip; param: ParamId } | null {
+  for (const t of project.program.tracks)
+    for (const lane of t.lanes) {
+      const clip = lane.clips.find((c) => c.id === id)
+      if (clip) return { clip, param: lane.param }
+    }
+  return null
+}
+
+function PositionFields({
+  position,
+  onCommit
+}: {
+  position: Vec3
+  onCommit(p: Vec3): void
+}): React.JSX.Element {
+  return (
+    <>
+      <NumberField
+        label="Côté x (m)"
+        value={position.x}
+        min={-50}
+        max={50}
+        onCommit={(x) => onCommit({ ...position, x })}
+      />
+      <NumberField
+        label="Hauteur y (m)"
+        value={position.y}
+        min={0}
+        max={30}
+        onCommit={(y) => onCommit({ ...position, y })}
+      />
+      <NumberField
+        label="Profondeur z (m)"
+        value={position.z}
+        min={-50}
+        max={50}
+        onCommit={(z) => onCommit({ ...position, z })}
+      />
+      <p className="pn-hint">
+        x : de gauche à droite vu du public · z : 0 au bord de la scène, négatif vers le fond.
+      </p>
+    </>
+  )
+}
+
+function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element {
+  const update = (patch: Partial<Fixture>): void =>
+    projectStore.getState().updateFixture(fixture.id, patch)
+  return (
+    <div className="pn-form">
+      <h2 className="pn-title">Appareil</h2>
+      <TextField label="Nom" value={fixture.name} onCommit={(name) => update({ name })} />
+      <div className="pn-field">
+        <span className="pn-label">Type</span>
+        <span>{FIXTURE_TYPES[fixture.typeId].label}</span>
+      </div>
+      <SelectField<FixtureRole>
+        label="Rôle"
+        value={fixture.role}
+        options={entries(ROLE_LABELS)}
+        onChange={(role) => update({ role })}
+      />
+      <h3 className="pn-heading">Position</h3>
+      <PositionFields position={fixture.position} onCommit={(position) => update({ position })} />
+      <h3 className="pn-heading">Orientation</h3>
+      <NumberField
+        label="Rotation (°)"
+        value={fixture.aim.pan}
+        min={-360}
+        max={360}
+        decimals={0}
+        onCommit={(pan) => update({ aim: { ...fixture.aim, pan } })}
+      />
+      <NumberField
+        label="Inclinaison (°)"
+        value={fixture.aim.tilt}
+        min={-90}
+        max={90}
+        decimals={0}
+        onCommit={(tilt) => update({ aim: { ...fixture.aim, tilt } })}
+      />
+      <SelectField
+        label="Accroche"
+        value={fixture.mount}
+        options={entries(MOUNT_LABELS)}
+        onChange={(mount) => update({ mount })}
+      />
+      <h3 className="pn-heading">Adresse DMX</h3>
+      <NumberField
+        label="Univers"
+        value={fixture.dmx.universe}
+        min={1}
+        max={64}
+        integer
+        onCommit={(universe) => update({ dmx: { ...fixture.dmx, universe } })}
+      />
+      <NumberField
+        label="Adresse"
+        value={fixture.dmx.address}
+        min={1}
+        max={512}
+        integer
+        onCommit={(address) => update({ dmx: { ...fixture.dmx, address } })}
+      />
+      <p className="pn-hint">Utilisé plus tard pour piloter les vrais appareils</p>
+      <button
+        type="button"
+        className="pn-button pn-danger"
+        onClick={() => {
+          projectStore.getState().removeFixture(fixture.id)
+          uiStore.getState().clearSelection()
+        }}
+      >
+        Supprimer l&apos;appareil
+      </button>
+    </div>
+  )
+}
+
+function GroupInspector({
+  group,
+  fixtures
+}: {
+  group: FixtureGroup
+  fixtures: Fixture[]
+}): React.JSX.Element {
+  const names = group.fixtureIds
+    .map((id) => fixtures.find((f) => f.id === id)?.name)
+    .filter(Boolean)
+  return (
+    <div className="pn-form">
+      <h2 className="pn-title">Groupe d&apos;appareils</h2>
+      <TextField
+        label="Nom"
+        value={group.name}
+        onCommit={(name) => projectStore.getState().updateGroup(group.id, { name })}
+      />
+      <h3 className="pn-heading">Appareils ({names.length})</h3>
+      {names.length === 0 ? (
+        <p className="pn-hint">Aucun appareil dans ce groupe.</p>
+      ) : (
+        <ul className="pn-list pn-plain-list">
+          {names.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        className="pn-button pn-danger"
+        title="Les appareils restent sur scène"
+        onClick={() => {
+          projectStore.getState().removeGroup(group.id)
+          uiStore.getState().clearSelection()
+        }}
+      >
+        Supprimer le groupe
+      </button>
+    </div>
+  )
+}
+
+function MemberInspector({ member }: { member: Member }): React.JSX.Element {
+  const update = (patch: Partial<Member>): void =>
+    projectStore.getState().updateMember(member.id, patch)
+  return (
+    <div className="pn-form">
+      <h2 className="pn-title">Membre du groupe</h2>
+      <TextField label="Nom" value={member.name} onCommit={(name) => update({ name })} />
+      <SelectField<Instrument>
+        label="Instrument"
+        value={member.instrument}
+        options={entries(INSTRUMENT_LABELS)}
+        onChange={(instrument) => update({ instrument })}
+      />
+      <h3 className="pn-heading">Position</h3>
+      <PositionFields position={member.position} onCommit={(position) => update({ position })} />
+      <button
+        type="button"
+        className="pn-button pn-danger"
+        onClick={() => {
+          projectStore.getState().removeMember(member.id)
+          uiStore.getState().clearSelection()
+        }}
+      >
+        Retirer de la scène
+      </button>
+    </div>
+  )
+}
+
+interface SliderSpec {
+  label: string
+  min: number
+  max: number
+  step: number
+  format(v: number): string
+}
+
+const percent = (v: number): string => `${Math.round(v * 100)} %`
+const degrees = (v: number): string => `${Math.round(v)}°`
+const bars = (v: number): string => `${formatNumber(v)} mesure${v > 1 ? 's' : ''}`
+
+/** Sliders for the numeric clip settings we know; other numbers get a plain number field. */
+const SLIDERS: Record<string, SliderSpec> = {
+  level: { label: 'Niveau', min: 0, max: 1, step: 0.01, format: percent },
+  from: { label: 'Départ', min: 0, max: 1, step: 0.01, format: percent },
+  to: { label: 'Arrivée', min: 0, max: 1, step: 0.01, format: percent },
+  depth: { label: 'Profondeur', min: 0, max: 1, step: 0.01, format: percent },
+  spread: { label: 'Décalage entre appareils', min: 0, max: 1, step: 0.01, format: percent },
+  amplitude: { label: 'Amplitude', min: 0, max: 90, step: 1, format: degrees },
+  pan: { label: 'Gauche / droite', min: -180, max: 180, step: 1, format: degrees },
+  tilt: { label: 'Haut / bas', min: -90, max: 90, step: 1, format: degrees },
+  barsPerTurn: { label: 'Mesures par tour', min: 0.25, max: 8, step: 0.25, format: bars },
+  barsPerSweep: { label: 'Mesures par balayage', min: 0.25, max: 8, step: 0.25, format: bars },
+  bars: { label: 'Mesures par croisement', min: 0.25, max: 8, step: 0.25, format: bars },
+  hz: { label: 'Fréquence', min: 0, max: 25, step: 0.5, format: (v) => `${formatNumber(v, 1)} Hz` },
+  beatsPerStep: {
+    label: 'Temps par pas',
+    min: 0.25,
+    max: 4,
+    step: 0.25,
+    format: (v) => `${formatNumber(v)} temps`
+  }
+}
+
+const COLOR_LABELS: Record<string, string> = {
+  color: 'Couleur',
+  from: 'Couleur de départ',
+  to: "Couleur d'arrivée"
+}
+
+const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
+  direction: {
+    label: 'Sens',
+    options: [
+      ['g-d', 'Gauche → droite'],
+      ['d-g', 'Droite → gauche']
+    ]
+  }
+}
+
+function isRGB(v: unknown): v is RGB {
+  return typeof v === 'object' && v !== null && 'r' in v && 'g' in v && 'b' in v
+}
+
+function ClipInspector({ clip, param }: { clip: Clip; param: ParamId }): React.JSX.Element {
+  const fx = Object.prototype.hasOwnProperty.call(EFFECTS, clip.effectId)
+    ? EFFECTS[clip.effectId]
+    : undefined
+  if (!fx) {
+    return (
+      <div className="pn-form">
+        <h2 className="pn-title">Effet inconnu</h2>
+        <p className="pn-hint">Ce clip utilise un effet que cette version ne connaît pas.</p>
+      </div>
+    )
+  }
+  const keys = Object.keys(fx.defaults)
+  const set = (key: string, value: Clip['params'][string]): void =>
+    projectStore.getState().updateClip(clip.id, { params: { ...clip.params, [key]: value } })
+
+  return (
+    <div className="pn-form">
+      <h2 className="pn-title">Effet : {fx.label}</h2>
+      <p className="pn-dim">Ligne : {PARAM_LABELS[param]}</p>
+      {keys.length === 0 && <p className="pn-hint">Cet effet n&apos;a pas de réglage.</p>}
+      {keys.map((key) => {
+        const def = fx.defaults[key]
+        const value = clip.params[key] ?? def
+        if (typeof def === 'number') {
+          const n = typeof value === 'number' ? value : def
+          const spec = SLIDERS[key]
+          if (spec)
+            return (
+              <SliderField
+                key={key}
+                param={key}
+                label={spec.label}
+                value={n}
+                min={spec.min}
+                max={spec.max}
+                step={spec.step}
+                format={spec.format}
+                onCommit={(v) => set(key, v)}
+              />
+            )
+          return <NumberField key={key} label={key} value={n} onCommit={(v) => set(key, v)} />
+        }
+        if (isRGB(def)) {
+          return (
+            <ColorField
+              key={key}
+              param={key}
+              label={COLOR_LABELS[key] ?? key}
+              value={isRGB(value) ? value : def}
+              onCommit={(v) => set(key, v)}
+            />
+          )
+        }
+        const text = typeof value === 'string' ? value : def
+        const en = ENUMS[key]
+        if (en)
+          return (
+            <SelectField
+              key={key}
+              param={key}
+              label={en.label}
+              value={text}
+              options={en.options}
+              onChange={(v) => set(key, v)}
+            />
+          )
+        return <TextField key={key} label={key} value={text} onCommit={(v) => set(key, v)} />
+      })}
+    </div>
+  )
+}
+
+const DENOMINATORS: [string, string][] = [
+  ['2', '2 (blanche)'],
+  ['4', '4 (noire)'],
+  ['8', '8 (croche)']
+]
+
+function SectionInspector({ section, song }: { section: Section; song: Song }): React.JSX.Element {
+  const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
+  const at = Math.max(0, Math.round(section.start))
+  const beats = beatsPerBarAt(song.grid, at)
+  const meter = song.grid.meters.filter((m) => m.atBeat <= at).pop() ?? song.grid.meters[0]
+  const denominator = meter?.denominator ?? 4
+  return (
+    <div className="pn-form">
+      <h2 className="pn-title">Section</h2>
+      <TextField
+        label="Nom"
+        value={section.name}
+        onCommit={(name) => st().renameSection(section.id, name)}
+      />
+      <label className="pn-check">
+        <input
+          type="checkbox"
+          checked={section.free}
+          onChange={(e) => st().setSectionFree(section.id, e.target.checked)}
+        />
+        Sans tempo
+      </label>
+      <p className="pn-hint">
+        Sans tempo : les effets ne suivent plus les temps dans cette section.
+      </p>
+      <h3 className="pn-heading">Métrique</h3>
+      <NumberField
+        label="Temps par mesure"
+        value={beats}
+        min={1}
+        max={15}
+        integer
+        onCommit={(n) => st().setMeter(at, n, denominator)}
+      />
+      <SelectField
+        label="Unité de temps"
+        value={String(denominator)}
+        options={DENOMINATORS}
+        onChange={(d) => st().setMeter(at, beats, Number(d) as 2 | 4 | 8)}
+      />
+      <p className="pn-hint">S&apos;applique à partir du début de cette section.</p>
+    </div>
+  )
+}
+
+function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
+  const [confirming, setConfirming] = useState(false)
+  if (!song) {
+    return (
+      <>
+        <h2 className="pn-title">Morceau</h2>
+        <p className="pn-hint">Aucun morceau : importe un fichier WAV pour commencer.</p>
+      </>
+    )
+  }
+  const st = projectStore.getState
+  return (
+    <div className="pn-form">
+      <h2 className="pn-title">Morceau</h2>
+      <TextField
+        label="Titre"
+        value={song.title}
+        onCommit={(title) => st().updateSong({ title })}
+      />
+      <TextField
+        label="Artiste"
+        value={song.artist ?? ''}
+        allowEmpty
+        onCommit={(artist) => st().updateSong({ artist: artist === '' ? null : artist })}
+      />
+      <SelectField<MoodId>
+        label="Ambiance"
+        value={song.mood}
+        options={Object.values(MOODS).map((m) => [m.id, m.label] as [MoodId, string])}
+        onChange={(mood) => st().updateSong({ mood })}
+      />
+      <p className="pn-hint">
+        L&apos;ambiance choisit les couleurs quand on régénère l&apos;éclairage.
+      </p>
+      <button type="button" className="pn-button" onClick={() => setConfirming(true)}>
+        Régénérer l&apos;éclairage
+      </button>
+      {confirming && (
+        <ConfirmDialog
+          message="Remplacer toute la programmation actuelle ?"
+          confirmLabel="Remplacer"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false)
+            st().regenerateProgram()
+            uiStore.getState().clearSelection()
+          }}
+        />
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,397 @@
+import { describe, expect, it } from 'vitest'
+import { createProjectStore } from '../../src/renderer/src/store/projectStore'
+import { createEmptyProject } from '@core/model/defaults'
+import { constantGrid } from '@core/time/beatGrid'
+import type { Clip, Song } from '@core/model/types'
+
+function makeSong(): Song {
+  return {
+    kind: 'compo', title: 't', artist: null, mood: 'energique', audioFileName: 'a.wav',
+    durationSec: 32, grid: constantGrid(120, 32),
+    sections: [
+      { id: 'A', name: 'A', start: 0, end: 16, free: false },
+      { id: 'B', name: 'B', start: 16, end: 32, free: false },
+      { id: 'C', name: 'C', start: 32, end: 48, free: true }
+    ],
+    energyPerBeat: Array(48).fill(0.5), kicks: [0, 1, 2], mode: 'majeur'
+  }
+}
+
+function songStore() {
+  const st = createProjectStore()
+  st.getState().setSong(makeSong(), null)
+  st.getState().markSaved(null)
+  return st
+}
+
+const clip: Clip = { id: 'clip1', effectId: 'niveau', start: 0, length: 4, params: {} }
+
+describe('projectStore fixtures and groups', () => {
+  it('addFixture names, mounts and addresses the fixture', () => {
+    const st = createProjectStore()
+    const a = st.getState().addFixture('par-led', { x: 0, y: 3, z: 0 })
+    const b = st.getState().addFixture('par-led', { x: 1, y: 0.5, z: 0 })
+    const [fa, fb] = st.getState().project.fixtures
+    expect(fa.id).toBe(a)
+    expect(fa.name).toBe('PAR LED 1')
+    expect(fa.mount).toBe('pont')
+    expect(fa.aim).toEqual({ pan: 0, tilt: -90 })
+    expect(fa.dmx.address).toBe(1)
+    expect(fb.id).toBe(b)
+    expect(fb.name).toBe('PAR LED 2')
+    expect(fb.mount).toBe('sol')
+    expect(fb.aim).toEqual({ pan: 0, tilt: -45 })
+    expect(fb.dmx.address).toBe(8)
+  })
+
+  it('removeFixture removes it from groups and deletes its own track', () => {
+    const st = createProjectStore()
+    const f1 = st.getState().addFixture('par-led', { x: 0, y: 3, z: 0 })
+    const f2 = st.getState().addFixture('par-led', { x: 1, y: 3, z: 0 })
+    const g = st.getState().createGroup('G', [f1, f2])
+    const t = st.getState().addTrackFor({ kind: 'fixture', id: f1 })
+    st.getState().removeFixture(f1)
+    const p = st.getState().project
+    expect(p.groups.find((x) => x.id === g)!.fixtureIds).toEqual([f2])
+    expect(p.program.tracks.find((x) => x.id === t)).toBeUndefined()
+  })
+
+  it('removeGroup deletes the group track but keeps fixtures', () => {
+    const st = createProjectStore()
+    const f1 = st.getState().addFixture('par-led', { x: 0, y: 3, z: 0 })
+    const g = st.getState().createGroup('G', [f1])
+    st.getState().addTrackFor({ kind: 'group', id: g })
+    st.getState().removeGroup(g)
+    const p = st.getState().project
+    expect(p.program.tracks).toHaveLength(0)
+    expect(p.fixtures).toHaveLength(1)
+  })
+
+  it('applyKit(pro) gives 26 fixtures and regenerateProgram creates tracks', () => {
+    const st = createProjectStore()
+    st.getState().applyKit('pro')
+    expect(st.getState().project.fixtures).toHaveLength(26)
+    st.getState().setSong(makeSong(), null)
+    st.getState().regenerateProgram()
+    expect(st.getState().project.program.tracks.length).toBeGreaterThan(0)
+  })
+
+  it('regenerateProgram is a no-op without a song', () => {
+    const st = createProjectStore()
+    st.getState().regenerateProgram()
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().past).toHaveLength(0)
+  })
+
+  it('applyKit prunes orphan tracks', () => {
+    const st = createProjectStore()
+    const f = st.getState().addFixture('par-led', { x: 0, y: 3, z: 0 })
+    st.getState().addTrackFor({ kind: 'fixture', id: f })
+    st.getState().applyKit('debutant')
+    expect(st.getState().project.program.tracks).toHaveLength(0)
+  })
+
+  it('addTrackFor reuses an existing track', () => {
+    const st = createProjectStore()
+    const a = st.getState().addTrackFor({ kind: 'fixture', id: 'x' })
+    const b = st.getState().addTrackFor({ kind: 'fixture', id: 'x' })
+    expect(a).toBe(b)
+    expect(st.getState().project.program.tracks).toHaveLength(1)
+  })
+})
+
+describe('projectStore sections', () => {
+  it('removeSection(B) extends A to the end of B and leaves C unchanged', () => {
+    const st = songStore()
+    st.getState().removeSection('B')
+    const s = st.getState().project.song!.sections
+    expect(s.map((x) => [x.id, x.start, x.end])).toEqual([['A', 0, 32], ['C', 32, 48]])
+  })
+
+  it('removeSection(A) makes B start at 0', () => {
+    const st = songStore()
+    st.getState().removeSection('A')
+    const s = st.getState().project.song!.sections
+    expect(s.map((x) => [x.id, x.start, x.end])).toEqual([['B', 0, 32], ['C', 32, 48]])
+  })
+
+  it('moveSectionBoundary keeps both sections at least one beat long', () => {
+    const st = songStore()
+    st.getState().moveSectionBoundary('B', 100)
+    let s = st.getState().project.song!.sections
+    expect([s[0].end, s[1].start, s[1].end]).toEqual([31, 31, 32])
+    st.getState().moveSectionBoundary('B', -50)
+    s = st.getState().project.song!.sections
+    expect([s[0].start, s[0].end, s[1].start]).toEqual([0, 1, 1])
+    for (const x of s) expect(x.end - x.start).toBeGreaterThanOrEqual(1)
+  })
+
+  it('moveSectionBoundary is a no-op on the first section', () => {
+    const st = songStore()
+    st.getState().moveSectionBoundary('A', 5)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('splitSection splits at the nearest integer beat with a new id', () => {
+    const st = songStore()
+    st.getState().splitSection(20.4)
+    const s = st.getState().project.song!.sections
+    expect(s).toHaveLength(4)
+    expect([s[1].start, s[1].end, s[2].start, s[2].end]).toEqual([16, 20, 20, 32])
+    expect(s[2].name).toBe('B (suite)')
+    expect(s[2].id).not.toBe('B')
+    st.getState().splitSection(16)
+    expect(st.getState().project.song!.sections).toHaveLength(4)
+  })
+
+  it('setSectionFree and renameSection update the section', () => {
+    const st = songStore()
+    st.getState().setSectionFree('A', true)
+    st.getState().renameSection('A', 'Intro')
+    const a = st.getState().project.song!.sections[0]
+    expect([a.free, a.name]).toEqual([true, 'Intro'])
+  })
+
+  it('setMeter and tempo markers update the grid', () => {
+    const st = songStore()
+    st.getState().setMeter(8, 7, 8)
+    expect(st.getState().project.song!.grid.meters.at(-1)).toEqual({ atBeat: 8, beatsPerBar: 7, denominator: 8 })
+    const id = st.getState().addTempoMarker(16, 0.9)
+    expect(st.getState().project.song!.grid.tempoMarkers).toEqual([{ id, atBeat: 16, ratio: 0.9 }])
+    st.getState().removeTempoMarker(id)
+    expect(st.getState().project.song!.grid.tempoMarkers).toEqual([])
+  })
+})
+
+describe('projectStore clips, keyframes and history', () => {
+  it('undo after addClip removes the clip and redo restores it', () => {
+    const st = createProjectStore()
+    const t = st.getState().addTrackFor({ kind: 'fixture', id: 'x' })
+    st.getState().addClip(t, 'intensity', clip)
+    const clips = () => st.getState().project.program.tracks[0].lanes.flatMap((l) => l.clips)
+    expect(clips()).toHaveLength(1)
+    st.getState().undo()
+    expect(clips()).toHaveLength(0)
+    st.getState().redo()
+    expect(clips()).toHaveLength(1)
+  })
+
+  it('updates and removes clips and keyframes by id across tracks', () => {
+    const st = createProjectStore()
+    const t = st.getState().addTrackFor({ kind: 'fixture', id: 'x' })
+    st.getState().addClip(t, 'intensity', clip)
+    st.getState().addKeyframe(t, 'intensity', { id: 'k1', beat: 2, value: 0.5, curve: 'linear' })
+    st.getState().updateClip('clip1', { length: 8 })
+    st.getState().updateKeyframe('k1', { beat: 3 })
+    const lane = st.getState().project.program.tracks[0].lanes[0]
+    expect(lane.clips[0].length).toBe(8)
+    expect(lane.keyframes[0].beat).toBe(3)
+    st.getState().removeClip('clip1')
+    st.getState().removeKeyframe('k1')
+    const lane2 = st.getState().project.program.tracks[0].lanes[0]
+    expect(lane2.clips).toHaveLength(0)
+    expect(lane2.keyframes).toHaveLength(0)
+  })
+
+  it('unknown ids are no-ops and do not dirty the project', () => {
+    const st = createProjectStore()
+    st.getState().updateClip('nope', {})
+    st.getState().removeFixture('nope')
+    st.getState().addClip('nope', 'intensity', clip)
+    st.getState().toggleTrackExpanded('nope')
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().past).toHaveLength(0)
+  })
+
+  it('dirty is false after markSaved and true after any action', () => {
+    const st = createProjectStore()
+    st.getState().setStage({ haze: 0.9 })
+    expect(st.getState().dirty).toBe(true)
+    st.getState().markSaved('/x.lightjam')
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().filePath).toBe('/x.lightjam')
+    st.getState().setStage({ haze: 0.1 })
+    expect(st.getState().dirty).toBe(true)
+  })
+
+  it('a new action clears the redo stack and history is capped at 200', () => {
+    const st = createProjectStore()
+    st.getState().setStage({ haze: 0.1 })
+    st.getState().undo()
+    expect(st.getState().future).toHaveLength(1)
+    st.getState().setStage({ haze: 0.2 })
+    expect(st.getState().future).toHaveLength(0)
+    for (let i = 0; i < 250; i++) st.getState().setStage({ haze: i / 1000 })
+    expect(st.getState().past).toHaveLength(200)
+  })
+
+  it('does not mutate previous snapshots', () => {
+    const st = createProjectStore()
+    const before = st.getState().project
+    st.getState().setStage({ haze: 0.99 })
+    expect(before.stage.haze).not.toBe(0.99)
+  })
+
+  it('loadFrom clears history and dirty', () => {
+    const st = createProjectStore()
+    st.getState().setStage({ haze: 0.5 })
+    st.getState().loadFrom(createEmptyProject('n'), null, '/f')
+    expect(st.getState().past).toHaveLength(0)
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().project.name).toBe('n')
+  })
+})
+
+describe('projectStore quality', () => {
+  it('setQuality changes the quality, marks dirty and pushes no history', () => {
+    const st = createProjectStore()
+    st.getState().setQuality('haute')
+    expect(st.getState().project.ui.quality).toBe('haute')
+    expect(st.getState().dirty).toBe(true)
+    expect(st.getState().past).toHaveLength(0)
+  })
+
+  it('setQuality with the current quality changes nothing', () => {
+    const st = createProjectStore()
+    const before = st.getState().project
+    st.getState().setQuality(before.ui.quality)
+    expect(st.getState().project).toBe(before)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('undo and redo keep the current quality', () => {
+    const st = createProjectStore()
+    st.getState().setStage({ haze: 0.9 })
+    st.getState().setQuality('basse')
+    st.getState().undo()
+    expect(st.getState().project.stage.haze).not.toBe(0.9)
+    expect(st.getState().project.ui.quality).toBe('basse')
+    st.getState().setQuality('haute')
+    st.getState().redo()
+    expect(st.getState().project.stage.haze).toBe(0.9)
+    expect(st.getState().project.ui.quality).toBe('haute')
+  })
+})
+
+describe('projectStore last tab', () => {
+  it('setLastTab records the tab without dirtying the project or adding history', () => {
+    const st = createProjectStore()
+    st.getState().setLastTab('programmation')
+    expect(st.getState().project.ui.lastTab).toBe('programmation')
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().past).toHaveLength(0)
+    const before = st.getState().project
+    st.getState().setLastTab('programmation')
+    expect(st.getState().project).toBe(before)
+  })
+
+  it('undo and redo keep the current tab', () => {
+    const st = createProjectStore()
+    st.getState().setStage({ haze: 0.9 })
+    st.getState().setLastTab('studio')
+    st.getState().undo()
+    expect(st.getState().project.ui.lastTab).toBe('studio')
+    st.getState().setLastTab('programmation')
+    st.getState().redo()
+    expect(st.getState().project.ui.lastTab).toBe('programmation')
+  })
+
+  it('each loadFrom starts a new load generation', () => {
+    const st = createProjectStore()
+    const g = st.getState().loadGeneration
+    st.getState().loadFrom(createEmptyProject('n'), null, null)
+    expect(st.getState().loadGeneration).toBe(g + 1)
+  })
+})
+
+describe('projectStore song and audio history (final review C1)', () => {
+  const audioA = { name: 'a.wav', bytes: new Uint8Array([1]) }
+  const audioB = { name: 'b.wav', bytes: new Uint8Array([2]) }
+
+  it('undo and redo after setSong never leave the song and the audio mismatched', () => {
+    const st = createProjectStore()
+    st.getState().setSong({ ...makeSong(), title: 'A', audioFileName: 'a.wav' }, audioA)
+    st.getState().setSong({ ...makeSong(), title: 'B', audioFileName: 'b.wav' }, audioB)
+    st.getState().undo()
+    expect(st.getState().project.song!.title).toBe('A')
+    expect(st.getState().audio).toBe(audioA)
+    st.getState().undo()
+    expect(st.getState().project.song).toBeNull()
+    expect(st.getState().audio).toBeNull()
+    st.getState().redo()
+    st.getState().redo()
+    expect(st.getState().project.song!.title).toBe('B')
+    expect(st.getState().audio).toBe(audioB)
+  })
+})
+
+describe('projectStore batch (final review I7)', () => {
+  it('records a compound edit as one history entry', () => {
+    const st = createProjectStore()
+    const audio = { name: 'a.wav', bytes: new Uint8Array([1]) }
+    st.getState().batch(() => {
+      st.getState().setSong(makeSong(), audio)
+      st.getState().applyKit('debutant')
+      st.getState().regenerateProgram()
+    })
+    expect(st.getState().past).toHaveLength(1)
+    expect(st.getState().dirty).toBe(true)
+    expect(st.getState().project.program.tracks.length).toBeGreaterThan(0)
+    st.getState().undo()
+    expect(st.getState().project.song).toBeNull()
+    expect(st.getState().project.fixtures).toHaveLength(0)
+    expect(st.getState().audio).toBeNull()
+    st.getState().redo()
+    expect(st.getState().project.fixtures).toHaveLength(6)
+    expect(st.getState().audio).toBe(audio)
+  })
+
+  it('a batch that changes nothing adds no entry and leaves the project clean', () => {
+    const st = createProjectStore()
+    st.getState().batch(() => {
+      st.getState().removeFixture('nope')
+      st.getState().regenerateProgram()
+    })
+    expect(st.getState().past).toHaveLength(0)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('a throwing batch is rolled back and rethrows', () => {
+    const st = createProjectStore()
+    const before = st.getState().project
+    expect(() =>
+      st.getState().batch(() => {
+        st.getState().setStage({ haze: 0.9 })
+        throw new Error('boom')
+      })
+    ).toThrow('boom')
+    expect(st.getState().project).toBe(before)
+    expect(st.getState().past).toHaveLength(0)
+    expect(st.getState().dirty).toBe(false)
+  })
+
+  it('nested batches still give one entry', () => {
+    const st = createProjectStore()
+    st.getState().batch(() => {
+      st.getState().setStage({ haze: 0.1 })
+      st.getState().batch(() => st.getState().setStage({ haze: 0.2 }))
+    })
+    expect(st.getState().past).toHaveLength(1)
+  })
+})
+
+describe('projectStore track folding (final review I7)', () => {
+  it('toggleTrackExpanded is display-only: not dirty, no history, kept through undo', () => {
+    const st = createProjectStore()
+    const t = st.getState().addTrackFor({ kind: 'fixture', id: 'x' })
+    st.getState().markSaved(null)
+    const past = st.getState().past.length
+    st.getState().toggleTrackExpanded(t)
+    expect(st.getState().project.program.tracks[0].expanded).toBe(false)
+    expect(st.getState().dirty).toBe(false)
+    expect(st.getState().past).toHaveLength(past)
+    st.getState().setStage({ haze: 0.9 })
+    st.getState().undo()
+    expect(st.getState().project.program.tracks[0].expanded).toBe(false)
+  })
+})

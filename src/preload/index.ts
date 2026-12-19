@@ -1,0 +1,28 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+
+const api: LightJamApi = {
+  openShow: () => ipcRenderer.invoke('show:open'),
+  openDroppedShow: async (file) => {
+    const path = webUtils.getPathForFile(file)
+    return path ? ipcRenderer.invoke('show:open-path', path) : null
+  },
+  saveShow: (bytes, path, defaultName) => ipcRenderer.invoke('show:save', bytes, path, defaultName),
+  pickAudio: () => ipcRenderer.invoke('audio:pick'),
+  setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),
+  onCloseRequested: (cb) => {
+    const listener = (): void => {
+      // Tells main the renderer handles the close: otherwise main asks by itself.
+      ipcRenderer.send('app:close-ack')
+      cb()
+    }
+    ipcRenderer.on('app:close-requested', listener)
+    return () => {
+      ipcRenderer.removeListener('app:close-requested', listener)
+    }
+  },
+  confirmClose: () => ipcRenderer.send('app:confirm-close'),
+  askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes')
+}
+
+// Only the application API is exposed (context isolation is on, the preload is sandboxed).
+contextBridge.exposeInMainWorld('api', api)
