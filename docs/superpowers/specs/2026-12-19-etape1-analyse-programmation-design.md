@@ -297,3 +297,35 @@ Le schéma passe en **version 2**, avec une migration depuis la version 1 :
 - Les tables genre × ambiance → couleur proposée, palettes, vitesses et densités.
 - Les motifs alternés par rôle d'appareil et par type de partie.
 - La présentation exacte des nouveaux champs dans l'inspecteur et dans les questions d'import, dans le style existant.
+
+## 11. Ajouts demandés par l'utilisateur après ses essais (2026-12-20)
+
+Décision de l'utilisateur : « Oui, on ajoute » (points 1, 3 et 4 ci-dessous dans l'étape 1 ; point 2 noté pour l'étape 2).
+
+### 11.1 Timeline réductible dans Programmation
+- L'onglet Programmation reçoit la même poignée « Redimensionner la timeline » que Scène et Studio (glisser, ou ↑ / ↓ au clavier). La part de hauteur est mémorisée dans l'état d'interface comme pour Studio.
+
+### 11.2 Marqueurs de tempo modifiables
+Aujourd'hui, un marqueur posé ne se supprime que par un clic droit peu visible, et ne se déplace ni ne se modifie.
+- **Sélection :** un clic sélectionne le marqueur (surbrillance).
+- **Déplacer :** glisser le marqueur ; la position suit le magnétisme de la timeline et reste ≥ 0. Une seule entrée d'annulation par glissé.
+- **Modifier :** double-clic ouvre le dialogue du marqueur pré-rempli.
+  - Marqueur `'feel'` : choix ×½ / ×1 / ×2.
+  - Marqueur `'tempo'` : un BPM (30 à 300) ; la plage du marqueur au marqueur `'tempo'` suivant (ou à la fin) est re-suivie comme pour le tempo d'une section (§3.1).
+- **Supprimer :** touche Suppr sur le marqueur sélectionné, ou « Supprimer le marqueur » au clic droit.
+  - Supprimer un marqueur `'feel'` l'enlève.
+  - Supprimer un marqueur `'tempo'` re-suit sa plage au tempo qui le précède, pour que la musique et la grille restent calées.
+- Une infobulle explicite remplace « Marqueur de tempo » : « Glisser pour déplacer · double-clic pour modifier · Suppr pour effacer ».
+
+### 11.3 Ajouter une section par type, avec un éclairage proposé
+- Un bouton « + Section » sur la ligne des sections ouvre un dialogue : **type de partie** (les dix types), **BPM** (pré-rempli avec le tempo de base du morceau, 30 à 300), **longueur en mesures** (par défaut 8 ; 4 pour pré-refrain et silence).
+- Après validation, on **place** la section : un fantôme suit le pointeur sur la ligne des sections, aligné sur les mesures ; un clic pose son début ; Échap annule.
+- La section posée recouvre ce qu'elle chevauche : les sections voisines sont raccourcies, celles entièrement couvertes disparaissent. La couverture reste complète, de 0 à la fin, sans trou.
+- Si le BPM saisi diffère du tempo mesuré à cet endroit, il est appliqué comme le tempo d'une section (§3.1 : ressenti pour ×½ / ×2, sinon re-suivi).
+- L'éclairage de **cette section seulement** est généré avec les règles du §7 (type, genre, mood, couleur principale, appareils du rig) : les clips et images-clés situés dans sa plage sont remplacés ; tout ce qui est hors de sa plage reste intact (un clip qui déborde est coupé à la frontière).
+- L'ensemble (sections, tempo, éclairage) est **une seule** entrée d'annulation.
+- Dans l'inspecteur de section, un bouton « Régénérer cette section » fait la même génération locale. Après un changement de « Type de partie », une indication propose ce bouton (sans régénérer d'office, pour ne pas écraser un travail manuel).
+- **Reproductibilité :** l'éclairage d'une section dépend de `programSeed` et de la section, pas des sections précédentes. Régénérer une section donne le même résultat que la génération complète pour cette section.
+
+### 11.4 Chanteuse qui passe au piano (noté pour l'étape 2)
+Chaque morceau garde sa scène : on peut déjà changer l'instrument d'un membre pour un morceau. Un membre n'a cependant qu'un instrument ; « chant + piano » sera traité à l'étape 2 (plusieurs instruments par membre, le chant restant repérable pour la douche et les animations). Voir `docs/idees-plus-tard.md`.

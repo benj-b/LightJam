@@ -16,3 +16,8 @@ Points à creuser plus tard :
 - la détection du breakdown (silence ou creux d'énergie, puis pic) s'appuie sur l'énergie par temps déjà calculée par l'analyse ;
 - les mouvements de foule collectifs (pits, wall of death) demandent une animation de groupe (trajectoires), pas seulement des poses individuelles ;
 - les lumières agitées par la foule ajoutent de petites sources lumineuses : à limiter selon la qualité.
+
+## Étape 2 : membre à plusieurs instruments (2026-12-20)
+
+- Une chanteuse peut passer au piano sur un morceau. Aujourd'hui, chaque morceau garde sa scène et on peut changer l'instrument d'un membre pour ce morceau, mais un membre n'a qu'**un** instrument.
+- À l'étape 2 : permettre **plusieurs instruments par membre** (par exemple chant + piano), le chant restant repérable pour la douche de l'éclairage automatique et pour les animations (jouer en chantant). Le piano se place à côté d'elle sur scène.

@@ -392,7 +392,64 @@
 
 ---
 
-### Task 9 : Bout en bout et vérification sur les morceaux de référence
+### Task 9 : Timeline réductible et marqueurs de tempo modifiables (spec §11.1, §11.2)
+
+**Files :**
+- Modify : `ui/tabs/ProgrammingTab.tsx`, `store/uiStore.ts`, `ui/timeline/TempoLane.tsx`, `ui/timeline/TimelineDialogs.tsx`, `ui/timeline/sectionTempo.ts`, `store/projectStore.ts`, `ui/shell.css` ou `ui/timeline/timeline.css`
+- Test : `tests/ui/tempoMarkers.test.tsx`, `tests/ui/tabs.test.tsx` (ajouts), `tests/store/projectStore.test.ts` (ajouts)
+
+**Interfaces :**
+- **Consumes :** `ResizeHandle` (existant), `setSectionTempo` / `applySectionRetrack` / `retrackInWorker` (Task 4), `removeTempoMarker` (existant).
+- **Produces, store :** `moveTempoMarker(id, atBeat)` (une entrée d'annulation, `atBeat` ≥ 0) ; `setTempoMarkerFeel(id, 0.5 | 1 | 2)`.
+- **Produces, `sectionTempo.ts` :** `setRangeTempo(startBeat, endBeat, bpm, deps)`, généralisation de `setSectionTempo` à une plage quelconque ; `setSectionTempo` s'appuie dessus. `deleteTempoMarker(id, deps)` : `'feel'` → `removeTempoMarker` ; `'tempo'` → re-suivi de sa plage au tempo qui le précède puis retrait du marqueur, le tout en une entrée d'annulation.
+- **Produces, `uiStore` :** `programmingTimelineShare` + setter, comme `studioTimelineShare`.
+
+- [ ] **Step 1 : tests :**
+  - Programmation affiche une poignée « Redimensionner la timeline » ; ↑ agrandit la timeline ;
+  - glisser un marqueur le déplace (position magnétisée, ≥ 0) et un `undo` le remet ;
+  - double-clic sur un marqueur `'feel'` ouvre le dialogue pré-rempli ; choisir ×2 met à jour le rapport ;
+  - double-clic sur un marqueur `'tempo'` puis saisir 100 appelle le re-suivi de sa plage (worker mocké) ;
+  - Suppr sur un marqueur `'tempo'` sélectionné re-suit la plage au tempo précédent et enlève le marqueur, un seul `undo` restaure tout ;
+  - l'infobulle du marqueur est « Glisser pour déplacer · double-clic pour modifier · Suppr pour effacer ».
+- [ ] **Step 2 :** FAIL.
+- [ ] **Step 3 :** implémenter.
+- [ ] **Step 4 :** PASS.
+- [ ] **Step 5 :** commit `feat(ui): timeline réductible dans Programmation, marqueurs de tempo déplaçables et modifiables`.
+
+---
+
+### Task 10 : Ajouter une section par type avec un éclairage proposé (spec §11.3)
+
+**Files :**
+- Modify : `core/autoprog/generate.ts`, `store/projectStore.ts`, `ui/timeline/SectionsLane.tsx`, `ui/timeline/TimelineDialogs.tsx`, `ui/panels/Inspector.tsx` (SectionInspector)
+- Create : `core/autoprog/generateSection.ts`, `core/model/insertSection.ts`
+- Test : `tests/core/autoprog/generateSection.test.ts`, `tests/core/model/insertSection.test.ts`, `tests/ui/addSection.test.tsx`
+
+**Interfaces :**
+- **Consumes :** le générateur de la Task 8 (règles par type × rôle, palette, styles, phrases), `setRangeTempo` (Task 9), `setSectionKind` (Task 2).
+- **Produces :**
+  - `insertSection(sections, startBeat, endBeat, kind, name): Section[]` (pur) : couverture complète sans trou, voisines raccourcies, sections couvertes retirées, chaque section ≥ 1 mesure ; nom numéroté comme à l'analyse.
+  - `generateSection(project, sectionId): Lane[]` par appareil : les clips et images-clés de la plage remplacés, le reste intact, les clips qui débordent coupés à la frontière.
+  - **Graine par section :** le générateur de la Task 8 tire ses aléas d'un générateur dérivé de (`programSeed`, identifiant de la section), pour que `generateSection` donne exactement ce que la génération complète donne pour cette section.
+  - Store : `addSectionWithLights(...)` et `regenerateSection(id)`, chacune une entrée d'annulation (re-suivi éventuel compris).
+- **Interface :** bouton « + Section » sur la ligne des sections ; dialogue « Nouvelle section » (Type de partie, BPM pré-rempli au tempo de base, Longueur en mesures : 8 par défaut, 4 pour pré-refrain et silence) ; placement par fantôme aligné sur les mesures, clic pour poser, Échap pour annuler ; bouton « Régénérer cette section » dans l'inspecteur de section ; après un changement de type, l'indication « Type modifié : régénérer l'éclairage de cette section ? » à côté du bouton.
+
+- [ ] **Step 1 : tests :**
+  - `insertSection` au milieu d'une section, à cheval sur deux, couvrant entièrement une section, au début et à la fin : couverture valide à chaque fois ;
+  - `generateSection` sur un refrain ne modifie aucun clip hors de sa plage, et ses clips sont égaux (sans les `id`) à ceux de `generateProgram` pour ce refrain ;
+  - changer la graine change l'éclairage de la section ;
+  - le flux UI : « + Section », Refrain, 8 mesures, clic sur la ligne → une section « Refrain n » apparaît, ses clips sont générés, un seul `undo` restaure tout ;
+  - un BPM saisi de 60 dans une zone à 120 pose un marqueur ressenti ×½ ;
+  - Échap pendant le placement n'ajoute rien ;
+  - « Régénérer cette section » ne touche que sa plage.
+- [ ] **Step 2 :** FAIL.
+- [ ] **Step 3 :** implémenter.
+- [ ] **Step 4 :** PASS, y compris les tests de la Task 8 (déterminisme).
+- [ ] **Step 5 :** commit `feat(sections): ajouter une section par type avec son éclairage, régénérer une section`.
+
+---
+
+### Task 11 : Bout en bout et vérification sur les morceaux de référence
 
 **Files :**
 - Modify : `tests/e2e/app.spec.ts`
@@ -407,6 +464,8 @@
 - [ ] **Step 2 :** `npm run build && npm run test:e2e` → PASS (tous les specs, y compris celui du build empaqueté si l'exe existe).
 - [ ] **Step 3 :** `npm run calibrate` sur les deux morceaux de référence. Le contrôleur fait des captures de *Choke* (couplet, pré-refrain, refrain et breakdown) et les envoie à l'utilisateur avec les scores.
 - [ ] **Step 4 :** `npm run build:win` → l'installeur est produit.
+  6. Programmation : redimensionner la timeline ; double-cliquer un marqueur de tempo et le supprimer.
+  7. « + Section » : poser un Breakdown de 8 mesures, son éclairage apparaît, Ctrl+Z l'enlève.
 - [ ] **Step 5 :** commit `test: bout en bout de l'étape 1`.
 
 ---
@@ -425,3 +484,6 @@
 | §7 Programmation variée | 8 |
 | §8 Schéma v2 et migration | 2 |
 | §9 Précisions | 3, 4, 5, 6, 8 |
+| §11.1, §11.2 Timeline réductible, marqueurs modifiables | 9 |
+| §11.3 Ajouter une section par type | 10 |
+| Bout en bout | 11 |
