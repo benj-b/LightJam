@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Timeline } from '../../../src/renderer/src/ui/timeline/Timeline'
 import { projectStore } from '../../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../../src/renderer/src/store/uiStore'
@@ -336,9 +336,10 @@ describe('Timeline', () => {
     expect(screen.getByRole('alert').textContent).toBe('Lecture impossible : audio illisible')
   })
 
-  it('an undecodable audio shows the status in the waveform row instead of throwing', () => {
+  it('an undecodable audio shows the status in the waveform row instead of throwing', async () => {
     projectStore.getState().loadFrom(testProject(), { name: 'a.wav', bytes: new Uint8Array([1, 2, 3]) }, null)
     render(<Timeline />)
+    await waitFor(() => expect(document.querySelector('[data-wave-error]')).not.toBeNull())
     expect(el('[data-wave-error]').textContent).toBe('Lecture impossible : audio illisible')
   })
 

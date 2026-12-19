@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useProjectStore } from '../../store/projectStore'
 import { peaksFor, type Peaks } from '../../audio/peaks'
 import { useTimeline } from './context'
@@ -12,14 +12,24 @@ export function Waveform({ height }: { height: number }): React.JSX.Element {
   const playerError = useUiStore((s) => s.audioStatus === 'error')
   const { view, width, grid } = useTimeline()
 
-  const peaks = useMemo((): Peaks | null => {
-    if (!audio) return null
-    try {
-      return peaksFor(audio)
-    } catch {
-      return null
+  // Peaks need an async decode: nothing is drawn (and no error shown) until they are ready.
+  const [state, setState] = useState<{ audio: unknown; peaks: Peaks | null; failed: boolean } | null>(
+    null
+  )
+  useEffect(() => {
+    if (!audio) return
+    let alive = true
+    peaksFor(audio).then(
+      (peaks) => alive && setState({ audio, peaks, failed: false }),
+      () => alive && setState({ audio, peaks: null, failed: true })
+    )
+    return () => {
+      alive = false
     }
   }, [audio])
+  const current = state && state.audio === audio ? state : null
+  const peaks = current?.peaks ?? null
+  const failed = current?.failed ?? false
 
   const d = useMemo(
     () => (peaks ? waveformPath(peaks, grid, view, width, height) : ''),
@@ -27,7 +37,7 @@ export function Waveform({ height }: { height: number }): React.JSX.Element {
   )
 
   // Undecodable audio: no waveform, only the status (never throw from render).
-  if (audio && (!peaks || playerError)) {
+  if (audio && (failed || playerError)) {
     return (
       <div className="tl-wave tl-wave-error" data-wave-error>
         {AUDIO_ERROR}

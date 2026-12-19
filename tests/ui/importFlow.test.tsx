@@ -292,7 +292,7 @@ describe('dropping a .show file (final review M7)', () => {
     const st = projectStore.getState()
     expect(st.project.song!.title).toBe('Ancien')
     expect(st.filePath).toBe('C:/shows/concert.show')
-    expect(screen.queryByText('Format audio non reconnu')).toBeNull()
+    expect(screen.queryByText('Format audio non pris en charge ou fichier abîmé')).toBeNull()
   })
 
   it('shows the file error for an invalid .show', async () => {
@@ -307,7 +307,7 @@ describe('dropping a .show file (final review M7)', () => {
   it('other files are still refused', async () => {
     render(<App />)
     await drop(new File([new Uint8Array([0])], 'notes.txt'))
-    expect(screen.getByRole('alert').textContent).toBe('Format audio non reconnu')
+    expect(screen.getByRole('alert').textContent).toBe('Format audio non pris en charge ou fichier abîmé')
   })
 })
 

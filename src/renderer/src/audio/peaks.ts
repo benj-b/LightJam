@@ -1,4 +1,5 @@
-import { decodeWav, type MonoAudio } from '@core/analysis/wav'
+import type { MonoAudio } from '@core/analysis/wav'
+import { decodedMono } from './decode'
 import type { AudioData } from '../store/projectStore'
 
 export const PEAK_BUCKETS_PER_SEC = 200
@@ -32,14 +33,18 @@ export function computePeaks(audio: MonoAudio, bucketsPerSec = PEAK_BUCKETS_PER_
   return { bucketsPerSec, min, max }
 }
 
-const cache = new WeakMap<AudioData, Peaks>()
+const cache = new WeakMap<AudioData, Promise<Peaks>>()
 
-/** Peaks of a stored audio, decoded once per audio object. */
-export function peaksFor(audio: AudioData): Peaks {
+/** Peaks of a stored audio, decoded once per audio object (same promise for every caller). */
+export function peaksFor(
+  audio: AudioData,
+  decode: (a: AudioData) => Promise<MonoAudio> = decodedMono
+): Promise<Peaks> {
   let p = cache.get(audio)
   if (!p) {
-    p = computePeaks(decodeWav(audio.bytes))
+    p = decode(audio).then((m) => computePeaks(m))
     cache.set(audio, p)
+    p.catch(() => cache.delete(audio))
   }
   return p
 }

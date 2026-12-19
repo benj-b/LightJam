@@ -1,6 +1,7 @@
 import type { BeatGrid } from '@core/model/types'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
-import { decodeWav, type MonoAudio } from '@core/analysis/wav'
+import type { MonoAudio } from '@core/analysis/wav'
+import { decodedMono } from '../../audio/decode'
 import type { ProjectStore } from '../../store/projectStore'
 import type { UiStore } from '../../store/uiStore'
 
@@ -53,6 +54,8 @@ export interface CorrectTempoDeps {
   store: ProjectStore
   ui: UiStore
   analyze(audio: MonoAudio, opts: { forcedBpm: number }): Promise<AnalysisResult>
+  /** Mono decoder (defaults to the shared decodeAudioData one). Must return fresh samples. */
+  decode?(audio: { bytes: Uint8Array }): Promise<MonoAudio>
 }
 
 /**
@@ -63,8 +66,8 @@ export interface CorrectTempoDeps {
 export async function correctTempo(bpm: number, deps: CorrectTempoDeps): Promise<void> {
   const audio = deps.store.getState().audio
   if (!audio || !deps.store.getState().project.song) throw new Error('Aucun morceau chargé')
-  // decodeWav returns fresh samples: transferring them to the worker leaves the stored bytes intact.
-  const mono = decodeWav(audio.bytes)
+  // decodedMono returns fresh samples: transferring them to the worker leaves the cache intact.
+  const mono = await (deps.decode ?? decodedMono)(audio)
   const r = await deps.analyze(mono, { forcedBpm: clampBpm(bpm) })
   // One undo step for the whole correction.
   deps.store.getState().batch(() => {

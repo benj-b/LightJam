@@ -4,6 +4,7 @@ import { suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
 import { createEmptyProject } from '@core/model/defaults'
 import { newSongProjectFromRig } from '@core/project/reuseRig'
 import { importSong, baseName, stripExtension, type AudioFile } from './audio/importSong'
+import { isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
@@ -130,8 +131,8 @@ function App(): React.JSX.Element {
         showOpenResult(await openDroppedProject(file, setError))
         return
       }
-      if (!name.endsWith('.wav')) {
-        setError('Format audio non reconnu')
+      if (!isAudioFileName(name)) {
+        setError(AUDIO_DECODE_ERROR)
         return
       }
       if (!(await confirmReplaceSong())) return

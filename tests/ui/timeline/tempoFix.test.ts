@@ -5,7 +5,7 @@ import {
 import { createProjectStore } from '../../../src/renderer/src/store/projectStore'
 import { createUiStore } from '../../../src/renderer/src/store/uiStore'
 import { constantGrid } from '@core/time/beatGrid'
-import { encodeWav16 } from '@core/analysis/wav'
+import { decodeWav, encodeWav16 } from '@core/analysis/wav'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import type { Song } from '@core/model/types'
 
@@ -69,7 +69,7 @@ describe('correctTempo', () => {
       suggestedMood: 'sombre', bpm: 60, usedFallback: false
     }
     const analyze = vi.fn(async () => result)
-    await correctTempo(400, { store, ui, analyze })
+    await correctTempo(400, { store, ui, analyze, decode: async (a) => decodeWav(a.bytes) })
 
     expect(analyze).toHaveBeenCalledTimes(1)
     const [mono, opts] = analyze.mock.calls[0] as unknown as [{ samples: Float32Array; sampleRate: number }, { forcedBpm: number }]
@@ -93,7 +93,7 @@ describe('correctTempo', () => {
     const before = store.getState().project
     const past = store.getState().past.length
     const analyze = vi.fn(async () => { throw new Error("Échec de l'analyse") })
-    await expect(correctTempo(140, { store, ui, analyze })).rejects.toThrow("Échec de l'analyse")
+    await expect(correctTempo(140, { store, ui, analyze, decode: async (a) => decodeWav(a.bytes) })).rejects.toThrow("Échec de l'analyse")
     expect(store.getState().project).toBe(before)
     expect(store.getState().past).toHaveLength(past)
     expect(ui.getState().loop).toEqual({ start: 2, end: 6 })
@@ -112,7 +112,7 @@ describe('correctTempo history (final review I7)', () => {
       energyPerBeat: [0.1, 0.2, 0.3], kicks: [1], mode: 'mineur',
       suggestedMood: 'sombre', bpm: 60, usedFallback: false
     }
-    await correctTempo(60, { store, ui, analyze: vi.fn(async () => result) })
+    await correctTempo(60, { store, ui, analyze: vi.fn(async () => result), decode: async (a) => decodeWav(a.bytes) })
     expect(store.getState().past).toHaveLength(past + 1)
     store.getState().undo()
     expect(store.getState().project).toEqual(before)

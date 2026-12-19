@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { importSong } from '../../src/renderer/src/audio/importSong'
-import { encodeWav16 } from '../../src/renderer/src/core/analysis/wav'
+import { decodeWav, encodeWav16 } from '../../src/renderer/src/core/analysis/wav'
 import type { AnalysisResult } from '../../src/renderer/src/core/analysis/analyzeSong'
 import { clickTrack } from '../helpers/synth'
 
@@ -11,7 +11,7 @@ describe('importSong', () => {
     const audio = clickTrack({ bpm: 120, bars: 2 })
     const bytes = encodeWav16(audio)
     const analyze = vi.fn(async () => fakeResult)
-    const out = await importSong({ name: 'morceau.wav', bytes }, analyze)
+    const out = await importSong({ name: 'morceau.wav', bytes }, analyze, async (b) => decodeWav(b))
     expect(out.analysis).toBe(fakeResult)
     expect(out.audio.name).toBe('morceau.wav')
     expect(out.audio.bytes).toBe(bytes)
@@ -22,9 +22,12 @@ describe('importSong', () => {
 
   it('rejects invalid bytes without analyzing', async () => {
     const analyze = vi.fn(async () => fakeResult)
+    const decode = vi.fn(async () => {
+      throw new Error('Format audio non pris en charge ou fichier abîmé')
+    })
     await expect(
-      importSong({ name: 'x.wav', bytes: new Uint8Array([1, 2, 3]) }, analyze)
-    ).rejects.toThrow('Format audio non reconnu')
+      importSong({ name: 'x.mp3', bytes: new Uint8Array([1, 2, 3]) }, analyze, decode)
+    ).rejects.toThrow('Format audio non pris en charge ou fichier abîmé')
     expect(analyze).not.toHaveBeenCalled()
   })
 })
