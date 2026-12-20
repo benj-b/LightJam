@@ -565,7 +565,7 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
     return (
       <>
         <h2 className="pn-title">Morceau</h2>
-        <p className="pn-hint">Aucun morceau : importe un fichier WAV pour commencer.</p>
+        <p className="pn-hint">Aucun morceau : importe un fichier audio pour commencer.</p>
       </>
     )
   }

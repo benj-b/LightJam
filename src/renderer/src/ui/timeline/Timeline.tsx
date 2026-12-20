@@ -66,7 +66,7 @@ export function Timeline({ height, compact = false }: Props): React.JSX.Element 
   if (!song) {
     return (
       <div className="tl tl-empty" style={style}>
-        Aucun morceau : importe un fichier WAV pour programmer la lumière.
+        Aucun morceau : importe un fichier audio pour programmer la lumière.
       </div>
     )
   }
