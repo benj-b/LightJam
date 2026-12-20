@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
 import type { Vec3 } from '@core/model/types'
-import { rayPlaneHit } from '@core/stage/placement'
+import { angleChanged, rayPlaneHit } from '@core/stage/placement'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import {
@@ -77,7 +77,7 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
         if (target.kind === 'member') {
           st.updateMember(
             target.id,
-            rotationY !== target.startRotation ? { position, rotationY } : { position }
+            angleChanged(rotationY, target.startRotation) ? { position, rotationY } : { position }
           )
         } else {
           st.updateFixture(target.id, { position })
@@ -123,7 +123,7 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
     }
     const onWheel = (e: WheelEvent): void => {
       e.preventDefault()
-      controller.wheel(e.deltaY)
+      controller.wheel(e.deltaY, e.deltaMode)
     }
     const onAbort = (): void => {
       const pressed = controller.phase !== 'idle'
@@ -163,7 +163,6 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
       pressRotate(target, clientX, clientY) {
         if (controller.phase !== 'idle') return
         controller.pressRotate(target, clientX, clientY)
-        document.body.style.cursor = 'grabbing'
         attach()
       },
       cancel: onAbort,

@@ -22,7 +22,7 @@ import { MOODS } from '@core/analysis/mood'
 import { GENRES } from '@core/autoprog/genres'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
-import { wrapAngle } from '@core/stage/placement'
+import { angleChanged, wrapAngle } from '@core/stage/placement'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { PARAM_LABELS } from '../timeline/params'
@@ -300,7 +300,12 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
         min={-180}
         max={180}
         decimals={0}
-        onCommit={(deg) => update({ rotationY: wrapAngle((deg * Math.PI) / 180) })}
+        onCommit={(deg) => {
+          const next = wrapAngle((deg * Math.PI) / 180)
+          // The knob and the wheel give angles 1 ulp off the typed ones: that is no change.
+          if (!angleChanged(next, member.rotationY)) return
+          update({ rotationY: next })
+        }}
       />
       <p className="pn-hint">0 = face au public · 90 = regarde vers la droite vue du public.</p>
       <button

@@ -59,7 +59,10 @@ export function rayPlaneHit(origin: Vec3, dir: Vec3, plane: DragPlane): Vec3 | n
   const denom = n.x * dir.x + n.y * dir.y + n.z * dir.z
   if (Math.abs(denom) < 1e-6) return null
   const t =
-    ((plane.point.x - origin.x) * n.x + (plane.point.y - origin.y) * n.y + (plane.point.z - origin.z) * n.z) / denom
+    ((plane.point.x - origin.x) * n.x +
+      (plane.point.y - origin.y) * n.y +
+      (plane.point.z - origin.z) * n.z) /
+    denom
   if (t < 0 || t > MAX_RAY_DISTANCE) return null
   return { x: origin.x + dir.x * t, y: origin.y + dir.y * t, z: origin.z + dir.z * t }
 }
@@ -73,8 +76,19 @@ export function wrapAngle(a: number): number {
   return r
 }
 
+/** Angles closer than this (rad) are the same: the knob, wheel and inspector differ by ulps. */
+const ANGLE_EPS = 1e-9
+
+/** True when two angles differ by more than rounding noise (modulo a full turn). */
+export const angleChanged = (a: number, b: number): boolean =>
+  Math.abs(wrapAngle(a - b)) > ANGLE_EPS
+
 /** rotationY making a member at `center` face `toward` (θ = atan2(dx, dz)); snapped to `stepDeg` unless null; wrapped. */
-export function facingAngle(center: Vec3, toward: { x: number; z: number }, stepDeg: number | null): number {
+export function facingAngle(
+  center: Vec3,
+  toward: { x: number; z: number },
+  stepDeg: number | null
+): number {
   let theta = Math.atan2(toward.x - center.x, toward.z - center.z)
   if (stepDeg !== null) {
     const step = (stepDeg * Math.PI) / 180

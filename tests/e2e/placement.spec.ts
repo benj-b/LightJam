@@ -199,6 +199,25 @@ test('drag members and fixtures in the Scène 3D view', async () => {
   await page.keyboard.press('Control+z')
   await expect.poll(ORIENTATION).toBe(turn0)
 
+  // 5a. A plain click on the knob changes nothing (no rotation, no undo entry).
+  const knobClick = (await knobAt(memberId))!
+  await clickAt(knobClick)
+  await page.waitForTimeout(200)
+  expect(await ORIENTATION()).toBe(turn0)
+  // 5a'. A Z typed without Enter is kept when the member is dragged right away.
+  const zField = inspector().getByLabel('Profondeur z (m)', { exact: true })
+  const typedZ = mz0 + 0.5
+  await zField.fill(String(typedZ).replace('.', ','))
+  await drag(await onScreen('member', memberId), 40, 0)
+  await expect.poll(async () => (await X()) !== mx0).toBe(true)
+  expect(await Z()).toBe(typedZ)
+  // Two entries: the typed Z, then the drag. Undo both.
+  await blurFocus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(X).toBe(mx0)
+  await page.keyboard.press('Control+z')
+  await expect.poll(Z).toBe(mz0)
+
   // 5b. A drummer: the knob sits beyond the kit and is drawn on top; it wins over the figure,
   // so dragging it turns the drummer in place.
   await inspector().getByLabel('Instrument').selectOption('batterie')

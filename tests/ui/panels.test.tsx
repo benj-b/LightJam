@@ -291,6 +291,23 @@ describe('Inspector', () => {
     expect(field.value).toBe('-90')
   })
 
+  it('« Orientation (°) »: re-typing the shown value (1 ulp off from a knob turn) adds no undo entry', () => {
+    // 75° as the knob and the wheel produce it: 5 · (15π/180), a hair off 75π/180.
+    act(() => projectStore.getState().updateMember('M1', { rotationY: 5 * ((15 * Math.PI) / 180) }))
+    uiStore.getState().select([{ kind: 'member', id: 'M1' }])
+    render(<Inspector />)
+    const field = screen.getByLabelText('Orientation (°)') as HTMLInputElement
+    expect(field.value).toBe('75')
+    const before = projectStore.getState().past.length
+    fireEvent.change(field, { target: { value: '75.0' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(projectStore.getState().past.length).toBe(before)
+    // A real change still writes one entry.
+    fireEvent.change(field, { target: { value: '45' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(projectStore.getState().past.length).toBe(before + 1)
+  })
+
   it('a fixture name commits on Enter, Escape reverts', () => {
     uiStore.getState().select([{ kind: 'fixture', id: 'F1' }])
     render(<Inspector />)

@@ -237,6 +237,37 @@ describe('createDragController', () => {
     expect(f.commits[0][2]).toBeCloseTo(rotateBySteps(0, 2), 12)
   })
 
+  it('member: small wheel deltas accumulate, one 15° step per 100 px', () => {
+    const f = fake()
+    const c = createDragController(f.deps)
+    c.press(member(), 200, 300, false)
+    c.move(300, 300)
+    c.wheel(-25)
+    c.wheel(-25)
+    c.wheel(-25)
+    expect(f.previews.at(-1)?.rotationY).toBe(0)
+    c.wheel(-25)
+    expect(f.previews.at(-1)?.rotationY).toBeCloseTo(rotateBySteps(0, 1), 12)
+    c.wheel(-100)
+    c.wheel(-100)
+    expect(f.previews.at(-1)?.rotationY).toBeCloseTo(rotateBySteps(0, 3), 12)
+  })
+
+  it('member: in line mode (deltaMode 1) each line is one step; the accumulator resets per gesture', () => {
+    const f = fake()
+    const c = createDragController(f.deps)
+    c.press(member(), 200, 300, false)
+    c.move(300, 300)
+    c.wheel(-3, 1)
+    expect(f.previews.at(-1)?.rotationY).toBeCloseTo(rotateBySteps(0, 3), 12)
+    c.wheel(-60) // leftover not carried to the next gesture
+    c.cancel()
+    c.press(member(), 200, 300, false)
+    c.move(300, 300)
+    c.wheel(-60)
+    expect(f.previews.at(-1)?.rotationY).toBe(0)
+  })
+
   it('member: wheel down turns the other way; up then down on the spot writes nothing', () => {
     const f = fake()
     const c = createDragController(f.deps)
@@ -329,7 +360,7 @@ describe('createDragController', () => {
 
   describe('ring handle (pressRotate)', () => {
     // Member at (0, 0, −2): on the floor plane, the pointer (300, −200) is 3 m to its +x side.
-    it('turns the member to face the pointer, by 15° steps, with no threshold', () => {
+    it('turns the member to face the pointer, by 15° steps, once past the threshold', () => {
       const f = fake()
       const c = createDragController(f.deps)
       const t = member()
@@ -344,6 +375,33 @@ describe('createDragController', () => {
       expect(f.previews.at(-1)?.rotationY).toBeCloseTo((75 * Math.PI) / 180, 12)
       // The knob never selects: the member already is the selection.
       expect(f.selects).toHaveLength(0)
+    })
+
+    it('a click on the knob (move under 4 px) changes nothing', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      const t = member({ x: 0, y: 0, z: -2 }, 0.65)
+      c.pressRotate(t, 0, 0)
+      c.move(2, 0)
+      expect(c.phase).toBe('pressed')
+      expect(f.previews.filter((p) => p !== null)).toHaveLength(0)
+      c.release()
+      expect(f.commits).toHaveLength(0)
+      expect(f.selects).toHaveLength(0)
+      expect(f.locks).toEqual([true, false])
+      expect(c.consumeJustDragged()).toBe(false)
+    })
+
+    it('a knob gesture ending on the start angle (75° typed as deg·π/180, 1 ulp off) commits nothing', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      const start = (75 * Math.PI) / 180
+      const t = member({ x: 0, y: 0, z: -2 }, start)
+      c.pressRotate(t, 0, 0)
+      c.move(300, -150) // snaps to 75° = 5·15π/180
+      expect(f.previews.at(-1)?.rotationY).toBeCloseTo(start, 12)
+      c.release()
+      expect(f.commits).toHaveLength(0)
     })
 
     it('Maj gives the unsnapped angle', () => {

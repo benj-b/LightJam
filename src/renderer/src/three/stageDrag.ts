@@ -1,5 +1,6 @@
 import type { Id, Stage, Vec3 } from '@core/model/types'
 import {
+  angleChanged,
   dragPlane,
   facingAngle,
   placeOnStage,
@@ -12,6 +13,8 @@ import {
 const DRAG_THRESHOLD_PX = 4
 /** Rotation step of the ring handle, degrees (Maj: free). */
 const ROTATE_STEP_DEG = 15
+/** Accumulated wheel delta (px) per 15° step; a line (deltaMode 1) counts as one full step. */
+const WHEEL_STEP_PX = 100
 
 export interface DragTarget {
   kind: 'member' | 'fixture'
@@ -47,14 +50,17 @@ export interface DragController {
   press(target: DragTarget, clientX: number, clientY: number, shift: boolean, grab?: Vec3): void
   /**
    * Press on the ring handle's knob of a member (already selected): the member turns to face
-   * the pointer, on the floor plane at its height, from the first move (no threshold). Its
-   * position never changes.
+   * the pointer, on the floor plane at its height, once the pointer has moved more than 4 px
+   * (a plain click changes nothing). Its position never changes.
    */
   pressRotate(target: DragTarget, clientX: number, clientY: number): void
   /** `shift`: free rotation on the ring handle (otherwise 15° steps); ignored when moving. */
   move(clientX: number, clientY: number, shift?: boolean): void
-  /** Only while moving a member (not on the ring); wheel up (deltaY < 0) = +1 step of 15°. */
-  wheel(deltaY: number): void
+  /**
+   * Only while moving a member (not on the ring); wheel up (deltaY < 0) = +1 step of 15°.
+   * Deltas accumulate: one step per 100 px (`deltaMode` 0) or per line (`deltaMode` 1).
+   */
+  wheel(deltaY: number, deltaMode?: number): void
   release(): void
   /** Escape. */
   cancel(): void
@@ -75,6 +81,8 @@ interface Gesture {
   anchor: Vec3 | null
   position: Vec3
   steps: number
+  /** Wheel delta (px) not yet converted into a step. */
+  wheelAcc: number
   /** Ring handle: angle facing the last valid pointer hit (null before the first one). */
   facing: number | null
 }
@@ -163,6 +171,7 @@ export function createDragController(deps: DragDeps): DragController {
         anchor: deps.hit(clientX, clientY, plane),
         position: { ...target.start },
         steps: 0,
+        wheelAcc: 0,
         facing: null
       }
       phase = 'pressed'
@@ -182,33 +191,38 @@ export function createDragController(deps: DragDeps): DragController {
         anchor: null,
         position: { ...target.start },
         steps: 0,
+        wheelAcc: 0,
         facing: null
       }
-      // No threshold: the knob is only a handle, a click on it selects nothing.
-      phase = 'dragging'
+      // Same 4 px threshold as an item; a click on the knob selects nothing.
+      phase = 'pressed'
       deps.lockCamera(true)
     },
 
     move(clientX, clientY, shift = false) {
       const s = g
       if (!s) return
+      if (phase === 'pressed') {
+        if (Math.hypot(clientX - s.pressX, clientY - s.pressY) <= DRAG_THRESHOLD_PX) return
+        phase = 'dragging'
+        if (s.mode === 'move') deps.select(s.target, s.shift, 'drag')
+      }
       if (s.mode === 'rotate') {
         face(s, clientX, clientY, shift)
         return
       }
-      if (phase === 'pressed') {
-        if (Math.hypot(clientX - s.pressX, clientY - s.pressY) <= DRAG_THRESHOLD_PX) return
-        phase = 'dragging'
-        deps.select(s.target, s.shift, 'drag')
-      }
       follow(s, clientX, clientY)
     },
 
-    wheel(deltaY) {
+    wheel(deltaY, deltaMode = 0) {
       const s = g
       if (!s || phase !== 'dragging' || s.mode !== 'move' || s.target.kind !== 'member') return
       if (deltaY === 0) return
-      s.steps += deltaY < 0 ? 1 : -1
+      s.wheelAcc += deltaMode === 0 ? deltaY : deltaY * WHEEL_STEP_PX
+      const whole = Math.trunc(s.wheelAcc / WHEEL_STEP_PX)
+      if (whole === 0) return
+      s.wheelAcc -= whole * WHEEL_STEP_PX
+      s.steps -= whole
       showPreview(s)
     },
 
@@ -217,14 +231,15 @@ export function createDragController(deps: DragDeps): DragController {
       if (!s) return
       if (phase === 'pressed') {
         end()
-        deps.select(s.target, s.shift, 'click')
+        if (s.mode === 'move') deps.select(s.target, s.shift, 'click')
+        else deps.preview(null) // lets the view drop its « turning » state
         deps.lockCamera(false)
         return
       }
       end()
       justDragged = true
       const rotationY = rotation(s)
-      if (!sameVec(s.position, s.target.start) || rotationY !== s.target.startRotation) {
+      if (!sameVec(s.position, s.target.start) || angleChanged(rotationY, s.target.startRotation)) {
         deps.commit(s.target, s.position, rotationY)
       }
       deps.preview(null)
@@ -233,9 +248,10 @@ export function createDragController(deps: DragDeps): DragController {
 
     cancel() {
       if (!g) return
+      const wasRotate = g.mode === 'rotate'
       const dragging = phase === 'dragging'
       end()
-      if (dragging) deps.preview(null)
+      if (dragging || wasRotate) deps.preview(null)
       deps.lockCamera(false)
     },
 

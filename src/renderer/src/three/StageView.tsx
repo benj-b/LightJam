@@ -75,6 +75,12 @@ interface Props {
 
 const noSelect = (): void => {}
 
+/**
+ * Drops the focus of a field being edited (an inspector field commits on blur), so that a
+ * value typed without Enter is in the project before a press reads the item's position.
+ */
+const commitTypedField = (): void => (document.activeElement as HTMLElement | null)?.blur()
+
 /** 3D view of the stage, its rig, the band and the crowd, animated from the playhead. */
 export function StageView({
   compact = false,
@@ -155,6 +161,7 @@ export function StageView({
     if (!p) setTurning(false)
   }, [])
   const pressMember = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
+    commitTypedField()
     const m = projectStore.getState().project.members.find((x) => x.id === id)
     if (!m) return
     drag.current?.press(
@@ -172,6 +179,7 @@ export function StageView({
     )
   }, [])
   const pressFixture = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
+    commitTypedField()
     const f = projectStore.getState().project.fixtures.find((x) => x.id === id)
     if (!f) return
     drag.current?.press(
@@ -189,6 +197,7 @@ export function StageView({
     )
   }, [])
   const pressHandle = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
+    commitTypedField()
     const m = projectStore.getState().project.members.find((x) => x.id === id)
     if (!m || !drag.current) return
     setTurning(true)
