@@ -48,6 +48,7 @@ function member(instrument: Instrument, extra: Partial<Member> = {}): M {
     id: 'm',
     instrument,
     second: null,
+    sings: false,
     position: { x: 0, y: 0, z: -2 },
     rotationY: 0,
     ...extra
@@ -173,7 +174,8 @@ describe('playingPose — drummer', () => {
   })
 
   it('the last eighth heads for the crash only when the next section starts with one (final review m4)', () => {
-    const xz = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[2] - b[2])
+    const xz = (a: readonly number[], b: readonly number[]): number =>
+      Math.hypot(a[0] - b[0], a[2] - b[2])
     const crash = at(d, 0).right
     const hihat = at(d, 1).right
     const ride = at(d, 0, { free: true }).right
@@ -186,7 +188,9 @@ describe('playingPose — drummer', () => {
     // Free next section: toward the ride, where its slow swell starts.
     expect(xz(last({ ...next, nextFree: true }), ride)).toBeLessThan(0.01)
     // Next section played on the second instrument: no crash to reach.
-    const dk = member('batterie', { second: { instrument: 'clavier', side: 'gauche', sections: ['s2'] } })
+    const dk = member('batterie', {
+      second: { instrument: 'clavier', side: 'gauche', sections: ['s2'] }
+    })
     const away = at(dk, 15.99, { sectionFeltEnd: 16, ...next }).right
     expect(xz(away, hihat)).toBeLessThan(0.01)
     // Strike rule toward the ride: lowest on the arrival, at least 5 cm above both hits halfway.
@@ -196,7 +200,9 @@ describe('playingPose — drummer', () => {
   })
 
   it('a drummer back from his second instrument is seated at the kit for the opening crash (final review m3)', () => {
-    const dk = member('batterie', { second: { instrument: 'clavier', side: 'gauche', sections: ['s2'] } })
+    const dk = member('batterie', {
+      second: { instrument: 'clavier', side: 'gauche', sections: ['s2'] }
+    })
     const inS2 = {
       sectionId: 's2',
       prevSectionId: 's1',
@@ -220,9 +226,13 @@ describe('playingPose — drummer', () => {
     }
     expect(at(dk, 0, inS3).right).toEqual(at(d, 0).right)
     // Staying on the second instrument (next one too), or a song end: no early return.
-    const both = member('batterie', { second: { instrument: 'clavier', side: 'gauche', sections: ['s2', 's3'] } })
+    const both = member('batterie', {
+      second: { instrument: 'clavier', side: 'gauche', sections: ['s2', 's3'] }
+    })
     expect(at(both, 15.9999, inS2).atSecond).toBe(1)
-    expect(at(dk, 15.9999, { ...inS2, nextSectionId: null, nextSectionKind: null }).atSecond).toBe(1)
+    expect(at(dk, 15.9999, { ...inS2, nextSectionId: null, nextSectionKind: null }).atSecond).toBe(
+      1
+    )
   })
 
   it('free section: no strike, hands stay near their rest spots', () => {
@@ -461,21 +471,100 @@ describe('playingPose — singer', () => {
       if (prev) expect(Math.hypot(p.offset.x - prev.x, p.offset.z - prev.z)).toBeLessThan(0.02)
       prev = { x: p.offset.x, z: p.offset.z }
       // Section boundaries (beats 16 and 48): still away from the stand.
-      if (Math.abs(b - 16) < 0.005 || Math.abs(b - 48) < 0.005) away += Math.hypot(p.offset.x, p.offset.z) > 0.01 ? 1 : 0
+      if (Math.abs(b - 16) < 0.005 || Math.abs(b - 48) < 0.005)
+        away += Math.hypot(p.offset.x, p.offset.z) > 0.01 ? 1 : 0
     }
     expect(away).toBe(2)
   })
 
-  it('a non-singer never takes the mic nor roams', () => {
-    const p = at(member('guitare', { sings: true } as Partial<Member>), 9, { energy: 'haute' })
+  it('a non-singer never takes the mic; a guitarist who also sings stays at his stand', () => {
+    const p = at(member('guitare', { sings: true }), 9, { energy: 'haute' })
     expect(p.micInHand).toBe(false)
     expect(p.offset).toEqual({ x: 0, z: 0 })
   })
 })
 
+describe('playingPose — guitarists and bassists move a little', () => {
+  for (const inst of ['guitare', 'basse'] as const) {
+    it(`${inst}: medium and high sections, within 0.25 m, mostly sideways`, () => {
+      const g = member(inst)
+      let moved = false
+      for (const energy of ['moyenne', 'haute'] as const) {
+        for (let t = 0; t < 200; t += 0.5) {
+          const p = at(g, t, { energy })
+          expect(p.micInHand).toBe(false)
+          expect(Math.hypot(p.offset.x, p.offset.z)).toBeLessThanOrEqual(0.25 + 1e-9)
+          expect(Math.abs(p.offset.z)).toBeLessThanOrEqual(0.1 + 1e-9)
+          if (Math.hypot(p.offset.x, p.offset.z) > 0.03) moved = true
+        }
+      }
+      expect(moved).toBe(true)
+    })
+  }
+
+  it('one spot per 4-bar block after a 1-beat glide', () => {
+    const g = member('guitare')
+    const spots = new Set<string>()
+    for (let block = 0; block < 6; block++) {
+      const ref = at(g, block * 16 + 1).offset
+      for (let b = block * 16 + 1; b < block * 16 + 16; b += 0.5) {
+        expect(at(g, b).offset).toEqual(ref)
+      }
+      spots.add(`${ref.x.toFixed(4)}:${ref.z.toFixed(4)}`)
+    }
+    expect(spots.size).toBeGreaterThan(1)
+  })
+
+  it('stays in place in silence, free or low sections', () => {
+    const g = member('basse')
+    for (const o of [
+      { sectionKind: 'silence' as const },
+      { free: true },
+      { energy: 'basse' as const }
+    ]) {
+      for (let t = 0; t < 40; t += 1.5) expect(at(g, t, o).offset).toEqual({ x: 0, z: 0 })
+    }
+  })
+
+  it('does not move while playing a second keyboard', () => {
+    const second = { instrument: 'clavier' as const, side: 'gauche' as const, sections: ['s1'] }
+    for (const t of [3, 20, 37.5]) {
+      const roams = at(member('guitare', { second }), t, { energy: 'haute' }).offset
+      const still = at(member('guitare', { second, sings: true }), t, { energy: 'haute' }).offset
+      expect(roams).toEqual(still)
+    }
+  })
+
+  it('moves smoothly through a real song (tracker), never jumping', () => {
+    const sg = song()
+    const tr = new DanceContextTracker()
+    const out = newPlayingPose()
+    const g = member('guitare')
+    let prev: { x: number; z: number } | null = null
+    let moved = false
+    for (let b = 0; b < 80; b += 0.01) {
+      const p = playingPose({ member: g, ctx: tr.at(sg, b), stage, seed: 3 }, out)
+      if (prev) expect(Math.hypot(p.offset.x - prev.x, p.offset.z - prev.z)).toBeLessThan(0.02)
+      prev = { x: p.offset.x, z: p.offset.z }
+      if (Math.hypot(p.offset.x, p.offset.z) > 0.03) moved = true
+    }
+    expect(moved).toBe(true)
+  })
+
+  it('never leaves the stage', () => {
+    const g = member('guitare', { position: { x: 4.95, y: 0, z: -2 } })
+    for (let t = 0; t < 200; t += 0.5) {
+      expect(g.position.x + at(g, t, { energy: 'haute' }).offset.x).toBeLessThanOrEqual(
+        stage.width / 2
+      )
+    }
+  })
+})
+
 describe('playingPose — second instrument per section', () => {
   const second = { instrument: 'clavier' as const, side: 'gauche' as const, sections: ['s2'] }
-  const g = member('guitare', { second })
+  // These guitarists also sing, so they stay at their spot (no roam): only the glide is measured.
+  const g = member('guitare', { second, sings: true })
   const spot = secondInstrumentPlacement('gauche', 'guitare')
   const inS2 = { sectionId: 's2', prevSectionId: 's1' }
 
@@ -497,7 +586,7 @@ describe('playingPose — second instrument per section', () => {
   })
 
   it('no glide when the previous section also plays the second instrument', () => {
-    const both = member('guitare', { second: { ...second, sections: ['s2', 's3'] } })
+    const both = member('guitare', { second: { ...second, sections: ['s2', 's3'] }, sings: true })
     const p0 = at(both, 0, { sectionId: 's3', prevSectionId: 's2' })
     const p1 = at(both, 1, inS2)
     expect(p0.offset.x).toBeCloseTo(p1.offset.x, 9)
@@ -520,7 +609,7 @@ describe('playingPose — second instrument per section', () => {
     expect(at(g, 0.5, { sectionId: 's3', prevSectionId: 's2' }).atSecond).toBeCloseTo(0.5, 9)
     expect(at(g, 1, { sectionId: 's3', prevSectionId: 's2' }).atSecond).toBe(0)
     // Not reduced by the stage clamp (the body may stop short, the hand-over still completes).
-    const edge = member('guitare', { second, position: { x: 4.9, y: 0, z: -2 } })
+    const edge = member('guitare', { second, sings: true, position: { x: 4.9, y: 0, z: -2 } })
     expect(at(edge, 2, inS2).atSecond).toBe(1)
     expect(at(member('guitare'), 3, { sectionId: null }).atSecond).toBe(0)
   })
@@ -532,10 +621,10 @@ describe('playingPose — second instrument per section', () => {
   })
 
   it('a deleted section or a removed second instrument plays the main instrument', () => {
-    const ghost = member('guitare', { second: { ...second, sections: ['deleted'] } })
+    const ghost = member('guitare', { second: { ...second, sections: ['deleted'] }, sings: true })
     expect(at(ghost, 3, inS2).instrument).toBe('guitare')
     expect(at(ghost, 3, inS2).offset).toEqual({ x: 0, z: 0 })
-    const none = member('guitare', { second: null })
+    const none = member('guitare', { second: null, sings: true })
     expect(at(none, 3, inS2).instrument).toBe('guitare')
   })
 

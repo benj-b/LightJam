@@ -52,7 +52,7 @@ export function newPlayingPose(): PlayingPose {
 }
 
 export interface PlayingInput {
-  member: Pick<Member, 'id' | 'instrument' | 'second' | 'position' | 'rotationY'>
+  member: Pick<Member, 'id' | 'instrument' | 'second' | 'sings' | 'position' | 'rotationY'>
   ctx: Readonly<DanceContext>
   stage: Pick<Stage, 'width' | 'depth'>
   seed: number
@@ -124,10 +124,16 @@ const BAR_GLIDE = 0.25
 /** Singer: left hand holding the mic near the mouth, right hand raised. */
 const MIC_HAND: V3 = [0.06, 1.44, 0.24]
 const ARM_UP: V3 = [-0.3, 1.9, 0.28]
-/** Roam targets: mostly sideways, a little forward or back; never past ROAM_RADIUS. */
-const ROAM_X = 0.45
-const ROAM_Z = 0.2
-const ROAM_RADIUS = 0.5
+/** Roam targets: mostly sideways, a little forward or back; never past `radius`. */
+interface RoamShape {
+  x: number
+  z: number
+  radius: number
+}
+/** The lead singer, mic in hand. */
+const SINGER_ROAM: RoamShape = { x: 0.45, z: 0.2, radius: 0.5 }
+/** Guitarists and bassists who do not sing: a little movement only. */
+const STRINGS_ROAM: RoamShape = { x: 0.22, z: 0.1, radius: 0.25 }
 const ROAM_BLOCK_BARS = 4
 /** Glide to a new spot (roam target, second instrument), felt beats. */
 const GLIDE = 1
@@ -353,9 +359,30 @@ function roamTarget(seed: number, blockFelt: number, channel: number, span: numb
   return (2 * draw(seed, blockFelt, channel) - 1) * span
 }
 
-/** The singer roams in medium or high sections, not free, not silence. */
+/** Roaming happens in medium or high sections, not free, not silence. */
 function roamsIn(energy: EnergyClass, free: boolean, kind: SectionKind | null): boolean {
-  return (energy === 'moyenne' || energy === 'haute') && !free && kind !== null && kind !== 'silence'
+  return (
+    (energy === 'moyenne' || energy === 'haute') && !free && kind !== null && kind !== 'silence'
+  )
+}
+
+/**
+ * How `m` roams in a section, or null: the lead singer (instrument « Chant ») roams wide; a
+ * guitarist or bassist who does not also sing moves a little; nobody else moves (a member who
+ * sings stays at his mic stand, the keyboard and the drums stay put).
+ */
+function roamShape(
+  m: Pick<Member, 'instrument' | 'second' | 'sings'>,
+  sectionId: Id | null,
+  energy: EnergyClass,
+  free: boolean,
+  kind: SectionKind | null
+): RoamShape | null {
+  if (sectionId === null || !roamsIn(energy, free, kind)) return null
+  const played = playedInstrument(m, sectionId)
+  if (played === 'chant') return SINGER_ROAM
+  if ((played === 'guitare' || played === 'basse') && !m.sings) return STRINGS_ROAM
+  return null
 }
 
 /**
@@ -369,58 +396,71 @@ function roamBlock(u: number, uEnd: number, block: number): number {
 }
 
 /**
- * Singer. `fromRoam` / `toRoam`: the previous / next contiguous section is one where this singer
- * roams too, so the roam carries on across the boundary (no return to the stand in between).
+ * Adds the roam offset of `shape` to `out.offset`. `fromRoam` / `toRoam`: the previous / next
+ * contiguous section is one where this member roams the same way, so the roam carries on across
+ * the boundary (no return to the base spot in between).
  */
-function sing(
+function roam(
   c: Readonly<DanceContext>,
   u: number,
   uEnd: number,
   bpb: number,
   seed: number,
+  shape: RoamShape,
   fromRoam: boolean,
   toRoam: boolean,
   out: PlayingPose
 ): void {
-  const rest = REST.chant
-  if (!roamsIn(c.energy, c.free, c.sectionKind)) {
-    copyV(out.left, rest.left)
-    copyV(out.right, rest.right)
-    return
-  }
-  out.micInHand = true
-  copyV(out.left, MIC_HAND)
   // A new target every 4 felt bars, reached in GLIDE. The first one is reached from the stand, or
   // from the previous section's last target when the roam carries on; back to the stand over the
   // last GLIDE unless it carries on into the next section.
   const block = ROAM_BLOCK_BARS * bpb
   const j = roamBlock(u, uEnd, block)
   const blockFelt = c.sectionFeltStart + j * block
-  const tx = roamTarget(seed, blockFelt, CH_ROAM_X, ROAM_X)
-  const tz = roamTarget(seed, blockFelt, CH_ROAM_Z, ROAM_Z)
+  const tx = roamTarget(seed, blockFelt, CH_ROAM_X, shape.x)
+  const tz = roamTarget(seed, blockFelt, CH_ROAM_Z, shape.z)
   let fx = 0
   let fz = 0
   if (j > 0) {
-    fx = roamTarget(seed, blockFelt - block, CH_ROAM_X, ROAM_X)
-    fz = roamTarget(seed, blockFelt - block, CH_ROAM_Z, ROAM_Z)
+    fx = roamTarget(seed, blockFelt - block, CH_ROAM_X, shape.x)
+    fz = roamTarget(seed, blockFelt - block, CH_ROAM_Z, shape.z)
   } else if (fromRoam) {
     const prevBlock = ROAM_BLOCK_BARS * c.prevBeatsPerBar
     const prevEnd = c.sectionFeltStart - c.prevSectionFeltStart
     const lastFelt = c.prevSectionFeltStart + roamBlock(prevEnd, prevEnd, prevBlock) * prevBlock
-    fx = roamTarget(seed, lastFelt, CH_ROAM_X, ROAM_X)
-    fz = roamTarget(seed, lastFelt, CH_ROAM_Z, ROAM_Z)
+    fx = roamTarget(seed, lastFelt, CH_ROAM_X, shape.x)
+    fz = roamTarget(seed, lastFelt, CH_ROAM_Z, shape.z)
   }
   const t = smooth((u - j * block) / GLIDE)
   const home = toRoam ? 1 : smooth((uEnd - u) / GLIDE)
   let ox = (fx + (tx - fx) * t) * home
   let oz = (fz + (tz - fz) * t) * home
   const r = Math.hypot(ox, oz)
-  if (r > ROAM_RADIUS) {
-    ox *= ROAM_RADIUS / r
-    oz *= ROAM_RADIUS / r
+  if (r > shape.radius) {
+    ox *= shape.radius / r
+    oz *= shape.radius / r
   }
   out.offset.x += ox
   out.offset.z += oz
+}
+
+/** Singer: mic in hand while roaming (`roaming`), at the stand otherwise. */
+function sing(
+  c: Readonly<DanceContext>,
+  u: number,
+  uEnd: number,
+  bpb: number,
+  roaming: boolean,
+  out: PlayingPose
+): void {
+  const rest = REST.chant
+  if (!roaming) {
+    copyV(out.left, rest.left)
+    copyV(out.right, rest.right)
+    return
+  }
+  out.micInHand = true
+  copyV(out.left, MIC_HAND)
   // High chorus: right arm up on bar beats 0 and 2 (then down), faded in over the first felt
   // beat and out over the last one, so that it never snaps at the chorus boundaries.
   if (c.sectionKind === 'refrain' && c.energy === 'haute') {
@@ -564,19 +604,19 @@ export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
         u,
         uEnd,
         bpb,
-        i.seed,
-        c.prevSectionId !== null &&
-          playedInstrument(m, c.prevSectionId) === 'chant' &&
-          roamsIn(c.prevEnergy, c.prevFree, c.prevSectionKind),
-        c.nextSectionId !== null &&
-          playedInstrument(m, c.nextSectionId) === 'chant' &&
-          roamsIn(c.nextEnergy, c.nextFree, c.nextSectionKind),
+        roamShape(m, c.sectionId, c.energy, c.free, c.sectionKind) !== null,
         out
       )
       break
     default:
       copyV(out.left, REST.autre.left)
       copyV(out.right, REST.autre.right)
+  }
+  const shape = roamShape(m, c.sectionId, c.energy, c.free, c.sectionKind)
+  if (shape !== null) {
+    const from = roamShape(m, c.prevSectionId, c.prevEnergy, c.prevFree, c.prevSectionKind)
+    const to = roamShape(m, c.nextSectionId, c.nextEnergy, c.nextFree, c.nextSectionKind)
+    roam(c, u, uEnd, bpb, i.seed, shape, from === shape, to === shape, out)
   }
   secondGlide(m, c, u, uEnd, out)
   clampOffset(m, i.stage, out.offset)

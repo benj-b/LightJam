@@ -208,11 +208,13 @@ test('« Joue » per section: the guitarist moves to the keyboard in that sectio
     .poll(async () => metres(await point('animated', memberId), keyboard, span))
     .toBeLessThan(0.4)
 
-  // 5. Back into the first section: the body is back at its base position.
+  // 5. Back into the first section: the body is back around its base position (a guitarist who
+  // does not sing moves up to 0.25 m from it in medium and high sections), away from the keyboard.
   await seekIntoSection(sections().nth(0))
   await expect
     .poll(async () => metres(await point('animated', memberId), base, span))
-    .toBeLessThan(0.1)
+    .toBeLessThan(0.3)
+  expect(metres(await point('animated', memberId), keyboard, span)).toBeGreaterThan(0.6)
 
   // 6. Ctrl+Z gives « Guitare » back.
   await blurFocus()
