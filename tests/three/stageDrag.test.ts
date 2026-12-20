@@ -5,7 +5,9 @@ import {
   createDragController,
   type DragDeps,
   type DragPreview,
-  type DragTarget
+  type DragTarget,
+  isRotationKnob,
+  rotationKnobName
 } from '../../src/renderer/src/three/stageDrag'
 
 const STAGE = { width: 10, depth: 6 }
@@ -446,6 +448,13 @@ describe('createDragController', () => {
       expect(c.phase).toBe('pressed')
       expect(f.locks).toEqual([true])
     })
+  })
+
+  it('isRotationKnob: true for a knob, false for members and fixtures', () => {
+    expect(isRotationKnob(rotationKnobName('M1'))).toBe(true)
+    expect(isRotationKnob('member:M1')).toBe(false)
+    expect(isRotationKnob('fixture:F1')).toBe(false)
+    expect(isRotationKnob('')).toBe(false)
   })
 
   it('a second press while one is in progress is ignored', () => {

@@ -82,8 +82,11 @@ interface Gesture {
 /** Name of the scene object of a member or fixture (read by the debug hook). */
 export const stageObjectName = (kind: 'member' | 'fixture', id: Id): string => `${kind}:${id}`
 
+const KNOB_PREFIX = 'rotation-knob:'
 /** Name of the knob of a member's ring handle (read by the debug hook). */
-export const rotationKnobName = (memberId: Id): string => `rotation-knob:${memberId}`
+export const rotationKnobName = (memberId: Id): string => `${KNOB_PREFIX}${memberId}`
+/** True for the knob of a ring handle (it wins over the member when a press hits both). */
+export const isRotationKnob = (name: string): boolean => name.startsWith(KNOB_PREFIX)
 
 const sameVec = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z
 

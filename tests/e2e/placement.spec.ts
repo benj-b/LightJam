@@ -199,6 +199,25 @@ test('drag members and fixtures in the Scène 3D view', async () => {
   await page.keyboard.press('Control+z')
   await expect.poll(ORIENTATION).toBe(turn0)
 
+  // 5b. A drummer: the knob sits beyond the kit and is drawn on top; it wins over the figure,
+  // so dragging it turns the drummer in place.
+  await inspector().getByLabel('Instrument').selectOption('batterie')
+  await expect(inspector().getByLabel('Instrument')).toHaveValue('batterie')
+  await expect.poll(async () => (await knobAt(memberId))?.y ?? 0).toBeGreaterThan(knob.y + 5)
+  const drumKnob = (await knobAt(memberId))!
+  expect(await whatIsAt(drumKnob), `knob at (${drumKnob.x}, ${drumKnob.y})`).toBe('CANVAS')
+  await drag(drumKnob, 150, -15)
+  await expect.poll(ORIENTATION).not.toBe(turn0)
+  const drumTurn = await ORIENTATION()
+  expect(drumTurn % 15).toBe(0)
+  expect(drumTurn).toBeGreaterThan(turn0)
+  expect(await X()).toBe(mx0)
+  expect(await Z()).toBe(mz0)
+  await blurFocus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(ORIENTATION).toBe(turn0)
+  await expect(inspector().getByLabel('Instrument')).toHaveValue('batterie')
+
   // 6. The camera still orbits when dragging in empty space.
   const canvas = (await page.locator('.scene-stage canvas').boundingBox())!
   const empty = { x: canvas.x + canvas.width * 0.3, y: canvas.y + canvas.height * 0.55 }

@@ -14,7 +14,8 @@ import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import { SELECTION_COLOR } from './FixtureModel'
 import { sameMemberLook } from './sceneEquality'
-import { stageObjectName } from './stageDrag'
+import { isRotationKnob, stageObjectName } from './stageDrag'
+import { selectionRing } from './memberRing'
 
 const CLOTHES = ['#2b2f3a', '#3a2328', '#1f3340', '#33302a', '#2a3a2c', '#402c3c']
 /** Head nod at headBob = 1, radians. */
@@ -265,6 +266,7 @@ function MemberFigureImpl({
   const hip = seated ? 0.36 : 0.92
   const shoulderY = seated ? 1.0 : 1.42
   const hands = handTargets(member.instrument, seated)
+  const ring = selectionRing(member.instrument)
 
   const liftScale = LIFT_SCALE[member.instrument] ?? 1
   const body = useRef<THREE.Group>(null)
@@ -298,6 +300,8 @@ function MemberFigureImpl({
   }
   const handlePress = (e: ThreeEvent<PointerEvent>): void => {
     if (e.button !== 0) return
+    // The ring handle's knob, drawn on top, wins even when the figure is in front of it.
+    if (e.intersections.some((i) => isRotationKnob(i.object.name))) return
     e.stopPropagation()
     onPress?.(member.id, e)
   }
@@ -414,11 +418,11 @@ function MemberFigureImpl({
       {selected && (
         <mesh
           rotation-x={-Math.PI / 2}
-          position={[0, 0.006, seated ? 0.3 : 0]}
+          position={[0, 0.006, ring.forward]}
           material={ringMaterial}
           raycast={noRaycast}
         >
-          <ringGeometry args={[seated ? 0.85 : 0.45, seated ? 0.92 : 0.52, 48]} />
+          <ringGeometry args={[ring.inner, ring.outer, 48]} />
         </mesh>
       )}
     </group>
