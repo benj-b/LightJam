@@ -6,6 +6,7 @@ import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { startDrag } from '../timeline/context'
 import { INSTRUMENT_LABELS, INSTRUMENT_TAGS } from './labels'
 import { nextGroupName } from './placement'
+import { clampToStage, snap5cm } from '@core/stage/placement'
 import './panels.css'
 
 /** Free space around the stage, in metres (the front side also holds the PUBLIC label). */
@@ -14,13 +15,8 @@ const BACK_MARGIN = 1
 const FRONT_MARGIN = 2.6
 /** Scale assumed when the SVG cannot be measured (jsdom). */
 const FALLBACK_PX_PER_M = 40
-/** Fixtures may hang this far in front of the stage edge (front truss, as in the kits). */
-const FRONT_TRUSS_REACH = 0.5
 /** Fixture colours refresh at most this often while playing. */
 const PLAYING_REFRESH_MS = 100
-
-const snap5cm = (v: number): number => Math.round(v * 20) / 20
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 
 /** Playhead beat, throttled to ~10 Hz during playback (immediate when scrubbing). */
 function useThrottledPlayhead(): Beat {
@@ -122,11 +118,9 @@ export function PlanView(): React.JSX.Element {
     else if (!isSelected(kind, item.id)) ui.select([entry])
     const scale = pxPerMetre()
     // Dragging keeps items on the stage (fixtures may also sit on the front truss).
-    const front = kind === 'fixture' ? FRONT_TRUSS_REACH : 0
     const moved = (dx: number, dy: number): Vec3 => ({
       ...item.position,
-      x: clamp(snap5cm(item.position.x + dx / scale), -stage.width / 2, stage.width / 2),
-      z: clamp(snap5cm(item.position.z + dy / scale), -stage.depth, front)
+      ...clampToStage(kind, snap5cm(item.position.x + dx / scale), snap5cm(item.position.z + dy / scale), stage)
     })
     startDrag(e, {
       move: (dx, dy) => {

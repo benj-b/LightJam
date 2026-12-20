@@ -12,6 +12,7 @@ import { Beam, type BeamBounds, type BeamHandle } from './Beam'
 import { TRUSS_BOTTOM_OFFSET, backWallZ } from './venueLayout'
 import { TYPE_PRIORITY, createBeamSlot, type BeamRegistry } from './lightPool'
 import { sameFixtureLook } from './sceneEquality'
+import { stageObjectName } from './stageDrag'
 
 export const SELECTION_COLOR = '#4cc9ff'
 const DEG = Math.PI / 180
@@ -130,6 +131,8 @@ interface Props {
   /** Where the beam is offered to the shared pool of real lights. */
   registry: BeamRegistry
   onSelect(id: string, additive: boolean): void
+  /** Left button pressed on the fixture (editable view: the item can be dragged). */
+  onPress?(id: string, e: ThreeEvent<PointerEvent>): void
 }
 
 /** A fixture body (with pan/tilt for moving heads) and its beam, animated every frame. */
@@ -139,7 +142,8 @@ function FixtureModelImpl({
   beamSegments,
   hazeNoise,
   registry,
-  onSelect
+  onSelect,
+  onPress
 }: Props): React.JSX.Element {
   const type = FIXTURE_TYPES[fixture.typeId]
   const look = LOOKS[fixture.typeId]
@@ -219,6 +223,11 @@ function FixtureModelImpl({
     e.stopPropagation()
     onSelect(fixture.id, e.shiftKey)
   }
+  const handlePress = (e: ThreeEvent<PointerEvent>): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    onPress?.(fixture.id, e)
+  }
 
   const [w, h, l] =
     look.head === 'can' ? [look.size[0] * 2, look.size[0] * 2, look.size[1]] : look.size
@@ -230,11 +239,13 @@ function FixtureModelImpl({
 
   return (
     <group
+      name={stageObjectName('fixture', fixture.id)}
       position={[fixture.position.x, originY, fixture.position.z]}
       onClick={handleClick}
+      onPointerDown={onPress ? handlePress : undefined}
       onPointerOver={(e) => {
         e.stopPropagation()
-        document.body.style.cursor = 'pointer'
+        document.body.style.cursor = onPress ? 'grab' : 'pointer'
       }}
       onPointerOut={() => {
         document.body.style.cursor = ''
@@ -334,5 +345,6 @@ export const FixtureModel = memo(
     a.beamSegments === b.beamSegments &&
     a.hazeNoise === b.hazeNoise &&
     a.registry === b.registry &&
-    a.onSelect === b.onSelect
+    a.onSelect === b.onSelect &&
+    a.onPress === b.onPress
 )
