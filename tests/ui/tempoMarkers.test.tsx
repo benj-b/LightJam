@@ -227,3 +227,99 @@ describe('tempo markers on the timeline', () => {
     expect(uiStore.getState().retracking).toBe(false)
   })
 })
+
+describe('« + Changement de tempo » (final review I2)', () => {
+  const field = (): HTMLInputElement => screen.getByLabelText('Tempo (BPM)') as HTMLInputElement
+  const markers = () => projectStore.getState().project.song!.grid.tempoMarkers
+  const openAt = (beat: number): void => {
+    uiStore.getState().setPlayhead(beat)
+    render(<Timeline />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Changement de tempo' }))
+  }
+
+  it('opens the marker dialog prefilled with the felt tempo; validating it unchanged adds nothing', async () => {
+    const before = projectStore.getState().project
+    openAt(8.3) // in the x0.5 zone of a 120 grid: felt 60
+    expect(screen.getByRole('dialog', { name: 'Marqueur de tempo' })).toBeTruthy()
+    expect(field().value).toBe('60')
+    expect(screen.queryByLabelText('Valeur libre')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(projectStore.getState().project).toBe(before)
+    expect(retrackInWorker).not.toHaveBeenCalled()
+  })
+
+  it('×0,5 adds a felt marker at the playhead, on a whole beat', async () => {
+    openAt(2.3)
+    expect(field().value).toBe('120')
+    fireEvent.click(screen.getByRole('button', { name: '×0,5' }))
+    expect(field().value).toBe('60')
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    await waitFor(() => expect(markers().some((m) => m.kind === 'feel' && m.ratio === 0.5 && m.atBeat === 2)).toBe(true))
+    expect(retrackInWorker).not.toHaveBeenCalled()
+    expect(feltRatioAt(projectStore.getState().project.song!.grid, 3)).toBe(0.5)
+  })
+
+  it('×1 inside a x0.5 zone resets the felt tempo from the playhead', async () => {
+    openAt(8)
+    fireEvent.click(screen.getByRole('button', { name: '×1' }))
+    expect(field().value).toBe('120')
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    await waitFor(() => expect(feltRatioAt(projectStore.getState().project.song!.grid, 9)).toBe(1))
+    expect(feltRatioAt(projectStore.getState().project.song!.grid, 5)).toBe(0.5)
+    expect(retrackInWorker).not.toHaveBeenCalled()
+  })
+
+  it('typing 100 re-tracks from the playhead to the next tempo marker, in one undo step', async () => {
+    const past = projectStore.getState().past.length
+    openAt(0)
+    fireEvent.change(field(), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(retrackInWorker.mock.calls[0].slice(1, 4)).toEqual([100, 0, 8])
+    const tempo = markers().filter((m) => m.kind === 'tempo')
+    expect(tempo[0]).toMatchObject({ atBeat: 0 })
+    expect(tempo[0].ratio).toBeCloseTo(100 / 120, 6)
+    expect(gridBpm(5)).toBeCloseTo(100, 0)
+    expect(projectStore.getState().past).toHaveLength(past + 1)
+  })
+
+  it('the tempo lane menu entry opens the same dialog at the clicked beat', () => {
+    render(<Timeline />)
+    fireEvent.contextMenu(document.querySelector('[data-tempo-lane]')!, { clientX: 24 * 2.3, clientY: 5 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marqueur de tempo…' }))
+    expect(screen.getByRole('dialog', { name: 'Marqueur de tempo' })).toBeTruthy()
+    expect(field().value).toBe('120')
+    for (const name of ['×0,5', '×1', '×2']) expect(screen.getByRole('button', { name })).toBeTruthy()
+  })
+})
+
+describe('marker selection after a BPM edit (final review, Task 9)', () => {
+  it('the selection follows the replacing marker: Suppr then deletes it without an error', async () => {
+    render(<Timeline />)
+    const m = markerEl('MT')
+    fireEvent.pointerDown(m, { clientX: 400, button: 0, pointerId: 1 })
+    fireEvent.pointerUp(m, { clientX: 400, pointerId: 1 })
+    fireEvent.doubleClick(markerEl('MT'))
+    fireEvent.change(screen.getByLabelText('Tempo (BPM)'), { target: { value: '90' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const replacing = projectStore.getState().project.song!.grid.tempoMarkers.find((x) => x.kind === 'tempo')!
+    expect(uiStore.getState().selection).toEqual([{ kind: 'tempoMarker', id: replacing.id }])
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(marker(replacing.id)).toBeUndefined())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(uiStore.getState().selection).toEqual([])
+  })
+
+  it('a BPM edit back to the previous tempo removes the marker and clears the selection', async () => {
+    render(<Timeline />)
+    uiStore.getState().select([{ kind: 'tempoMarker', id: 'MT' }])
+    fireEvent.doubleClick(markerEl('MT'))
+    fireEvent.change(screen.getByLabelText('Tempo (BPM)'), { target: { value: '120' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(projectStore.getState().project.song!.grid.tempoMarkers.filter((x) => x.kind === 'tempo')).toEqual([])
+    expect(uiStore.getState().selection).toEqual([])
+  })
+})

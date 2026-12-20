@@ -257,7 +257,7 @@ function TimelineBody({
                 aria-label="+ Changement de tempo"
                 title="Ajouter un changement de tempo à la tête de lecture"
                 onClick={() =>
-                  setDialog({ kind: 'marker', atBeat: Math.max(0, snap(uiStore.getState().playheadBeat)) })
+                  setDialog({ kind: 'marker', atBeat: Math.max(0, Math.round(uiStore.getState().playheadBeat)) })
                 }
               >
                 + Tempo

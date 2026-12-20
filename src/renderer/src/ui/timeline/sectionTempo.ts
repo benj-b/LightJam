@@ -69,8 +69,9 @@ async function retrackRange(
   const song = deps.store.getState().project.song
   const audio = deps.store.getState().audio
   if (!song || !audio) throw new Error('Aucun morceau chargé')
-  const startSec = beatToSeconds(song.grid, startBeat)
-  const endSec = beatToSeconds(song.grid, endBeat)
+  // The range is re-tracked between whole beats: those beats stay where they are (applyRangeRetrack).
+  const startSec = beatToSeconds(song.grid, Math.round(startBeat))
+  const endSec = beatToSeconds(song.grid, Math.round(endBeat))
   // decodedMono returns fresh samples: transferring them to the worker leaves the cache intact.
   const mono = await (deps.decode ?? decodedMono)(audio)
   const beats = await deps.retrack(mono, bpm, startSec, endSec)
@@ -216,12 +217,40 @@ export function tempoMarkerSpan(song: Song, marker: TempoMarker): { start: Beat;
 
 /**
  * Edits the BPM of a `tempo` marker: re-tracks its span at `bpm`. x0.5 / x2 of the measured
- * tempo become a felt tempo instead; the measured tempo itself changes nothing.
+ * tempo become a felt tempo instead; the measured tempo itself changes nothing. A re-tracking
+ * replaces the marker: resolves to the id of the marker that now starts the span (the same id
+ * when it was kept), or null when none is left (the span is back to the tempo before it).
  */
-export async function setTempoMarkerBpm(id: Id, bpm: number, deps: SectionTempoDeps): Promise<void> {
+export async function setTempoMarkerBpm(id: Id, bpm: number, deps: SectionTempoDeps): Promise<Id | null> {
   const { song, marker } = findMarker(deps, id)
   const { start, end } = tempoMarkerSpan(song, marker)
-  if (near(clampBpm(bpm), measuredRangeBpm(song, start, end))) return
+  if (near(clampBpm(bpm), measuredRangeBpm(song, start, end))) return id
+  await setRangeTempo(start, end, bpm, deps)
+  const markers = deps.store.getState().project.song?.grid.tempoMarkers ?? []
+  if (markers.some((m) => m.id === id)) return id
+  const at = Math.round(start)
+  return markers.find((m) => m.kind === 'tempo' && Math.round(m.atBeat) === at)?.id ?? null
+}
+
+/** Span of a tempo change added at `atBeat` (a whole beat): up to the next `tempo` marker, or the song end. */
+export function newTempoChangeSpan(song: Song, atBeat: Beat): { start: Beat; end: Beat } {
+  const start = Math.max(0, Math.round(atBeat))
+  const next = song.grid.tempoMarkers.find((m) => m.kind === 'tempo' && Math.round(m.atBeat) > start)
+  return { start, end: next ? Math.round(next.atBeat) : song.grid.beatTimes.length - 1 }
+}
+
+/**
+ * « + Changement de tempo » at `atBeat` (rounded to a whole beat): sets the tempo of the span up
+ * to the next `tempo` marker or the song end (see `setRangeTempo`: x0.5 / x2 of the measured tempo
+ * is a felt tempo, x1 resets it, anything else re-tracks). The felt tempo already in force at
+ * `atBeat` changes nothing.
+ */
+export async function addTempoChange(atBeat: Beat, bpm: number, deps: SectionTempoDeps): Promise<void> {
+  const song = deps.store.getState().project.song
+  if (!song || song.grid.beatTimes.length < 2) throw new Error('Aucun morceau chargé')
+  const { start, end } = newTempoChangeSpan(song, atBeat)
+  if (end <= start) throw new Error('Plage trop courte pour un changement de tempo')
+  if (near(clampBpm(bpm), bpmAt(song.grid, start))) return
   await setRangeTempo(start, end, bpm, deps)
 }
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   beatToSeconds, secondsToBeat, beatsPerBarAt, barAt, barStartBeat, barCount,
-  snapBeat, bpmAt, constantGrid, setMeterFrom
+  snapBeat, bpmAt, constantGrid, setMeterFrom, withBarLineAt
 } from '@core/time/beatGrid'
 import type { BeatGrid } from '@core/model/types'
 
@@ -110,5 +110,23 @@ describe('beatGrid', () => {
   it('grille invalide', () => {
     const bad: BeatGrid = { beatTimes: [0], meters: g.meters, tempoMarkers: [] }
     expect(() => beatToSeconds(bad, 1)).toThrow('Grille invalide')
+  })
+})
+
+describe('withBarLineAt', () => {
+  const four = [{ atBeat: 0, beatsPerBar: 4, denominator: 4 as const }]
+
+  it('shortens the bar holding the beat so that a bar line falls on it', () => {
+    expect(withBarLineAt(four, 62)).toEqual([
+      { atBeat: 0, beatsPerBar: 4, denominator: 4 },
+      { atBeat: 60, beatsPerBar: 2, denominator: 4 },
+      { atBeat: 62, beatsPerBar: 4, denominator: 4 }
+    ])
+  })
+
+  it('leaves the meters alone on a bar line, or when that bar starts on its own meter change', () => {
+    expect(withBarLineAt(four, 64)).toBe(four)
+    const changed = [...four, { atBeat: 60, beatsPerBar: 4, denominator: 4 as const }]
+    expect(withBarLineAt(changed, 62)).toBe(changed)
   })
 })

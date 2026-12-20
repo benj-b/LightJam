@@ -57,7 +57,7 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
       },
       {
         label: 'Marqueur de tempo…',
-        onSelect: () => openDialog({ kind: 'marker', atBeat: Math.max(0, snap(beat)) })
+        onSelect: () => openDialog({ kind: 'marker', atBeat: Math.max(0, Math.round(snap(beat))) })
       },
       { label: 'Corriger le tempo…', onSelect: () => openDialog({ kind: 'tempo' }) }
     ]

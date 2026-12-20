@@ -197,16 +197,20 @@ describe('setSectionTempo (injected deps)', () => {
 })
 
 describe('tempo lane', () => {
-  it('labels each marker with its BPM, and « + Changement de tempo » opens the dialog at the playhead', () => {
+  it('labels each marker with its BPM, and « + Changement de tempo » opens the dialog at the playhead', async () => {
     loadAndSelect('S1')
     projectStore.getState().setSectionFeel('S1', 2)
     uiStore.getState().setPlayhead(8)
     render(<Timeline />)
     const labels = [...document.querySelectorAll('.tl-tempo-marker')].map((m) => m.textContent)
     expect(labels).toEqual(['×2 240 BPM', '×1 120 BPM'])
+    const markers = projectStore.getState().project.song!.grid.tempoMarkers
     fireEvent.click(screen.getByRole('button', { name: '+ Changement de tempo' }))
     expect(screen.getByRole('dialog', { name: 'Marqueur de tempo' })).toBeTruthy()
+    // Prefilled with the felt tempo at the playhead: validating it unchanged adds nothing.
+    expect((screen.getByLabelText('Tempo (BPM)') as HTMLInputElement).value).toBe('240')
     fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
-    expect(projectStore.getState().project.song!.grid.tempoMarkers.some((m) => m.atBeat === 8)).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(projectStore.getState().project.song!.grid.tempoMarkers).toBe(markers)
   })
 })

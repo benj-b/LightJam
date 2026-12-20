@@ -9,11 +9,11 @@ import type {
 } from '../model/types'
 import { newId } from '../model/ids'
 import { kindFromName } from '../model/sectionKinds'
-import { barCount, barStartBeat, constantGrid, secondsToBeat } from '../time/beatGrid'
+import { barCount, barStartBeat, constantGrid, secondsToBeat, withBarLineAt } from '../time/beatGrid'
 import type { MonoAudio } from './wav'
 import { chromaPerFrame, computeSpectra, spectralFlux } from './spectrum'
 import { estimateTempo } from './tempo'
-import { findDownbeatPhase, trackBeats, trackBeatsInRange } from './beats'
+import { findDownbeatPhase, trackBeatChain, trackBeats } from './beats'
 import { detectTempoSegments, type TempoSegment } from './tempoChanges'
 import { detectKicks } from './kicks'
 import { detectMode } from './keyMode'
@@ -128,7 +128,7 @@ function applyTempoSegments(
     const next = tempo[i + 1]
     const startSec = secOf(seg.startBeat)
     const endSec = next ? secOf(next.startBeat) : Infinity
-    const range = trackBeatsInRange(onset, hopSec, local, startSec, Math.min(endSec, durationSec))
+    const range = trackBeatChain(onset, hopSec, local, startSec, Math.min(endSec, durationSec))
     const minGap = 30 / Math.max(local, bpm)
     const before = times.filter((t) => t < startSec)
     const after = times.filter((t) => t >= endSec)
@@ -174,22 +174,13 @@ function realignedMeters(
   low: Float32Array,
   hopSec: number
 ): MeterChange[] {
-  const meters: MeterChange[] = [{ atBeat: 0, beatsPerBar: BEATS_PER_BAR, denominator: 4 }]
-  let barLine = 0 // a bar line of the current meter
+  let meters: MeterChange[] = [{ atBeat: 0, beatsPerBar: BEATS_PER_BAR, denominator: 4 }]
   for (const { end, next } of ends) {
     const to = Math.min(next, end + REALIGN_BARS * BEATS_PER_BAR, beatTimes.length - 1)
     if (to - end < 2 * BEATS_PER_BAR) continue // too little to measure
     const downbeat =
       end + findDownbeatPhase(beatTimes.slice(end, to + 1), low, hopSec, BEATS_PER_BAR)
-    const r = (((downbeat - barLine) % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR
-    if (r === 0) continue
-    const shortBar = downbeat - r
-    if (shortBar <= barLine) continue
-    meters.push(
-      { atBeat: shortBar, beatsPerBar: r, denominator: 4 },
-      { atBeat: downbeat, beatsPerBar: BEATS_PER_BAR, denominator: 4 }
-    )
-    barLine = downbeat
+    meters = withBarLineAt(meters, downbeat)
   }
   return meters
 }

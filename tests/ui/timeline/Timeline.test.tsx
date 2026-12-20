@@ -264,14 +264,15 @@ describe('Timeline', () => {
     expect(uiStore.getState().snap).toBe('half')
   })
 
-  it('tempo lane menu adds a ×2 tempo marker and changes the meter', () => {
+  it('tempo lane menu adds a ×2 felt tempo marker and changes the meter', async () => {
     render(<Timeline />)
     const lane = el('[data-tempo-lane]')
     fireEvent.contextMenu(lane, { clientX: 24 * 8.3, clientY: 5 })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Marqueur de tempo…' }))
     fireEvent.click(screen.getByRole('button', { name: '×2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
-    expect(projectStore.getState().project.song!.grid.tempoMarkers).toMatchObject([{ atBeat: 8, ratio: 2 }])
+    await waitFor(() =>
+      expect(projectStore.getState().project.song!.grid.tempoMarkers).toMatchObject([{ atBeat: 8, ratio: 2, kind: 'feel' }]))
 
     fireEvent.contextMenu(lane, { clientX: 24 * 8.3, clientY: 5 })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Changer la mesure ici…' }))

@@ -20,7 +20,7 @@ export interface NewSectionSpec {
 
 export type DialogState =
   | { kind: 'meter'; atBeat: number }
-  /** `markerId` set: edits that marker instead of adding one. */
+  /** `markerId` set: edits that marker; otherwise adds a tempo change at `atBeat` (a whole beat). */
   | { kind: 'marker'; atBeat: Beat; markerId?: Id }
   | { kind: 'tempo' }
   | { kind: 'message'; title: string; text: string }

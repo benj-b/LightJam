@@ -8,7 +8,7 @@ import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
-import { beatToSeconds, feltRatioAt, secondsToBeat, setMeterFrom } from '@core/time/beatGrid'
+import { barAt, barStartBeat, feltRatioAt, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
 import { retimeProject } from '@core/time/retime'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
@@ -79,8 +79,11 @@ export interface ProjectState {
    */
   applySectionRetrack(sectionId: Id, rangeBeatTimes: number[], bpm: number): void
   /**
-   * Same as `applySectionRetrack` for any beat range [startBeat, endBeat). `placeStartMarker: false`
-   * leaves no `tempo` marker at the start (used when deleting a marker). One undo step.
+   * Same as `applySectionRetrack` for any beat range [startBeat, endBeat), rounded to whole beats.
+   * The old beats at both ends stay; the new ones are kept strictly between them, at least half a
+   * new beat away. When the new beat count shifts the bar lines after the range, a short bar puts
+   * them back (see `withBarLineAt`). `placeStartMarker: false` leaves no `tempo` marker at the
+   * start (used when deleting a marker). One undo step.
    */
   applyRangeRetrack(
     startBeat: Beat,
@@ -559,20 +562,31 @@ export function createProjectStore(initial?: Project): ProjectStore {
           mutate((p) => {
             const song = p.song
             if (!song) return cancel()
-            const old = song.grid.beatTimes
-            const startSec = beatToSeconds(song.grid, startBeat)
-            const endSec = beatToSeconds(song.grid, endBeat)
+            const oldGrid = song.grid
+            const old = oldGrid.beatTimes
+            const last = old.length - 1
+            // The old beats at both ends of the range stay as anchors: the range keeps whole-beat
+            // bounds at the same instants. New beats too close to an anchor would be a doubled beat.
+            const startIdx = Math.min(last, Math.max(0, Math.round(startBeat)))
+            const endIdx = Math.min(last, Math.max(0, Math.round(endBeat)))
+            if (endIdx <= startIdx) return cancel()
+            const gap = 30 / bpm
+            const inner = rangeBeatTimes.filter((t) => t > old[startIdx] + gap && t < old[endIdx] - gap)
             // Tempo that follows the range, measured on the grid before it changes.
-            const endIdx = Math.round(endBeat)
             const followingBpm = measuredBpm(old, endIdx, endIdx + FOLLOWING_TEMPO_BEATS)
-            const range = rangeBeatTimes.filter((t) => t >= startSec && t < endSec)
-            const newTimes = [...old.filter((t) => t < startSec), ...range, ...old.filter((t) => t >= endSec)]
+            const newTimes = [...old.slice(0, startIdx + 1), ...inner, ...old.slice(endIdx)]
             const retimed = retimeProject(p, newTimes)
             p.song = retimed.song
             p.program = retimed.program
-            const grid = p.song!.grid
-            const moved = { start: secondsToBeat(grid, startSec), end: secondsToBeat(grid, endSec) }
-            placeTempoBoundaries(p.song!, moved, bpm, followingBpm, opts?.placeStartMarker ?? true)
+            const newEnd = startIdx + 1 + inner.length
+            if (endIdx < last) {
+              // The bar lines after the range keep their beats: the first one at or after the
+              // range end is put back on a bar line (a short bar ends there when needed).
+              const { bar, beatInBar } = barAt(oldGrid, endIdx)
+              const barLine = beatInBar === 0 ? endIdx : barStartBeat(oldGrid, bar + 1)
+              p.song!.grid.meters = withBarLineAt(p.song!.grid.meters, barLine - endIdx + newEnd)
+            }
+            placeTempoBoundaries(p.song!, { start: startIdx, end: newEnd }, bpm, followingBpm, opts?.placeStartMarker ?? true)
           })
         })
       },

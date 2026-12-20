@@ -1,17 +1,25 @@
 import { useState } from 'react'
-import type { BeatGrid, SectionKind, TempoMarker } from '@core/model/types'
+import type { BeatGrid, Id, SectionKind, TempoMarker } from '@core/model/types'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { barAt, beatsPerBarAt, bpmAt } from '@core/time/beatGrid'
 import { projectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
 import { analyzeInWorker, retrackInWorker } from '../../audio/analyzeInWorker'
-import { errorText, measuredRangeBpm, setTempoMarkerBpm, tempoMarkerSpan } from './sectionTempo'
+import {
+  addTempoChange,
+  errorText,
+  measuredRangeBpm,
+  newTempoChangeSpan,
+  setTempoMarkerBpm,
+  tempoMarkerSpan
+} from './sectionTempo'
 import type { DialogState, NewSectionSpec } from './context'
 import {
   clampBpm,
   correctTempo,
   doubleBpm,
   estimateBpm,
+  formatRatio,
   halveBpm,
   MAX_BPM,
   MIN_BPM
@@ -31,7 +39,7 @@ export function TimelineDialog({ dialog, grid, onClose }: Props): React.JSX.Elem
       const existing = dialog.markerId ? grid.tempoMarkers.find((m) => m.id === dialog.markerId) : undefined
       if (existing?.kind === 'feel') return <FeelMarkerDialog marker={existing} onClose={onClose} />
       if (existing) return <TempoMarkerBpmDialog marker={existing} grid={grid} onClose={onClose} />
-      return <TempoMarkerDialog atBeat={dialog.atBeat} onClose={onClose} />
+      return <TempoMarkerBpmDialog atBeat={dialog.atBeat} grid={grid} onClose={onClose} />
     }
     case 'message':
       return <MessageDialog title={dialog.title} text={dialog.text} onClose={onClose} />
@@ -114,56 +122,6 @@ function MeterDialog({
   )
 }
 
-function TempoMarkerDialog({
-  atBeat,
-  onClose
-}: {
-  atBeat: number
-  onClose(): void
-}): React.JSX.Element {
-  const [ratio, setRatio] = useState('2')
-  const r = Number(ratio.replace(',', '.'))
-  const valid = Number.isFinite(r) && r > 0
-  return (
-    <Frame title="Marqueur de tempo">
-      <p>Rapport de tempo à partir de ce point (pour les effets rythmiques).</p>
-      <div className="tl-dialog-choices">
-        <button type="button" aria-pressed={r === 0.5} onClick={() => setRatio('0.5')}>
-          ×0,5
-        </button>
-        <button type="button" aria-pressed={r === 2} onClick={() => setRatio('2')}>
-          ×2
-        </button>
-      </div>
-      <label>
-        Valeur libre
-        <input
-          type="number"
-          min={0.05}
-          step={0.05}
-          value={ratio}
-          onChange={(e) => setRatio(e.target.value)}
-        />
-      </label>
-      <div className="tl-dialog-buttons">
-        <button type="button" onClick={onClose}>
-          Annuler
-        </button>
-        <button
-          type="button"
-          disabled={!valid}
-          onClick={() => {
-            projectStore.getState().addTempoMarker(atBeat, r)
-            onClose()
-          }}
-        >
-          Valider
-        </button>
-      </div>
-    </Frame>
-  )
-}
-
 function MessageDialog({
   title,
   text,
@@ -224,20 +182,36 @@ function FeelMarkerDialog({
   )
 }
 
-/** Edits the BPM of a tempo marker: its span (up to the next tempo marker) is re-tracked. */
+/**
+ * Tempo marker dialog with a BPM. Given a `marker`, edits it: its span (up to the next tempo
+ * marker) is re-tracked. Otherwise (« + Changement de tempo ») adds a tempo change at `atBeat`,
+ * prefilled with the felt tempo there, with x0.5 / x1 / x2 shortcuts of the measured tempo: see
+ * `addTempoChange`.
+ */
 function TempoMarkerBpmDialog({
   marker,
+  atBeat = 0,
   grid,
   onClose
 }: {
-  marker: TempoMarker
+  marker?: TempoMarker
+  atBeat?: number
   grid: BeatGrid
   onClose(): void
 }): React.JSX.Element {
+  const round = (b: number): string => String(Math.round(b * 10) / 10)
+  /** Tempo of the grid itself over the new span (felt ratio excluded), for the shortcuts. */
+  const [measured] = useState(() => {
+    const song = projectStore.getState().project.song
+    if (!song || marker) return 0
+    const { start, end } = newTempoChangeSpan(song, atBeat)
+    return measuredRangeBpm(song, start, end)
+  })
   const [value, setValue] = useState(() => {
     const song = projectStore.getState().project.song
+    if (!marker) return round(bpmAt(grid, Math.max(0, Math.round(atBeat))))
     const { start, end } = song ? tempoMarkerSpan(song, marker) : { start: 0, end: 0 }
-    return String(Math.round((song ? measuredRangeBpm(song, start, end) : bpmAt(grid, marker.atBeat)) * 10) / 10)
+    return round(song ? measuredRangeBpm(song, start, end) : bpmAt(grid, marker.atBeat))
   })
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -248,9 +222,13 @@ function TempoMarkerBpmDialog({
     setRunning(true)
     setError(null)
     uiStore.getState().setRetracking(true)
+    const deps = { store: projectStore, retrack: retrackInWorker }
     // Let the status paint before the audio is decoded on this thread.
     setTimeout(() => {
-      setTempoMarkerBpm(marker.id, bpm, { store: projectStore, retrack: retrackInWorker })
+      const apply = marker
+        ? setTempoMarkerBpm(marker.id, bpm, deps).then((id) => reselectMarker(marker.id, id))
+        : addTempoChange(atBeat, bpm, deps)
+      apply
         .then(onClose)
         .catch((e: unknown) => {
           setError(errorText(e))
@@ -266,7 +244,11 @@ function TempoMarkerBpmDialog({
         <p role="status">Recalage…</p>
       ) : (
         <>
-          <p>La plage jusqu&apos;au marqueur de tempo suivant est re-suivie à ce tempo.</p>
+          <p>
+            {marker
+              ? "La plage jusqu'au marqueur de tempo suivant est re-suivie à ce tempo."
+              : "À partir de la tête de lecture, jusqu'au marqueur de tempo suivant : ×0,5 et ×2 changent le tempo ressenti, un autre tempo re-suit les temps."}
+          </p>
           <label>
             Tempo (BPM)
             <input
@@ -281,6 +263,15 @@ function TempoMarkerBpmDialog({
               }}
             />
           </label>
+          {!marker && measured > 0 && (
+            <div className="tl-dialog-choices">
+              {([0.5, 1, 2] as const).map((r) => (
+                <button key={r} type="button" onClick={() => setValue(round(clampBpm(measured * r)))}>
+                  {formatRatio(r)}
+                </button>
+              ))}
+            </div>
+          )}
           {error && <p role="alert">{error}</p>}
           <div className="tl-dialog-buttons">
             <button type="button" onClick={onClose}>
@@ -294,6 +285,16 @@ function TempoMarkerBpmDialog({
       )}
     </Frame>
   )
+}
+
+/** The selected marker `oldId` was replaced by `newId` (null: removed): the selection follows. */
+function reselectMarker(oldId: Id, newId: Id | null): void {
+  if (newId === oldId) return
+  const ui = uiStore.getState()
+  const isOld = (k: (typeof ui.selection)[number]): boolean => k.kind === 'tempoMarker' && k.id === oldId
+  if (!ui.selection.some(isOld)) return
+  const rest = ui.selection.filter((k) => !isOld(k))
+  ui.select(newId ? [...rest, { kind: 'tempoMarker', id: newId }] : rest)
 }
 
 function TempoFixDialog({ grid, onClose }: { grid: BeatGrid; onClose(): void }): React.JSX.Element {

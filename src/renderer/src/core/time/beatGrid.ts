@@ -202,6 +202,25 @@ export function setMeterFrom(grid: BeatGrid, atBeat: number, beatsPerBar: number
   return { ...grid, meters }
 }
 
+/**
+ * Meters with a bar line on `beat` (an integer): when the bar lines miss it, the bar that holds
+ * it is shortened to end there, with a meter of r beats on that bar's line, then the meter in
+ * force again on `beat`. Unchanged when `beat` is already a bar line, or when that bar starts on
+ * a meter change of its own (the change is kept). Does not mutate `meters`.
+ */
+export function withBarLineAt(meters: MeterChange[], beat: number): MeterChange[] {
+  const m = meters[meterIndexAt(meters, beat)]
+  const r = (((beat - m.atBeat) % m.beatsPerBar) + m.beatsPerBar) % m.beatsPerBar
+  const shortBar = beat - r
+  if (r === 0 || shortBar <= m.atBeat) return meters
+  return [
+    ...meters.filter((x) => x.atBeat < shortBar),
+    { atBeat: shortBar, beatsPerBar: r, denominator: m.denominator },
+    { atBeat: beat, beatsPerBar: m.beatsPerBar, denominator: m.denominator },
+    ...meters.filter((x) => x.atBeat > beat)
+  ]
+}
+
 const FALLBACK_BPM = 120
 
 /**

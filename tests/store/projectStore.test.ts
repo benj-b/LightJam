@@ -521,7 +521,8 @@ describe('projectStore section tempo', () => {
     expect(song.grid.tempoMarkers).toHaveLength(2)
     expect(song.grid.tempoMarkers[0]).toMatchObject({ kind: 'tempo' })
     expect(song.grid.tempoMarkers[0].ratio).toBeCloseTo(100 / 120, 6)
-    expect(bpmAt(song.grid, 8)).toBeCloseTo(100, 1)
+    // Away from the end anchor: 8 s is not a whole number of 0.6 s beats, so the last beat is longer.
+    expect(bpmAt(song.grid, 6)).toBeCloseTo(100, 1)
     const after = Math.round(song.sections[0].end) + 3
     expect(bpmAt(song.grid, after)).toBeCloseTo(120, 1)
   })
@@ -618,6 +619,23 @@ describe('projectStore tempo markers (move, felt ratio, range re-tracking)', () 
     expect(song.grid.tempoMarkers.some((m) => m.kind === 'tempo' && Math.abs(m.atBeat - 8) < 0.01)).toBe(true)
     st.getState().undo()
     expect(st.getState().project).toEqual(before)
+  })
+
+  it('applyRangeRetrack keeps the old beats at both ends; tracked beats near them are dropped', () => {
+    const st = songStore()
+    const g0 = st.getState().project.song!.grid
+    // Tracked beats a frame early, the last one 6 ms before the range end (beat 24 = 12 s).
+    const range: number[] = []
+    for (let t = g0.beatTimes[8] - 0.023; t < g0.beatTimes[24] - 1e-9; t += 0.6) range.push(t)
+    range.push(g0.beatTimes[24] - 0.006)
+    st.getState().applyRangeRetrack(8, 24, range, 100)
+    const song = st.getState().project.song!
+    const t = song.grid.beatTimes
+    expect(t[8]).toBe(g0.beatTimes[8])
+    const end = t.indexOf(g0.beatTimes[24])
+    expect(end).toBeGreaterThan(8)
+    for (let i = 8; i < end; i++) expect(t[i + 1] - t[i]).toBeGreaterThanOrEqual(0.3)
+    expect(song.grid.tempoMarkers.map((m) => m.atBeat)).toEqual([8, end])
   })
 
   it('applyRangeRetrack with placeStartMarker: false leaves no tempo marker at the start', () => {

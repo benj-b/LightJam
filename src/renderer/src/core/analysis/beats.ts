@@ -63,11 +63,12 @@ export function trackBeats(onset: Float32Array, hopSec: number, bpm: number): nu
 }
 
 /**
- * Beat tracking over [startSec, endSec) at a forced tempo. The first beat is the one closest to
- * `startSec` (the tracked chain is anchored on the range's strongest onsets), the last is < `endSec`.
- * Returns ascending times in seconds, [] for an empty range or a silent one.
+ * Beat chain tracked at a forced tempo around [startSec, endSec): it starts on the tracked beat
+ * closest to `startSec` (the chain is anchored on the range's strongest onsets), which may fall
+ * slightly before it, and stops before `endSec`. The analysis uses it to replace the grid's beat
+ * at a tempo segment start. Returns ascending times in seconds, [] for an empty or silent range.
  */
-export function trackBeatsInRange(
+export function trackBeatChain(
   onset: Float32Array,
   hopSec: number,
   bpm: number,
@@ -90,6 +91,21 @@ export function trackBeatsInRange(
     if (Math.abs(tracked[i] - startSec) < Math.abs(tracked[nearest] - startSec)) nearest = i
   }
   return tracked.slice(nearest).filter((t) => t < endSec)
+}
+
+/**
+ * Beat tracking over [startSec, endSec) at a forced tempo: every returned beat is >= `startSec`
+ * and < `endSec` (see `trackBeatChain`; a chain beat just before `startSec` is left out).
+ * Returns ascending times in seconds, [] for an empty range or a silent one.
+ */
+export function trackBeatsInRange(
+  onset: Float32Array,
+  hopSec: number,
+  bpm: number,
+  startSec: number,
+  endSec: number
+): number[] {
+  return trackBeatChain(onset, hopSec, bpm, startSec, endSec).filter((t) => t >= startSec)
 }
 
 /**
