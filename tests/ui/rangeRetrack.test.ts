@@ -119,3 +119,53 @@ describe('bar phase after a section re-track (final review, Task 4)', () => {
     expect(deps.store.getState().project).toEqual(before)
   })
 })
+
+describe('short bars left by an earlier re-track (re-review follow-up)', () => {
+  /** Ideal tracker: a beat every 60/bpm s from startSec. */
+  function idealDeps(): SectionTempoDeps {
+    const store = createProjectStore()
+    store.getState().setSong(song(), { name: 'a.wav', bytes: new Uint8Array(4) })
+    return {
+      store,
+      retrack: async (_a, bpm, startSec, endSec) => {
+        const out: number[] = []
+        for (let t = startSec; t < endSec - 1e-9; t += 60 / bpm) out.push(t)
+        return out
+      },
+      decode: async () => ({ samples: new Float32Array(10), sampleRate: 100 })
+    }
+  }
+
+  /** The bar lines after B are those of the original grid, from B's end on. */
+  function expectBarLinesAfter(deps: SectionTempoDeps): void {
+    const { grid } = deps.store.getState().project.song!
+    const c = sectionOf(deps, 'C')
+    const { bar, beatInBar } = barAt(grid, c.start)
+    expect(beatInBar).toBe(0)
+    for (let k = 0; k < 4; k++) expect(barStartBeat(grid, bar + k)).toBe(c.start + 4 * k)
+  }
+
+  it('120 → 100 → « Même tempo »: plain 4/4 bars again, no meter change inside or at the end of B', async () => {
+    const deps = idealDeps()
+    await setSectionTempo('B', 100, deps)
+    await setSectionTempoLikeSong('B', deps)
+    const b = sectionOf(deps, 'B')
+    expect(b.end - b.start).toBe(36)
+    expect(deps.store.getState().project.song!.grid.meters).toEqual([{ atBeat: 0, beatsPerBar: 4, denominator: 4 }])
+    expectBarLinesAfter(deps)
+  })
+
+  it('120 → 100 → 90: exactly one short bar of 3 beats, ending on the end of B', async () => {
+    const deps = idealDeps()
+    await setSectionTempo('B', 100, deps)
+    await setSectionTempo('B', 90, deps)
+    const b = sectionOf(deps, 'B')
+    expect(b.end - b.start).toBe(27)
+    expect(deps.store.getState().project.song!.grid.meters).toEqual([
+      { atBeat: 0, beatsPerBar: 4, denominator: 4 },
+      { atBeat: b.end - 3, beatsPerBar: 3, denominator: 4 },
+      { atBeat: b.end, beatsPerBar: 4, denominator: 4 }
+    ])
+    expectBarLinesAfter(deps)
+  })
+})

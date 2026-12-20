@@ -579,6 +579,18 @@ export function createProjectStore(initial?: Project): ProjectStore {
             p.song = retimed.song
             p.program = retimed.program
             const newEnd = startIdx + 1 + inner.length
+            // Meter changes inside the range (short bars of an earlier re-track) no longer fit its
+            // beats: the range keeps the meter in force at its start (a change on the start itself
+            // is kept). One at its end is dropped too when it only repeats that meter.
+            const grid = p.song!.grid
+            const own = grid.meters.filter((m) => m.atBeat <= startIdx).pop() ?? grid.meters[0]
+            const fits = grid.meters.filter(
+              (m) =>
+                m.atBeat <= startIdx ||
+                m.atBeat > newEnd ||
+                (m.atBeat === newEnd && (m.beatsPerBar !== own.beatsPerBar || m.denominator !== own.denominator))
+            )
+            grid.meters = fits.length > 0 ? fits : [own]
             if (endIdx < last) {
               // The bar lines after the range keep their beats: the first one at or after the
               // range end is put back on a bar line (a short bar ends there when needed).
