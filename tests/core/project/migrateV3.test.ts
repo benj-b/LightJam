@@ -64,10 +64,27 @@ describe('migration v2 -> v3', () => {
     p.members = [
       {
         id: 'k', name: 'K', instrument: 'guitare', position: { x: 0, y: 0, z: -1 }, rotationY: 0, sings: true,
-        second: { instrument: 'clavier', side: 'droite' },
+        second: { instrument: 'clavier', side: 'droite', sections: ['s1', 's3'] },
         look: { ...lookFromId('k'), body: 'femme', hair: 'queue', skin: 5, guitar: { shape: 'explorer', finish: 'noir' } }
       }
     ]
     expect(parseShow(serializeShow(p, null)).project.members).toEqual(p.members)
+  })
+
+  it('a second instrument without sections plays the main one everywhere (sections: [])', () => {
+    const raw = { ...v2(), schemaVersion: 3 } as Record<string, unknown>
+    const base = { position: { x: 0, y: 0, z: 0 }, rotationY: 0, sings: false, look: lookFromId('a1') }
+    raw.members = [
+      { id: 'a1', name: 'A', instrument: 'guitare', ...base, second: { instrument: 'clavier', side: 'gauche' } },
+      { id: 'b2', name: 'B', instrument: 'clavier', ...base, second: { instrument: 'basse', side: 'droite', sections: 's1' } },
+      {
+        id: 'c3', name: 'C', instrument: 'batterie', ...base,
+        second: { instrument: 'guitare', side: 'droite', sections: ['s1', 3, null, 's2', { id: 's4' }, 's1'] }
+      }
+    ]
+    const p = migrate(raw)
+    expect(p.members[0].second).toEqual({ instrument: 'clavier', side: 'gauche', sections: [] })
+    expect(p.members[1].second).toEqual({ instrument: 'basse', side: 'droite', sections: [] })
+    expect(p.members[2].second?.sections).toEqual(['s1', 's2'])
   })
 })

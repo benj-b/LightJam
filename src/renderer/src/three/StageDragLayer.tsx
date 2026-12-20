@@ -5,7 +5,8 @@ import type { Vec3 } from '@core/model/types'
 import { angleChanged, rayPlaneHit } from '@core/stage/placement'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
-import { micPlacement, secondInstrumentPlacement } from './figure/memberProps'
+import { micPlacement } from './figure/memberProps'
+import { secondInstrumentPlacement } from '@core/stage/memberSpots'
 import {
   createDragController,
   rotationKnobName,

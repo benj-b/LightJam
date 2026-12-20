@@ -13,7 +13,7 @@ import {
 import type { EnergyClass } from '@core/autoprog/energy'
 import { MOODS } from '@core/analysis/mood'
 import { createEmptyProject, VENUE_PRESETS } from '@core/model/defaults'
-import { beatToSeconds, constantGrid } from '@core/time/beatGrid'
+import { beatToSeconds, constantGrid, feltBeat } from '@core/time/beatGrid'
 import type { Song, Vec3 } from '@core/model/types'
 
 const guitar = (beat: number, energy: EnergyClass, free = false, sec?: number): Pose =>
@@ -276,5 +276,109 @@ describe('DanceContextTracker', () => {
       energyPerBeat: song.energyPerBeat.map((e, i) => (i >= 32 && i < 48 ? 0 : e))
     }
     expect(t.at(quiet, 40).energy).not.toBe('haute')
+  })
+
+  describe('playing context (felt beat, section, bar, kick)', () => {
+    function feelSong(): Song {
+      const grid = constantGrid(120, 40)
+      return {
+        kind: 'compo',
+        title: 't',
+        artist: null,
+        mood: 'agressif',
+        audioFileName: 'a.wav',
+        durationSec: 40,
+        grid: {
+          ...grid,
+          meters: [
+            { atBeat: 0, beatsPerBar: 4, denominator: 4 },
+            { atBeat: 48, beatsPerBar: 3, denominator: 4 }
+          ],
+          // ×½ from beat 16 to 32, back to ×1 after.
+          tempoMarkers: [
+            { id: 'f2', atBeat: 32, ratio: 1, kind: 'feel' },
+            { id: 'f1', atBeat: 16, ratio: 0.5, kind: 'feel' },
+            { id: 't', atBeat: 8, ratio: 2, kind: 'tempo' }
+          ]
+        },
+        sections: [
+          { id: 's2', name: 'Breakdown', kind: 'breakdown', start: 16, end: 32, free: false },
+          { id: 's1', name: 'Couplet', kind: 'couplet', start: 0, end: 16, free: false },
+          { id: 's3', name: 'Refrain', kind: 'refrain', start: 32, end: 56, free: false },
+          { id: 's4', name: 'Outro', kind: 'outro', start: 60, end: 70, free: true }
+        ],
+        energyPerBeat: Array(80).fill(0.5),
+        kicks: [1, 4, 17, 18.5, 40, 61],
+        mode: 'majeur',
+        genre: 'rock',
+        mainColor: { r: 1, g: 0, b: 0 },
+        mainColorCustom: false,
+        programSeed: 1,
+        baseBpm: 120
+      }
+    }
+
+    it('felt beat equals feltBeat, forward, backward and after jumps', () => {
+      const song = feelSong()
+      const t = new DanceContextTracker()
+      for (const b of [-3, 0, 5, 16, 17.5, 24, 31.99, 32, 40, 70, 12, 3, 66, -1, 25]) {
+        expect(t.at(song, b).felt).toBeCloseTo(feltBeat(song.grid, b), 12)
+      }
+    })
+
+    it('section id, kind, felt start and end, previous contiguous section', () => {
+      const song = feelSong()
+      const t = new DanceContextTracker()
+      expect(t.at(song, 20)).toMatchObject({
+        sectionId: 's2',
+        sectionKind: 'breakdown',
+        sectionFeltStart: 16,
+        sectionFeltEnd: 24,
+        prevSectionId: 's1',
+        felt: 18
+      })
+      expect(t.at(song, 40)).toMatchObject({ sectionId: 's3', sectionFeltStart: 24, sectionFeltEnd: 48, prevSectionId: 's2' })
+      expect(t.at(song, 2)).toMatchObject({ sectionId: 's1', sectionFeltStart: 0, prevSectionId: null })
+      // s4 starts after a gap: no previous section.
+      expect(t.at(song, 62)).toMatchObject({ sectionId: 's4', prevSectionId: null })
+      expect(t.at(song, 58)).toMatchObject({ sectionId: null, sectionKind: null, prevSectionId: null })
+    })
+
+    it('beats per bar of the meter in force', () => {
+      const song = feelSong()
+      const t = new DanceContextTracker()
+      expect(t.at(song, 10).beatsPerBar).toBe(4)
+      expect(t.at(song, 50).beatsPerBar).toBe(3)
+      expect(t.at(song, 47.9).beatsPerBar).toBe(4)
+    })
+
+    it('felt beats since the last kick, Infinity before the first one', () => {
+      const song = feelSong()
+      const t = new DanceContextTracker()
+      expect(t.at(song, 0.5).sinceKick).toBe(Infinity)
+      expect(t.at(song, 1).sinceKick).toBe(0)
+      expect(t.at(song, 3)).toMatchObject({ sinceKick: 2 })
+      // Half-time: 3 song beats after the kick at 17 are 1.5 felt beats.
+      expect(t.at(song, 20).sinceKick).toBeCloseTo(feltBeat(song.grid, 20) - feltBeat(song.grid, 18.5), 12)
+      expect(t.at(song, 18).sinceKick).toBeCloseTo(0.5, 12)
+      // Jumps both ways.
+      expect(t.at(song, 65).sinceKick).toBeCloseTo(4, 12)
+      expect(t.at(song, 4.1).sinceKick).toBeCloseTo(0.1, 12)
+      expect(t.at(song, 0).sinceKick).toBe(Infinity)
+      expect(t.at(song, 45).sinceKick).toBeCloseTo(5, 12)
+      expect(t.at(song, 45.05).sinceKick).toBeCloseTo(5.05, 12)
+    })
+
+    it('without a song: felt = beat, no section, no kick, 4 beats per bar', () => {
+      const t = new DanceContextTracker()
+      expect(t.at(null, 7.5)).toMatchObject({
+        felt: 7.5,
+        sectionId: null,
+        sectionKind: null,
+        prevSectionId: null,
+        beatsPerBar: 4,
+        sinceKick: Infinity
+      })
+    })
   })
 })

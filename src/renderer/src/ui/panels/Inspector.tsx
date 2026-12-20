@@ -317,7 +317,15 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
         ]}
         onChange={(v) =>
           update({
-            second: v === 'aucun' ? null : { instrument: v, side: member.second?.side ?? 'gauche' }
+            // A new second instrument is played in no section; changing it keeps the sections.
+            second:
+              v === 'aucun'
+                ? null
+                : {
+                    instrument: v,
+                    side: member.second?.side ?? 'gauche',
+                    sections: member.second?.sections ?? []
+                  }
           })
         }
       />
@@ -330,7 +338,7 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
             ['droite', 'Droite']
           ]}
           onChange={(side) => {
-            if (side !== member.second!.side) update({ second: { instrument: member.second!.instrument, side } })
+            if (side !== member.second!.side) update({ second: { ...member.second!, side } })
           }}
         />
       )}

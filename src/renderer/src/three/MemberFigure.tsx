@@ -22,16 +22,18 @@ import { StringInstrument, StringInstrumentOnStand } from './figure/Guitars'
 import { Limb, Rod } from './figure/Limb'
 import {
   bodyShapeProps,
-  handTargets,
   hipHeight,
   HEAD_CENTER_Y,
   HEAD_RADIUS,
   micPlacement,
-  mouthPosition,
+  mouthPosition
+} from './figure/memberProps'
+import {
+  handTargets,
   secondInstrumentPlacement,
   shoulderHeight,
   type Vec
-} from './figure/memberProps'
+} from '@core/stage/memberSpots'
 
 /** Head nod at headBob = 1, radians. */
 const HEAD_NOD = 0.28
