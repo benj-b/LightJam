@@ -11,6 +11,7 @@ import type {
   ParamId,
   Project,
   RGB,
+  SecondInstrument,
   Section,
   SectionKind,
   Song,
@@ -20,6 +21,7 @@ import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { EFFECTS } from '@core/effects/registry'
 import { MOODS } from '@core/analysis/mood'
 import { GENRES } from '@core/autoprog/genres'
+import { SECOND_INSTRUMENTS } from '@core/model/memberLook'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { angleChanged, wrapAngle } from '@core/stage/placement'
@@ -38,7 +40,10 @@ import {
 } from './fields'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, MOUNT_LABELS, ROLE_LABELS } from './labels'
+import { MemberLookFields } from './MemberLookFields'
 import './panels.css'
+
+type SecondChoice = SecondInstrument | 'aucun'
 
 const entries = <K extends string>(labels: Record<K, string>): [K, string][] =>
   Object.entries(labels) as [K, string][]
@@ -291,6 +296,43 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
         options={entries(INSTRUMENT_LABELS)}
         onChange={(instrument) => update({ instrument })}
       />
+      {member.instrument !== 'chant' && (
+        <label className="pn-check">
+          <input
+            type="checkbox"
+            checked={member.sings}
+            onChange={(e) => update({ sings: e.target.checked })}
+          />
+          <span>Chante aussi</span>
+        </label>
+      )}
+      <SelectField<SecondChoice>
+        label="Second instrument"
+        value={member.second?.instrument ?? 'aucun'}
+        options={[
+          ['aucun', 'Aucun'],
+          ...SECOND_INSTRUMENTS.filter((i) => i !== member.instrument).map(
+            (i): [SecondChoice, string] => [i, INSTRUMENT_LABELS[i]]
+          )
+        ]}
+        onChange={(v) =>
+          update({
+            second: v === 'aucun' ? null : { instrument: v, side: member.second?.side ?? 'gauche' }
+          })
+        }
+      />
+      {member.second && (
+        <SelectField<'gauche' | 'droite'>
+          label="Côté"
+          value={member.second.side}
+          options={[
+            ['gauche', 'Gauche'],
+            ['droite', 'Droite']
+          ]}
+          onChange={(side) => update({ second: { instrument: member.second!.instrument, side } })}
+        />
+      )}
+      <MemberLookFields member={member} />
       <h3 className="pn-heading">Position</h3>
       <PositionFields position={member.position} onCommit={(position) => update({ position })} />
       <h3 className="pn-heading">Orientation</h3>
