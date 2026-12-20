@@ -35,8 +35,11 @@ const floorFixture = (start: Vec3 = { x: 0, y: 0, z: 0 }): DragTarget => ({
 })
 
 /**
- * Fake deps: on a floor plane, client px → metres (x = px / 100, z = py / 100); on a hung
- * fixture's vertical plane, x = px / 100 and the pointer's y only changes the hit's height.
+ * Fake deps, with a simple perspective: one pixel covers less ground on planes nearer the
+ * camera. On a horizontal plane at height h (camera 4 m high), x = px / 100 · (4 − h) / 4 and
+ * z = py / 100 · (4 − h) / 4 (1 px = 1 cm on the floor). On a vertical plane z = c (camera at
+ * z = 10), x = px / 100 · (10 − c) / 13 (1 px = 1 cm at z = −3); the pointer's y only changes
+ * the hit's height.
  */
 interface Fake {
   deps: DragDeps
@@ -58,8 +61,12 @@ function fake(): Fake {
   const deps: DragDeps = {
     hit(cx: number, cy: number, plane: DragPlane): Vec3 | null {
       if (state.hitNull) return null
-      if (plane.normal.y === 1) return { x: cx / 100, y: plane.point.y, z: cy / 100 }
-      return { x: cx / 100, y: -cy / 100, z: plane.point.z }
+      if (plane.normal.y === 1) {
+        const k = (4 - plane.point.y) / 4
+        return { x: (cx / 100) * k, y: plane.point.y, z: (cy / 100) * k }
+      }
+      const k = (10 - plane.point.z) / 13
+      return { x: (cx / 100) * k, y: -cy / 100, z: plane.point.z }
     },
     stage: () => STAGE,
     select(target, additive, how) {
@@ -283,6 +290,30 @@ describe('createDragController', () => {
     expect(f.previews.at(-1)?.position).toEqual({ x: 2, y: 6, z: -3 })
     c.release()
     expect(f.commits).toEqual([[t, { x: 2, y: 6, z: -3 }, 0]])
+  })
+
+  it('floor item grabbed above its feet: moves with the grabbed point, at its own height', () => {
+    const f = fake()
+    const c = createDragController(f.deps)
+    const t = member()
+    // Grabbed at the chest, 2 m up: on that plane 100 px = 0.5 m (on the floor it would be 1 m).
+    c.press(t, 200, 300, false, { x: 0.1, y: 2, z: -2.05 })
+    c.move(300, 300)
+    expect(f.previews.at(-1)?.position).toEqual({ x: 0.5, y: 0, z: -2 })
+    c.move(300, 400)
+    c.release()
+    expect(f.commits).toEqual([[t, { x: 0.5, y: 0, z: -1.5 }, 0]])
+  })
+
+  it('hung fixture grabbed off its bar line: moves with the grabbed point; y and z unchanged', () => {
+    const f = fake()
+    const c = createDragController(f.deps)
+    const t = hungFixture()
+    // Grab point 2.6 m in front of the bar: on that vertical plane 100 px = 0.8 m.
+    c.press(t, 200, 300, false, { x: 1.05, y: 5.9, z: -0.4 })
+    c.move(300, 250)
+    c.release()
+    expect(f.commits).toEqual([[t, { x: 1.8, y: 6, z: -3 }, 0]])
   })
 
   it('floor items are clamped to the stage', () => {

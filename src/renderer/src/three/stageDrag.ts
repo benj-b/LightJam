@@ -36,7 +36,12 @@ export interface DragDeps {
 }
 
 export interface DragController {
-  press(target: DragTarget, clientX: number, clientY: number, shift: boolean): void
+  /**
+   * `grab`: point of the item under the pointer (world). The drag plane goes through it, so the
+   * grabbed point stays under the cursor; the item keeps its own y (and z when hung).
+   * Defaults to `target.start`.
+   */
+  press(target: DragTarget, clientX: number, clientY: number, shift: boolean, grab?: Vec3): void
   move(clientX: number, clientY: number): void
   /** Only while dragging a member; wheel up (deltaY < 0) = +1 step of 15°. */
   wheel(deltaY: number): void
@@ -115,10 +120,10 @@ export function createDragController(deps: DragDeps): DragController {
       return phase
     },
 
-    press(target, clientX, clientY, shift) {
+    press(target, clientX, clientY, shift, grab) {
       if (phase !== 'idle') return
       justDragged = false
-      const plane = dragPlane(target.item, target.start)
+      const plane = dragPlane(target.item, grab ?? target.start)
       g = {
         target,
         plane,

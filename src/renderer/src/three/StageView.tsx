@@ -160,7 +160,8 @@ export function StageView({
       },
       e.nativeEvent.clientX,
       e.nativeEvent.clientY,
-      e.nativeEvent.shiftKey
+      e.nativeEvent.shiftKey,
+      { x: e.point.x, y: e.point.y, z: e.point.z }
     )
   }, [])
   const pressFixture = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
@@ -176,7 +177,8 @@ export function StageView({
       },
       e.nativeEvent.clientX,
       e.nativeEvent.clientY,
-      e.nativeEvent.shiftKey
+      e.nativeEvent.shiftKey,
+      { x: e.point.x, y: e.point.y, z: e.point.z }
     )
   }, [])
   // Leaving the Scène tab mid-gesture cancels it (nothing written).

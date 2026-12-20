@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
+import type { Vec3 } from '@core/model/types'
 import { rayPlaneHit } from '@core/stage/placement'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
@@ -13,7 +14,8 @@ import {
 
 /** What the 3D view needs from the drag layer. */
 export interface StageDragApi {
-  press(target: DragTarget, clientX: number, clientY: number, shift: boolean): void
+  /** `grab`: world point of the item under the pointer (R3F `e.point`). */
+  press(target: DragTarget, clientX: number, clientY: number, shift: boolean, grab: Vec3): void
   /** Abandons the gesture in progress, if any (nothing written). */
   cancel(): void
   consumeJustDragged(): boolean
@@ -150,9 +152,9 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
     }
 
     apiRef.current = {
-      press(target, clientX, clientY, shift) {
+      press(target, clientX, clientY, shift, grab) {
         if (controller.phase !== 'idle') return
-        controller.press(target, clientX, clientY, shift)
+        controller.press(target, clientX, clientY, shift, grab)
         attach()
       },
       cancel: onAbort,
