@@ -1,6 +1,7 @@
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
 import { newId } from '../model/ids'
+import { leadGuitarist, leadSinger } from '../model/memberLook'
 import type {
   Beat,
   BeatGrid,
@@ -318,8 +319,8 @@ export function generateProgram(project: Project): Program {
   const classes = sectionEnergyClasses(song)
   const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
 
-  const singer = project.members.find((m) => m.instrument === 'chant')
-  const guitarist = project.members.find((m) => m.instrument === 'guitare')
+  const singer = leadSinger(project.members)
+  const guitarist = leadGuitarist(project.members)
   const douche =
     singer && sections.some((s) => s.kind === 'silence')
       ? (project.fixtures.find((f) => f.role === 'mobile-spot') ??

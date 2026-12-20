@@ -317,6 +317,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const m = p.members.find((x) => x.id === id)
           if (!m) return cancel()
           Object.assign(m, structuredClone(patch))
+          if (m.second && m.second.instrument === m.instrument) m.second = null
         })
       },
       removeMember: (id) => {

@@ -5,6 +5,8 @@ import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
 import { EFFECTS } from '@core/effects/registry'
 import { newId } from '@core/model/ids'
+import { randomLook } from '@core/model/memberLook'
+import { mulberry32 } from '@core/anim/dance'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
 import { KIT_LABELS } from '../dialogs/KitProposal'
@@ -136,7 +138,10 @@ function BandTab(): React.JSX.Element {
       name: name.trim() || INSTRUMENT_LABELS[instrument],
       instrument,
       position: memberSlot(st.project.stage, st.project.members, instrument),
-      rotationY: 0
+      rotationY: 0,
+      sings: false,
+      second: null,
+      look: randomLook(mulberry32(Math.floor(Math.random() * 0x100000000)), st.project.song?.genre ?? null)
     })
     setName('')
     uiStore.getState().select([{ kind: 'member', id }])

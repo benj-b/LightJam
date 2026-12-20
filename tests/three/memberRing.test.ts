@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Instrument, Member } from '@core/model/types'
 import { rotationHandleLayout, selectionRing } from '../../src/renderer/src/three/memberRing'
+import { lookFromId } from '@core/model/memberLook'
 
 const member = (instrument: Instrument, rotationY = 0): Member => ({
   id: 'M1',
   name: 'Léa',
   instrument,
   position: { x: 1, y: 0, z: -2 },
-  rotationY
+  rotationY,
+  sings: false,
+  second: null,
+  look: lookFromId('M1')
 })
 
 describe('selectionRing', () => {

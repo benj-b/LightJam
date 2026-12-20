@@ -5,6 +5,7 @@ import type { Song } from '../../src/renderer/src/core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
 import { serializeShow } from '@core/project/fileFormat'
 import { zipSync, strToU8 } from 'fflate'
+import { lookFromId } from '@core/model/memberLook'
 
 const api = {
   openShow: vi.fn(),
@@ -22,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('saveProject', () => {
   it('saves a project without a song; reopening it gives the same rig (final review I2)', async () => {
     const p = createEmptyProject('Ma scène')
-    p.members = [{ id: 'm1', name: 'Léa', instrument: 'chant', position: { x: 0, y: 0, z: -1 }, rotationY: 0 }]
+    p.members = [{ id: 'm1', name: 'Léa', instrument: 'chant', position: { x: 0, y: 0, z: -1 }, rotationY: 0, sings: false, second: null, look: lookFromId('x') }]
     projectStore.getState().loadFrom(p, null, null)
     projectStore.getState().applyKit('debutant')
     const rig = projectStore.getState().project
@@ -101,7 +102,7 @@ describe('openProject', () => {
   })
 
   it('shows the real message for a newer file or a missing audio (final review M2)', async () => {
-    const future = { ...createEmptyProject('x'), schemaVersion: 3 }
+    const future = { ...createEmptyProject('x'), schemaVersion: 4 }
     api.openShow.mockResolvedValue({
       path: 'x.show',
       bytes: zipSync({ 'project.json': strToU8(JSON.stringify(future)) })

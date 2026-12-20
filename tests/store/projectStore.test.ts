@@ -3,6 +3,7 @@ import { createProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { beatToSeconds, bpmAt, constantGrid, feltRatioAt } from '@core/time/beatGrid'
 import type { Clip, Song } from '@core/model/types'
+import { lookFromId } from '@core/model/memberLook'
 import { suggestedMainColor } from '@core/autoprog/genres'
 
 function makeSong(): Song {
@@ -645,5 +646,21 @@ describe('projectStore tempo markers (move, felt ratio, range re-tracking)', () 
     for (let t = g0.beatTimes[8]; t < g0.beatTimes[24] - 1e-9; t += 0.6) range.push(t)
     st.getState().applyRangeRetrack(8, 24, range, 100, { placeStartMarker: false })
     expect(st.getState().project.song!.grid.tempoMarkers.filter((m) => m.atBeat < 9 && m.kind === 'tempo')).toEqual([])
+  })
+})
+
+describe('member second instrument', () => {
+  it('changing the main instrument to the second one drops the second, in one undo entry', () => {
+    const st = createProjectStore()
+    st.getState().addMember({
+      id: 'm', name: 'M', instrument: 'guitare', position: { x: 0, y: 0, z: 0 }, rotationY: 0, sings: false,
+      second: { instrument: 'clavier', side: 'gauche' }, look: lookFromId('m')
+    })
+    st.getState().markSaved(null)
+    st.getState().updateMember('m', { instrument: 'clavier' })
+    expect(st.getState().project.members[0].second).toBeNull()
+    st.getState().undo()
+    expect(st.getState().project.members[0].instrument).toBe('guitare')
+    expect(st.getState().project.members[0].second?.instrument).toBe('clavier')
   })
 })

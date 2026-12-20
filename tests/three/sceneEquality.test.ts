@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Fixture, Member } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
+import { lookFromId } from '@core/model/memberLook'
 import {
   sameFixtureLook,
   sameMemberLook,
@@ -22,7 +23,10 @@ const member: Member = {
   name: 'Ana',
   instrument: 'chant',
   position: { x: 0, y: 0, z: -1 },
-  rotationY: 0
+  rotationY: 0,
+  sings: false,
+  second: null,
+  look: lookFromId('m1')
 }
 
 describe('sameFixtureLook', () => {
