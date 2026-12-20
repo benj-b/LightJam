@@ -28,6 +28,15 @@ function ctx(o: Partial<DanceContext> = {}): DanceContext {
     sectionFeltStart: 0,
     sectionFeltEnd: 1000,
     prevSectionId: null,
+    prevSectionKind: null,
+    prevEnergy: 'moyenne',
+    prevFree: false,
+    prevSectionFeltStart: 0,
+    prevBeatsPerBar: 4,
+    nextSectionId: null,
+    nextSectionKind: null,
+    nextEnergy: 'moyenne',
+    nextFree: false,
     beatsPerBar: 4,
     sinceKick: Infinity,
     ...o
@@ -153,7 +162,7 @@ describe('playingPose — drummer', () => {
     for (const t of [0.01, 0.05, 0.1]) expect(at(d, t).right[1]).toBeGreaterThan(crash)
     for (const t of [0.4, 0.45, 0.49]) expect(at(d, t).right[1]).toBeGreaterThan(hihat)
     // Section end (felt 16): hi-hat at 15.5, then the next section's crash at 16.
-    const end = { sectionFeltEnd: 16 }
+    const end = { sectionFeltEnd: 16, nextSectionId: 's2', nextSectionKind: 'couplet' as const }
     const lastHihat = at(d, 15.5, end).right[1]
     const nextCrash = at(d, 0).right[1]
     const endMid = at(d, 15.75, end).right[1]
@@ -161,6 +170,59 @@ describe('playingPose — drummer', () => {
     expect(endMid - nextCrash).toBeGreaterThanOrEqual(0.05)
     for (const t of [15.9, 15.95, 15.99]) expect(at(d, t, end).right[1]).toBeGreaterThan(nextCrash)
     for (const t of [15.51, 15.55, 15.6]) expect(at(d, t, end).right[1]).toBeGreaterThan(lastHihat)
+  })
+
+  it('the last eighth heads for the crash only when the next section starts with one (final review m4)', () => {
+    const xz = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[2] - b[2])
+    const crash = at(d, 0).right
+    const hihat = at(d, 1).right
+    const ride = at(d, 0, { free: true }).right
+    const last = (o: Partial<DanceContext>): readonly number[] =>
+      at(d, 15.99, { sectionFeltEnd: 16, ...o }).right
+    const next = { nextSectionId: 's2', nextSectionKind: 'couplet' as const }
+    expect(xz(last(next), crash)).toBeLessThan(0.01)
+    // Song end or gap: a plain hi-hat eighth.
+    expect(xz(last({}), hihat)).toBeLessThan(0.01)
+    // Free next section: toward the ride, where its slow swell starts.
+    expect(xz(last({ ...next, nextFree: true }), ride)).toBeLessThan(0.01)
+    // Next section played on the second instrument: no crash to reach.
+    const dk = member('batterie', { second: { instrument: 'clavier', side: 'gauche', sections: ['s2'] } })
+    const away = at(dk, 15.99, { sectionFeltEnd: 16, ...next }).right
+    expect(xz(away, hihat)).toBeLessThan(0.01)
+    // Strike rule toward the ride: lowest on the arrival, at least 5 cm above both hits halfway.
+    const mid = at(d, 15.75, { sectionFeltEnd: 16, ...next, nextFree: true }).right[1]
+    expect(mid - hihat[1]).toBeGreaterThanOrEqual(0.05)
+    expect(mid - ride[1]).toBeGreaterThanOrEqual(0.05)
+  })
+
+  it('a drummer back from his second instrument is seated at the kit for the opening crash (final review m3)', () => {
+    const dk = member('batterie', { second: { instrument: 'clavier', side: 'gauche', sections: ['s2'] } })
+    const inS2 = {
+      sectionId: 's2',
+      prevSectionId: 's1',
+      sectionFeltEnd: 16,
+      nextSectionId: 's3',
+      nextSectionKind: 'couplet' as const
+    }
+    // Leaves the second instrument over the last felt beat of the section before.
+    expect(at(dk, 0.5, inS2).atSecond).toBeCloseTo(0.5, 9)
+    expect(at(dk, 10, inS2).atSecond).toBe(1)
+    expect(at(dk, 15.5, inS2).atSecond).toBeCloseTo(0.5, 9)
+    const end = at(dk, 15.9999, inS2)
+    expect(end.atSecond).toBeLessThan(1e-6)
+    expect(Math.hypot(end.offset.x, end.offset.z)).toBeLessThan(1e-5)
+    // At the kit (seated: atSecond < 0.5) from the first instant of the section, crash struck.
+    const inS3 = { sectionId: 's3', prevSectionId: 's2' }
+    for (const t of [0, 0.25, 0.5, 1, 2]) {
+      const p = at(dk, t, inS3)
+      expect(p.atSecond).toBe(0)
+      expect(p.offset).toEqual({ x: 0, z: 0 })
+    }
+    expect(at(dk, 0, inS3).right).toEqual(at(d, 0).right)
+    // Staying on the second instrument (next one too), or a song end: no early return.
+    const both = member('batterie', { second: { instrument: 'clavier', side: 'gauche', sections: ['s2', 's3'] } })
+    expect(at(both, 15.9999, inS2).atSecond).toBe(1)
+    expect(at(dk, 15.9999, { ...inS2, nextSectionId: null, nextSectionKind: null }).atSecond).toBe(1)
   })
 
   it('free section: no strike, hands stay near their rest spots', () => {
@@ -322,6 +384,88 @@ describe('playingPose — singer', () => {
     expect(at(s, 4, { energy: 'moyenne', sectionKind: 'refrain' }).rightArmUp).toBe(0)
   })
 
+  it('high chorus: the right arm fades in over the first felt beat and out over the last (final review m1)', () => {
+    const o = { energy: 'haute' as const, sectionKind: 'refrain' as const, sectionFeltEnd: 32 }
+    expect(at(s, 0, o).rightArmUp).toBe(0)
+    expect(at(s, 31.9999, o).rightArmUp).toBeLessThan(1e-6)
+    expect(at(s, 4, o).rightArmUp).toBeCloseTo(1, 9)
+    let prevArm = at(s, 0, o).rightArmUp
+    let prevHand = at(s, 0, o).right
+    for (let t = 0.01; t < 32; t += 0.01) {
+      const p = at(s, t, o)
+      expect(Math.abs(p.rightArmUp - prevArm)).toBeLessThan(0.05)
+      expect(Math.hypot(...p.right.map((v, k) => v - prevHand[k]))).toBeLessThan(0.05)
+      prevArm = p.rightArmUp
+      prevHand = p.right
+    }
+  })
+
+  it('keeps roaming from one roaming section to the next, without going back to the stand (final review m2)', () => {
+    // A (felt 0–32, two 4-bar blocks) then B (felt 32–64), both roaming.
+    const a = {
+      sectionId: 'A',
+      sectionFeltEnd: 32,
+      nextSectionId: 'B',
+      nextSectionKind: 'refrain' as const,
+      nextEnergy: 'haute' as const
+    }
+    const b = {
+      sectionId: 'B',
+      sectionKind: 'refrain' as const,
+      energy: 'haute' as const,
+      sectionFeltStart: 32,
+      sectionFeltEnd: 64,
+      prevSectionId: 'A',
+      prevSectionKind: 'couplet' as const,
+      prevEnergy: 'moyenne' as const,
+      prevSectionFeltStart: 0,
+      prevBeatsPerBar: 4
+    }
+    const held = at(s, 20, a).offset
+    expect(Math.hypot(held.x, held.z)).toBeGreaterThan(0.05)
+    const end = at(s, 31.9999, a).offset
+    expect(end.x).toBeCloseTo(held.x, 6)
+    expect(end.z).toBeCloseTo(held.z, 6)
+    // B starts where A ended, then glides to its first block's target in 1 felt beat.
+    const start = at(s, 32, b).offset
+    expect(start.x).toBeCloseTo(held.x, 9)
+    expect(start.z).toBeCloseTo(held.z, 9)
+    const target = at(s, 40, b).offset
+    expect(at(s, 33, b).offset).toEqual(target)
+    const mid = at(s, 32.5, b).offset
+    expect(mid.x).toBeCloseTo((held.x + target.x) / 2, 9)
+    expect(mid.z).toBeCloseTo((held.z + target.z) / 2, 9)
+    // Back to the stand when the next section does not roam (low, free, silence, none).
+    for (const n of [
+      { nextEnergy: 'basse' as const },
+      { nextFree: true },
+      { nextSectionKind: 'silence' as const },
+      { nextSectionId: null, nextSectionKind: null }
+    ]) {
+      const o = at(s, 31.9999, { ...a, ...n }).offset
+      expect(Math.hypot(o.x, o.z)).toBeLessThan(1e-5)
+    }
+    // From a section that did not roam: from the stand.
+    const fromStand = at(s, 32, { ...b, prevEnergy: 'basse' }).offset
+    expect(fromStand).toEqual({ x: 0, z: 0 })
+  })
+
+  it('roams continuously through a real song (tracker), never jumping', () => {
+    const sg = song()
+    const t = new DanceContextTracker()
+    const out = newPlayingPose()
+    let prev: { x: number; z: number } | null = null
+    let away = 0
+    for (let b = 0; b < 80; b += 0.01) {
+      const p = playingPose({ member: s, ctx: t.at(sg, b), stage, seed: 7 }, out)
+      if (prev) expect(Math.hypot(p.offset.x - prev.x, p.offset.z - prev.z)).toBeLessThan(0.02)
+      prev = { x: p.offset.x, z: p.offset.z }
+      // Section boundaries (beats 16 and 48): still away from the stand.
+      if (Math.abs(b - 16) < 0.005 || Math.abs(b - 48) < 0.005) away += Math.hypot(p.offset.x, p.offset.z) > 0.01 ? 1 : 0
+    }
+    expect(away).toBe(2)
+  })
+
   it('a non-singer never takes the mic nor roams', () => {
     const p = at(member('guitare', { sings: true } as Partial<Member>), 9, { energy: 'haute' })
     expect(p.micInHand).toBe(false)
@@ -412,6 +556,16 @@ describe('playingPose — common', () => {
       expect(a.micInHand).toBe(false)
       expect(a.footDown).toBe(0)
       expect(a.offset).toEqual({ x: 0, z: 0 })
+    }
+  })
+
+  it('an unknown instrument (unvalidated file) rests like « autre », in and out of a section (final review m5)', () => {
+    const odd = member('xylophone' as Instrument)
+    const autre = member('autre')
+    for (const o of [{ sectionId: null, sectionKind: null }, {}]) {
+      const p = at(odd, 3, o)
+      expect(p.left).toEqual(at(autre, 3, o).left)
+      expect(p.right).toEqual(at(autre, 3, o).right)
     }
   })
 

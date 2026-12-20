@@ -1,4 +1,5 @@
-import type { Id, Instrument, Member, Stage } from '../model/types'
+import type { EnergyClass } from '../autoprog/energy'
+import type { Id, Instrument, Member, SectionKind, Stage } from '../model/types'
 import { handTargets, secondInstrumentPlacement, type Side } from '../stage/memberSpots'
 import { stageFront } from '../stage/placement'
 import { seededUnit, type DanceContext } from './dance'
@@ -60,18 +61,25 @@ export interface PlayingInput {
 // ---------------------------------------------------------------------------------------------
 // Constants (metres, felt beats)
 
-const INSTRUMENTS: readonly Instrument[] = [
-  'chant',
-  'guitare',
-  'basse',
-  'batterie',
-  'clavier',
-  'autre'
-]
+/**
+ * Whether each instrument is played seated (the drummer) or standing. Typed as a full record, so
+ * that its keys are exactly the `Instrument` union: an instrument added to (or removed from) the
+ * union fails to compile here instead of drifting from a hand-copied list.
+ */
+const SEATED: Record<Instrument, boolean> = {
+  chant: false,
+  guitare: false,
+  basse: false,
+  batterie: true,
+  clavier: false,
+  autre: false
+}
 /** Rest hands on each instrument (the drummer is seated, everyone else stands). */
 const REST = Object.fromEntries(
-  INSTRUMENTS.map((i) => [i, handTargets(i, i === 'batterie')])
+  (Object.keys(SEATED) as Instrument[]).map((i) => [i, handTargets(i, SEATED[i])])
 ) as Record<Instrument, { left: V3; right: V3 }>
+/** Rest hands of an instrument; « autre » for a value outside the union (unvalidated file). */
+const restOf = (i: Instrument): { left: V3; right: V3 } => REST[i] ?? REST.autre
 
 /**
  * Drum grips at the stroke instant (the sticks reach the drum / cymbal from there), all within
@@ -261,11 +269,17 @@ export function playedInstrument(
 // ---------------------------------------------------------------------------------------------
 // Gestures
 
+/**
+ * Drums. `last`: where the last eighth of the section travels to — the crash when the next
+ * section opens with one, the ride when it is a free one (its slow swell starts there), else the
+ * hi-hat (song end, gap, or the drummer leaving for his second instrument).
+ */
 function drums(
   c: Readonly<DanceContext>,
   u: number,
   uEnd: number,
   bpb: number,
+  last: V3,
   out: PlayingPose
 ): void {
   out.footDown = c.sinceKick >= 0 && c.sinceKick < KICK_HOLD ? 1 : 0
@@ -277,13 +291,13 @@ function drums(
     return
   }
   // Right hand: eighths on the hi-hat; the section's first stroke is on the crash, and the last
-  // eighth travels to the crash of the next section's first beat.
+  // eighth travels to where the next section starts (`last`).
   const prev = Math.floor(u * 2) / 2
   const next = Math.min(prev + 0.5, uEnd)
   stroke(
     out.right,
     prev === 0 ? CRASH : HIHAT,
-    next === uEnd ? CRASH : HIHAT,
+    next === uEnd ? last : HIHAT,
     (u - prev) / (next - prev),
     HIHAT_LIFT
   )
@@ -339,34 +353,65 @@ function roamTarget(seed: number, blockFelt: number, channel: number, span: numb
   return (2 * draw(seed, blockFelt, channel) - 1) * span
 }
 
+/** The singer roams in medium or high sections, not free, not silence. */
+function roamsIn(energy: EnergyClass, free: boolean, kind: SectionKind | null): boolean {
+  return (energy === 'moyenne' || energy === 'haute') && !free && kind !== null && kind !== 'silence'
+}
+
+/**
+ * Index of the roam block at `u`: one per ROAM_BLOCK_BARS bars from the section start, except
+ * that a block starting less than GLIDE before the section end is not started (the target before
+ * holds), so the section always ends on a reached target.
+ */
+function roamBlock(u: number, uEnd: number, block: number): number {
+  const j = Math.max(0, Math.floor(u / block))
+  return j > 0 && j * block > uEnd - GLIDE ? j - 1 : j
+}
+
+/**
+ * Singer. `fromRoam` / `toRoam`: the previous / next contiguous section is one where this singer
+ * roams too, so the roam carries on across the boundary (no return to the stand in between).
+ */
 function sing(
   c: Readonly<DanceContext>,
   u: number,
   uEnd: number,
   bpb: number,
   seed: number,
+  fromRoam: boolean,
+  toRoam: boolean,
   out: PlayingPose
 ): void {
   const rest = REST.chant
-  const roams =
-    (c.energy === 'moyenne' || c.energy === 'haute') && !c.free && c.sectionKind !== 'silence'
-  if (!roams) {
+  if (!roamsIn(c.energy, c.free, c.sectionKind)) {
     copyV(out.left, rest.left)
     copyV(out.right, rest.right)
     return
   }
   out.micInHand = true
   copyV(out.left, MIC_HAND)
-  // A new target every 4 felt bars, reached in GLIDE; back to the stand over the last GLIDE.
+  // A new target every 4 felt bars, reached in GLIDE. The first one is reached from the stand, or
+  // from the previous section's last target when the roam carries on; back to the stand over the
+  // last GLIDE unless it carries on into the next section.
   const block = ROAM_BLOCK_BARS * bpb
-  const j = Math.max(0, Math.floor(u / block))
+  const j = roamBlock(u, uEnd, block)
   const blockFelt = c.sectionFeltStart + j * block
   const tx = roamTarget(seed, blockFelt, CH_ROAM_X, ROAM_X)
   const tz = roamTarget(seed, blockFelt, CH_ROAM_Z, ROAM_Z)
-  const fx = j > 0 ? roamTarget(seed, blockFelt - block, CH_ROAM_X, ROAM_X) : 0
-  const fz = j > 0 ? roamTarget(seed, blockFelt - block, CH_ROAM_Z, ROAM_Z) : 0
+  let fx = 0
+  let fz = 0
+  if (j > 0) {
+    fx = roamTarget(seed, blockFelt - block, CH_ROAM_X, ROAM_X)
+    fz = roamTarget(seed, blockFelt - block, CH_ROAM_Z, ROAM_Z)
+  } else if (fromRoam) {
+    const prevBlock = ROAM_BLOCK_BARS * c.prevBeatsPerBar
+    const prevEnd = c.sectionFeltStart - c.prevSectionFeltStart
+    const lastFelt = c.prevSectionFeltStart + roamBlock(prevEnd, prevEnd, prevBlock) * prevBlock
+    fx = roamTarget(seed, lastFelt, CH_ROAM_X, ROAM_X)
+    fz = roamTarget(seed, lastFelt, CH_ROAM_Z, ROAM_Z)
+  }
   const t = smooth((u - j * block) / GLIDE)
-  const home = smooth((uEnd - u) / GLIDE)
+  const home = toRoam ? 1 : smooth((uEnd - u) / GLIDE)
   let ox = (fx + (tx - fx) * t) * home
   let oz = (fz + (tz - fz) * t) * home
   const r = Math.hypot(ox, oz)
@@ -376,12 +421,14 @@ function sing(
   }
   out.offset.x += ox
   out.offset.z += oz
-  // High chorus: right arm up on bar beats 0 and 2 (then down).
+  // High chorus: right arm up on bar beats 0 and 2 (then down), faded in over the first felt
+  // beat and out over the last one, so that it never snaps at the chorus boundaries.
   if (c.sectionKind === 'refrain' && c.energy === 'haute') {
     const bib = u - Math.floor(u / bpb) * bpb
     const even = Math.floor(bib / 2) * 2
     const d = Math.min(bib - even, Math.min(even + 2, bpb) - bib)
-    out.rightArmUp = d >= 1 ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * d)
+    const fade = smooth(u / GLIDE) * smooth((uEnd - u) / GLIDE)
+    out.rightArmUp = d >= 1 ? 0 : fade * (0.5 + 0.5 * Math.cos(Math.PI * d))
   }
   const a = out.rightArmUp
   setV(
@@ -392,19 +439,28 @@ function sing(
   )
 }
 
-/** Adds the glide between the main spot (0, 0) and the second instrument's spot. */
+/**
+ * Adds the glide between the main spot (0, 0) and the second instrument's spot, over the first
+ * felt beat of the section. A drummer going back to the kit leaves earlier, over the last felt
+ * beat of the section before: he is seated at the kit for the crash that opens the next one.
+ */
 function secondGlide(
   m: PlayingInput['member'],
   c: Readonly<DanceContext>,
   u: number,
+  uEnd: number,
   out: PlayingPose
 ): void {
   const second = m.second
   if (second === null) return
-  const from = playsSecond(m, c.prevSectionId) ? 1 : 0
+  const early = m.instrument === 'batterie'
   const to = playsSecond(m, c.sectionId) ? 1 : 0
+  // The early return is done by the time this section starts.
+  const from = playsSecond(m, c.prevSectionId) && !(early && to === 0) ? 1 : 0
   if (from === 0 && to === 0) return
-  const k = from + (to - from) * smooth(u / GLIDE)
+  let k = from + (to - from) * smooth(u / GLIDE)
+  if (early && to === 1 && c.nextSectionId !== null && !playsSecond(m, c.nextSectionId))
+    k *= smooth((uEnd - u) / GLIDE)
   out.atSecond = k
   const p = SECOND_SPOTS[second.side][m.instrument === 'batterie' ? 1 : 0]
   const reach = second.instrument === 'clavier' ? SECOND_KEYBOARD_REACH : SECOND_STAND_REACH
@@ -459,6 +515,12 @@ function clampOffset(
   o.z = dx * sin + dz * cos
 }
 
+/** Where the drummer's last eighth of the section goes (see `drums`). */
+function lastDrumStroke(m: PlayingInput['member'], c: Readonly<DanceContext>): V3 {
+  if (c.nextSectionId === null || playedInstrument(m, c.nextSectionId) !== 'batterie') return HIHAT
+  return c.nextFree ? RIDE : CRASH
+}
+
 /**
  * Playing pose of a member at the dance context. Outside every section (and without a song):
  * rest pose, hands on the main instrument. Fills `out` (no allocation) and returns it.
@@ -474,8 +536,9 @@ export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
   out.offset.z = 0
   if (c.sectionId === null) {
     out.instrument = m.instrument
-    copyV(out.left, REST[m.instrument].left)
-    copyV(out.right, REST[m.instrument].right)
+    const rest = restOf(m.instrument)
+    copyV(out.left, rest.left)
+    copyV(out.right, rest.right)
     return out
   }
   const played = playedInstrument(m, c.sectionId)
@@ -485,7 +548,7 @@ export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
   const bpb = c.beatsPerBar > 0 ? c.beatsPerBar : 4
   switch (played) {
     case 'batterie':
-      drums(c, u, uEnd, bpb, out)
+      drums(c, u, uEnd, bpb, lastDrumStroke(m, c), out)
       break
     case 'guitare':
     case 'basse':
@@ -496,13 +559,26 @@ export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
       if (played !== m.instrument) turnToSecondKeyboard(m, out)
       break
     case 'chant':
-      sing(c, u, uEnd, bpb, i.seed, out)
+      sing(
+        c,
+        u,
+        uEnd,
+        bpb,
+        i.seed,
+        c.prevSectionId !== null &&
+          playedInstrument(m, c.prevSectionId) === 'chant' &&
+          roamsIn(c.prevEnergy, c.prevFree, c.prevSectionKind),
+        c.nextSectionId !== null &&
+          playedInstrument(m, c.nextSectionId) === 'chant' &&
+          roamsIn(c.nextEnergy, c.nextFree, c.nextSectionKind),
+        out
+      )
       break
     default:
       copyV(out.left, REST.autre.left)
       copyV(out.right, REST.autre.right)
   }
-  secondGlide(m, c, u, out)
+  secondGlide(m, c, u, uEnd, out)
   clampOffset(m, i.stage, out.offset)
   return out
 }

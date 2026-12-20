@@ -103,8 +103,8 @@ export interface ProjectState {
   /**
    * Inserts a section of `kind` over [startBeat, endBeat) (see `insertSection`: neighbours
    * shortened, covered sections removed, named per kind) and generates the lights of that section
-   * only. One undo step. Returns the new section id, or null (nothing changed) when the range is
-   * shorter than one bar.
+   * only. The « Joue » choices follow the cut (see `inheritPlaysSecond`). One undo step. Returns
+   * the new section id, or null (nothing changed) when the range is shorter than one bar.
    */
   addSectionWithLights(startBeat: Beat, endBeat: Beat, kind: SectionKind): Id | null
   /** Generates the lights of one section only (see `generateSection`). One undo step. */
@@ -188,6 +188,19 @@ function placeTempoBoundaries(
   if (!hasEnd && followingBpm > 0 && Math.abs(followingBpm - bpm) > BPM_EPS)
     song.grid.tempoMarkers.push({ id: newId(), atBeat: section.end, ratio: followingBpm / base, kind: 'tempo' })
   song.grid.tempoMarkers.sort((a, b) => a.atBeat - b.atBeat)
+}
+
+/**
+ * The « Joue » choice follows a section cut: every member that plays its second instrument in
+ * all the `sources` sections (at least one) also plays it in `target`, a new section carved out
+ * of them, so that the cut changes nothing on stage.
+ */
+function inheritPlaysSecond(p: Project, sources: Id[], target: Id): void {
+  if (sources.length === 0) return
+  for (const m of p.members) {
+    const played = m.second?.sections
+    if (played && sources.every((id) => played.includes(id)) && !played.includes(target)) played.push(target)
+  }
 }
 
 function sameTarget(a: Track['target'], b: Track['target']): boolean {
@@ -461,6 +474,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
           sec.end = at
           sections.splice(i + 1, 0, right)
+          inheritPlaysSecond(p, [sec.id], right.id)
         })
       },
       removeSection: (id) => {
@@ -643,8 +657,18 @@ export function createProjectStore(initial?: Project): ProjectStore {
             return cancel()
           }
           // The new section is the first new id: a section cut in two gets its new id after it.
-          const before = new Set(song.sections.map((s) => s.id))
+          const old = song.sections
+          const before = new Set(old.map((s) => s.id))
           const fresh = sections.find((s) => !before.has(s.id))!
+          // « Joue » choices: the « (suite) » piece keeps those of the section it was cut from;
+          // the new section those common to every section it covers (it replaces their music).
+          for (const s of sections) {
+            if (before.has(s.id) || s === fresh) continue
+            const from = old.find((o) => o.start < s.start - BEAT_EPS && Math.abs(o.end - s.end) < BEAT_EPS)
+            if (from) inheritPlaysSecond(p, [from.id], s.id)
+          }
+          const covered = old.filter((o) => o.start < fresh.end - BEAT_EPS && o.end > fresh.start + BEAT_EPS)
+          inheritPlaysSecond(p, covered.map((o) => o.id), fresh.id)
           song.sections = sections
           p.program = structuredClone(generateSection(p, fresh.id))
           added = fresh.id

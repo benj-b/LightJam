@@ -727,3 +727,68 @@ describe('setMemberPlaysSecond (« Joue » per section)', () => {
     expect(sections(st)).toEqual(['B'])
   })
 })
+
+describe('« Joue » choice kept when a section is cut (final review I1)', () => {
+  /** Members: 'm' plays its second instrument in B, 'n' in A only, 'o' has no second instrument. */
+  function cutStore(): ReturnType<typeof songStore> {
+    const st = songStore()
+    const base = { position: { x: 0, y: 0, z: 0 }, rotationY: 0, sings: false }
+    st.getState().addMember({
+      ...base, id: 'm', name: 'M', instrument: 'guitare',
+      second: { instrument: 'clavier', side: 'gauche', sections: ['B'] }, look: lookFromId('m')
+    })
+    st.getState().addMember({
+      ...base, id: 'n', name: 'N', instrument: 'basse',
+      second: { instrument: 'guitare', side: 'droite', sections: ['A'] }, look: lookFromId('n')
+    })
+    st.getState().addMember({ ...base, id: 'o', name: 'O', instrument: 'chant', second: null, look: lookFromId('o') })
+    st.getState().markSaved(null)
+    return st
+  }
+  const plays = (st: ReturnType<typeof cutStore>, id: string): string[] | undefined =>
+    st.getState().project.members.find((m) => m.id === id)!.second?.sections
+
+  it('splitSection gives the new half to every member playing its second instrument in the cut section, in one undo step', () => {
+    const st = cutStore()
+    const before = st.getState().project
+    const p0 = st.getState().past.length
+    st.getState().splitSection(20)
+    const right = st.getState().project.song!.sections[2]
+    expect(right.name).toBe('B (suite)')
+    expect(plays(st, 'm')).toEqual(['B', right.id])
+    expect(plays(st, 'n')).toEqual(['A'])
+    expect(st.getState().project.members[2].second).toBeNull()
+    expect(st.getState().past.length - p0).toBe(1)
+    st.getState().undo()
+    expect(st.getState().project).toEqual(before)
+    expect(plays(st, 'm')).toEqual(['B'])
+  })
+
+  it('addSectionWithLights gives the « (suite) » piece and the inserted section the cut section choice, in one undo step', () => {
+    const st = cutStore()
+    const before = st.getState().project
+    const p0 = st.getState().past.length
+    const fresh = st.getState().addSectionWithLights(20, 28, 'solo')
+    expect(fresh).not.toBeNull()
+    const s = st.getState().project.song!.sections
+    expect(s.map((x) => [x.start, x.end])).toEqual([[0, 16], [16, 20], [20, 28], [28, 32], [32, 48]])
+    expect(s[1].id).toBe('B')
+    expect(s[2].id).toBe(fresh)
+    expect(s[3].name).toBe('B (suite)')
+    expect(plays(st, 'm')).toEqual(['B', s[3].id, fresh])
+    expect(plays(st, 'n')).toEqual(['A'])
+    expect(st.getState().past.length - p0).toBe(1)
+    st.getState().undo()
+    expect(st.getState().project).toEqual(before)
+  })
+
+  it('addSectionWithLights over two sections keeps the choice only where the whole range was played on the second instrument', () => {
+    const st = cutStore()
+    // [8, 24) covers the end of A and the start of B: 'm' played B only, 'n' A only.
+    const fresh = st.getState().addSectionWithLights(8, 24, 'solo')!
+    const s = st.getState().project.song!.sections
+    expect(s.map((x) => x.id)).toEqual(['A', fresh, 'B', 'C'])
+    expect(plays(st, 'm')).toEqual(['B'])
+    expect(plays(st, 'n')).toEqual(['A'])
+  })
+})

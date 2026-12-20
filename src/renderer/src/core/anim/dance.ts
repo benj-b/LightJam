@@ -282,6 +282,25 @@ export interface DanceContext {
   sectionFeltEnd: number
   /** Section ending where this one starts (in start order), null after a gap or for the first. */
   prevSectionId: Id | null
+  /** Kind, energy class and free flag of `prevSectionId` (null, 'moyenne', false without one). */
+  prevSectionKind: SectionKind | null
+  prevEnergy: EnergyClass
+  prevFree: boolean
+  /**
+   * Felt beat of the start of `prevSectionId`, and the beats per bar in force at its end (0 and 4
+   * without one): enough to find where its last moves ended.
+   */
+  prevSectionFeltStart: number
+  prevBeatsPerBar: number
+  /**
+   * Section starting where this one ends (in start order), null before a gap, for the last one
+   * and outside every section; its kind, energy class and free flag (null, 'moyenne', false
+   * without one).
+   */
+  nextSectionId: Id | null
+  nextSectionKind: SectionKind | null
+  nextEnergy: EnergyClass
+  nextFree: boolean
   /** Beats per bar of the meter in force (4 without a usable grid). */
   beatsPerBar: number
   /** Felt beats since the last kick at or before the playhead (`song.kicks`), Infinity before the first. */
@@ -318,6 +337,15 @@ export class DanceContextTracker {
     sectionFeltStart: 0,
     sectionFeltEnd: Infinity,
     prevSectionId: null,
+    prevSectionKind: null,
+    prevEnergy: 'moyenne',
+    prevFree: false,
+    prevSectionFeltStart: 0,
+    prevBeatsPerBar: 4,
+    nextSectionId: null,
+    nextSectionKind: null,
+    nextEnergy: 'moyenne',
+    nextFree: false,
     beatsPerBar: 4,
     sinceKick: Infinity
   }
@@ -345,7 +373,7 @@ export class DanceContextTracker {
       c.sectionKind = null
       c.sectionFeltStart = 0
       c.sectionFeltEnd = Infinity
-      c.prevSectionId = null
+      this.setNeighbours(null, null, null)
       c.beatsPerBar = 4
       c.sinceKick = Infinity
       return c
@@ -364,11 +392,32 @@ export class DanceContextTracker {
     c.sectionFeltStart = s ? this.feltOf(s.start) : 0
     c.sectionFeltEnd = s ? this.feltOf(s.end) : Infinity
     const prev = i > 0 ? this.sections[i - 1] : null
-    c.prevSectionId = s && prev && prev.end >= s.start - 1e-9 ? prev.id : null
+    const next = i >= 0 && i + 1 < this.sections.length ? this.sections[i + 1] : null
+    this.setNeighbours(
+      s && prev && prev.end >= s.start - 1e-9 ? prev : null,
+      s && next && next.start <= s.end + 1e-9 ? next : null,
+      usable ? g : null
+    )
     c.beatsPerBar = usable ? beatsPerBarAt(g, beat) : 4
     const k = this.kickAt(song.kicks, beat)
     c.sinceKick = k >= 0 ? c.felt - this.feltOf(song.kicks[k]) : Infinity
     return c
+  }
+
+  /** Previous / next contiguous sections (null: none); `grid` null without a usable grid. */
+  private setNeighbours(prev: Section | null, next: Section | null, grid: Song['grid'] | null): void {
+    const c = this.ctx
+    c.prevSectionId = prev ? prev.id : null
+    c.prevSectionKind = prev ? prev.kind : null
+    c.prevEnergy = prev ? (this.classes[prev.id] ?? 'moyenne') : 'moyenne'
+    c.prevFree = prev ? prev.free : false
+    c.prevSectionFeltStart = prev ? this.feltOf(prev.start) : 0
+    // The meter in force during its last beat (a meter change usually starts the next section).
+    c.prevBeatsPerBar = prev && grid ? beatsPerBarAt(grid, Math.max(prev.start, prev.end - 1)) : 4
+    c.nextSectionId = next ? next.id : null
+    c.nextSectionKind = next ? next.kind : null
+    c.nextEnergy = next ? (this.classes[next.id] ?? 'moyenne') : 'moyenne'
+    c.nextFree = next ? next.free : false
   }
 
   /** Same rules as `feltBeat`, prepared once per song so that the per-frame path allocates nothing. */

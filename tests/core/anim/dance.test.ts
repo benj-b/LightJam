@@ -344,6 +344,49 @@ describe('DanceContextTracker', () => {
       expect(t.at(song, 58)).toMatchObject({ sectionId: null, sectionKind: null, prevSectionId: null })
     })
 
+    it('neighbour sections: kind, energy, free, felt start and bar of the previous one; the next contiguous one', () => {
+      const song = feelSong()
+      const t = new DanceContextTracker()
+      expect(t.at(song, 20)).toMatchObject({
+        prevSectionKind: 'couplet',
+        prevEnergy: 'moyenne',
+        prevFree: false,
+        prevSectionFeltStart: 0,
+        prevBeatsPerBar: 4,
+        nextSectionId: 's3',
+        nextSectionKind: 'refrain',
+        nextEnergy: 'moyenne',
+        nextFree: false
+      })
+      expect(t.at(song, 40)).toMatchObject({ prevSectionKind: 'breakdown', prevSectionFeltStart: 16 })
+      const none = {
+        prevSectionKind: null,
+        prevEnergy: 'moyenne',
+        prevFree: false,
+        prevSectionFeltStart: 0,
+        prevBeatsPerBar: 4
+      }
+      expect(t.at(song, 2)).toMatchObject({ ...none, nextSectionId: 's2' })
+      // s3 ends before a gap: no next section.
+      expect(t.at(song, 40)).toMatchObject({ nextSectionId: null, nextSectionKind: null, nextFree: false })
+      const noNext = { nextSectionId: null, nextSectionKind: null, nextEnergy: 'moyenne', nextFree: false }
+      expect(t.at(song, 62)).toMatchObject({ ...none, ...noNext })
+      expect(t.at(song, 58)).toMatchObject({ ...none, ...noNext })
+      expect(new DanceContextTracker().at(null, 3)).toMatchObject({ ...none, ...noNext })
+      // s3 stretched to s4 (free outro, forced low), its last bars in 3/4.
+      const joined = feelSong()
+      joined.sections[2].end = 60
+      const u = new DanceContextTracker()
+      expect(u.at(joined, 40)).toMatchObject({ nextSectionId: 's4', nextSectionKind: 'outro', nextEnergy: 'basse', nextFree: true })
+      expect(u.at(joined, 62)).toMatchObject({
+        prevSectionId: 's3',
+        prevSectionKind: 'refrain',
+        prevSectionFeltStart: 24,
+        prevBeatsPerBar: 3,
+        nextSectionId: null
+      })
+    })
+
     it('beats per bar of the meter in force', () => {
       const song = feelSong()
       const t = new DanceContextTracker()
