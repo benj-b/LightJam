@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { beatToSeconds, bpmAt, constantGrid, feltRatioAt } from '@core/time/beatGrid'
-import type { Clip, Song } from '@core/model/types'
+import type { Clip, Member, Song } from '@core/model/types'
 import { lookFromId } from '@core/model/memberLook'
 import { suggestedMainColor } from '@core/autoprog/genres'
 
@@ -662,5 +662,68 @@ describe('member second instrument', () => {
     st.getState().undo()
     expect(st.getState().project.members[0].instrument).toBe('guitare')
     expect(st.getState().project.members[0].second?.instrument).toBe('clavier')
+  })
+})
+
+describe('setMemberPlaysSecond (« Joue » per section)', () => {
+  function bandStore(second: Member['second']) {
+    const st = songStore()
+    st.getState().addMember({
+      id: 'm', name: 'M', instrument: 'guitare', position: { x: 0, y: 0, z: 0 }, rotationY: 0, sings: false,
+      second, look: lookFromId('m')
+    })
+    st.getState().markSaved(null)
+    return st
+  }
+  const sections = (st: ReturnType<typeof bandStore>): string[] | undefined =>
+    st.getState().project.members[0].second?.sections
+
+  it('true adds the section once (idempotent), false removes it; one undo entry each', () => {
+    const st = bandStore({ instrument: 'clavier', side: 'gauche', sections: [] })
+    const p0 = st.getState().past.length
+    const past = (): number => st.getState().past.length - p0
+    st.getState().setMemberPlaysSecond('m', 'B', true)
+    expect(sections(st)).toEqual(['B'])
+    expect(past()).toBe(1)
+    expect(st.getState().dirty).toBe(true)
+    st.getState().setMemberPlaysSecond('m', 'B', true)
+    expect(sections(st)).toEqual(['B'])
+    expect(past()).toBe(1)
+    st.getState().setMemberPlaysSecond('m', 'A', true)
+    expect(sections(st)).toEqual(['B', 'A'])
+    expect(past()).toBe(2)
+    st.getState().setMemberPlaysSecond('m', 'B', false)
+    expect(sections(st)).toEqual(['A'])
+    expect(past()).toBe(3)
+    st.getState().setMemberPlaysSecond('m', 'B', false)
+    expect(sections(st)).toEqual(['A'])
+    expect(past()).toBe(3)
+    st.getState().undo()
+    expect(sections(st)).toEqual(['B', 'A'])
+    st.getState().undo()
+    expect(sections(st)).toEqual(['B'])
+    st.getState().undo()
+    expect(sections(st)).toEqual([])
+  })
+
+  it('is a no-op without a second instrument, for an unknown member or an unknown section', () => {
+    const st = bandStore(null)
+    const p0 = st.getState().past.length
+    st.getState().setMemberPlaysSecond('m', 'B', true)
+    expect(st.getState().project.members[0].second).toBeNull()
+    st.getState().setMemberPlaysSecond('nobody', 'B', true)
+    expect(st.getState().past.length).toBe(p0)
+    expect(st.getState().dirty).toBe(false)
+    const st2 = bandStore({ instrument: 'clavier', side: 'gauche', sections: [] })
+    st2.getState().setMemberPlaysSecond('m', 'gone', true)
+    expect(sections(st2)).toEqual([])
+    expect(st2.getState().past.length).toBe(p0)
+    expect(st2.getState().dirty).toBe(false)
+  })
+
+  it('false still removes a section id that no longer exists', () => {
+    const st = bandStore({ instrument: 'clavier', side: 'gauche', sections: ['gone', 'B'] })
+    st.getState().setMemberPlaysSecond('m', 'gone', false)
+    expect(sections(st)).toEqual(['B'])
   })
 })

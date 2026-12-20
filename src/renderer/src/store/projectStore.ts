@@ -36,6 +36,12 @@ export interface ProjectState {
   addMember(m: Member): void
   updateMember(id: Id, patch: Partial<Member>): void
   removeMember(id: Id): void
+  /**
+   * « Joue » of a section: whether the member plays its second instrument there (adds or removes
+   * the section in `second.sections`). One undo step; nothing when the member has no second
+   * instrument, when nothing changes, or (to add) when the song has no such section.
+   */
+  setMemberPlaysSecond(memberId: Id, sectionId: Id, second: boolean): void
   addFixture(typeId: FixtureTypeId, position: Vec3): Id
   updateFixture(id: Id, patch: Partial<Fixture>): void
   removeFixture(id: Id): void
@@ -318,6 +324,20 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!m) return cancel()
           Object.assign(m, structuredClone(patch))
           if (m.second && m.second.instrument === m.instrument) m.second = null
+        })
+      },
+      setMemberPlaysSecond: (memberId, sectionId, second) => {
+        mutate((p) => {
+          const m = p.members.find((x) => x.id === memberId)
+          if (!m?.second) return cancel()
+          const has = m.second.sections.includes(sectionId)
+          if (has === second) return cancel()
+          if (second) {
+            if (!p.song?.sections.some((s) => s.id === sectionId)) return cancel()
+            m.second.sections.push(sectionId)
+          } else {
+            m.second.sections = m.second.sections.filter((s) => s !== sectionId)
+          }
         })
       },
       removeMember: (id) => {
