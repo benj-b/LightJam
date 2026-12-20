@@ -56,6 +56,34 @@ describe('sameMemberLook', () => {
     expect(sameMemberLook(member, { ...member, instrument: 'basse' })).toBe(false)
     expect(sameMemberLook(member, { ...member, position: { x: 0, y: 0, z: -2 } })).toBe(false)
   })
+
+  it('is true for a structurally equal copy of look, sings and second', () => {
+    const withSecond: Member = {
+      ...member,
+      sings: true,
+      second: { instrument: 'clavier', side: 'gauche' }
+    }
+    expect(sameMemberLook(withSecond, structuredClone(withSecond))).toBe(true)
+  })
+
+  it('detects look, « chante aussi » and second-instrument changes', () => {
+    const base: Member = { ...member, second: { instrument: 'clavier', side: 'gauche' } }
+    expect(sameMemberLook(base, { ...base, look: { ...base.look, hair: 'long' } })).toBe(false)
+    expect(
+      sameMemberLook(base, {
+        ...base,
+        look: { ...base.look, guitar: { ...base.look.guitar, finish: 'noir' } }
+      })
+    ).toBe(false)
+    expect(sameMemberLook(base, { ...base, sings: true })).toBe(false)
+    expect(sameMemberLook(base, { ...base, second: null })).toBe(false)
+    expect(
+      sameMemberLook(base, { ...base, second: { instrument: 'clavier', side: 'droite' } })
+    ).toBe(false)
+    expect(sameMemberLook(base, { ...base, second: { instrument: 'basse', side: 'gauche' } })).toBe(
+      false
+    )
+  })
 })
 
 describe('sameVenueInputs', () => {

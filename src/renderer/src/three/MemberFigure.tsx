@@ -2,7 +2,7 @@ import { memo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { Outlines } from '@react-three/drei'
-import type { Instrument, Member } from '@core/model/types'
+import type { Instrument, Member, MemberLook } from '@core/model/types'
 import {
   hashString,
   musicianPose,
@@ -16,23 +16,35 @@ import { SELECTION_COLOR } from './FixtureModel'
 import { sameMemberLook } from './sceneEquality'
 import { isRotationKnob, stageObjectName } from './stageDrag'
 import { selectionRing } from './memberRing'
+import { Beard, FemaleShape, Hair } from './figure/FigureLook'
+import { lookMaterials } from './figure/materialCache'
+import { StringInstrument, StringInstrumentOnStand } from './figure/Guitars'
+import { Limb, Rod } from './figure/Limb'
+import {
+  bodyShapeProps,
+  handTargets,
+  hipHeight,
+  HEAD_CENTER_Y,
+  HEAD_RADIUS,
+  micPlacement,
+  mouthPosition,
+  secondInstrumentPlacement,
+  shoulderHeight,
+  type Vec
+} from './figure/memberProps'
 
-const CLOTHES = ['#2b2f3a', '#3a2328', '#1f3340', '#33302a', '#2a3a2c', '#402c3c']
 /** Head nod at headBob = 1, radians. */
 const HEAD_NOD = 0.28
 /** Smaller bounce where the hands must stay near a fixed stand (keyboard, mic). */
 const LIFT_SCALE: Partial<Record<Instrument, number>> = { clavier: 0.3, chant: 0.6 }
+/** Bounce of a member who also sings, at most (the mouth stays near the mic). */
+const SINGER_LIFT = 0.6
 
-// Shared materials (flat shading for a stylised low-poly look).
-const skin = new THREE.MeshStandardMaterial({ color: '#b48b73', roughness: 0.7, flatShading: true })
-const trousers = new THREE.MeshStandardMaterial({
-  color: '#1b1e26',
-  roughness: 0.9,
-  flatShading: true
-})
+// Shared hardware materials (look colours come from the material cache).
 const shoes = new THREE.MeshStandardMaterial({ color: '#0e0e10', roughness: 0.6 })
 const chrome = new THREE.MeshStandardMaterial({ color: '#c9ccd2', metalness: 0.9, roughness: 0.25 })
 const blackPlastic = new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.5 })
+const grille = new THREE.MeshStandardMaterial({ color: '#4a4c52', metalness: 0.6, roughness: 0.5 })
 const cymbal = new THREE.MeshStandardMaterial({ color: '#c9a227', metalness: 0.9, roughness: 0.3 })
 const drumShell = new THREE.MeshStandardMaterial({
   color: '#7a1020',
@@ -40,142 +52,98 @@ const drumShell = new THREE.MeshStandardMaterial({
   roughness: 0.3
 })
 const drumHead = new THREE.MeshStandardMaterial({ color: '#e8e4da', roughness: 0.6 })
-const neckWood = new THREE.MeshStandardMaterial({ color: '#3b2414', roughness: 0.6 })
 const keysWhite = new THREE.MeshStandardMaterial({ color: '#efefea', roughness: 0.4 })
-const guitarBody = new THREE.MeshStandardMaterial({
-  color: '#a8521c',
-  metalness: 0.1,
-  roughness: 0.25
-})
-const bassBody = new THREE.MeshStandardMaterial({
-  color: '#1e3a8a',
-  metalness: 0.1,
-  roughness: 0.25
-})
-const clothesMaterials = CLOTHES.map(
-  (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, flatShading: true })
-)
 const ringMaterial = new THREE.MeshBasicMaterial({ color: SELECTION_COLOR, toneMapped: false })
 
 const noRaycast = (): void => {}
 
-/** Capsule limb between two points of the figure's local frame. */
-function Limb({
-  from,
-  to,
-  radius,
-  material,
-  castShadow
-}: {
-  from: [number, number, number]
-  to: [number, number, number]
-  radius: number
-  material: THREE.Material
-  castShadow?: boolean
-}): React.JSX.Element {
-  const a = new THREE.Vector3(...from)
-  const b = new THREE.Vector3(...to)
-  const d = b.clone().sub(a)
-  const length = Math.max(0.001, d.length() - radius * 2)
-  const position = a.add(b).multiplyScalar(0.5)
-  const quaternion = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    d.normalize()
-  )
+/** Keyboard on its X stand, centred on the origin; the player stands on its -z side. */
+function KeyboardModel(): React.JSX.Element {
   return (
-    <mesh position={position} quaternion={quaternion} material={material} castShadow={castShadow}>
-      <capsuleGeometry args={[radius, length, 3, 8]} />
-    </mesh>
+    <group>
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * 0.35, 0.45, 0]} rotation-x={s * 0.5} material={blackPlastic}>
+          <boxGeometry args={[0.04, 0.95, 0.04]} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.92, 0]} material={blackPlastic}>
+        <boxGeometry args={[1.05, 0.08, 0.32]} />
+      </mesh>
+      <mesh position={[0, 0.965, -0.06]} material={keysWhite}>
+        <boxGeometry args={[0.95, 0.012, 0.14]} />
+      </mesh>
+    </group>
   )
 }
 
-type Vec = [number, number, number]
-
-/** Hand positions per instrument (figure frame: facing +z, its left hand toward +x). */
-function handTargets(instrument: Instrument, seated: boolean): { left: Vec; right: Vec } {
-  const shoulderY = seated ? 1.0 : 1.42
-  switch (instrument) {
-    case 'guitare':
-    case 'basse':
-      return { left: [0.36, 1.26, 0.22], right: [-0.12, 1.0, 0.24] }
-    case 'clavier':
-      return { left: [0.22, 0.98, 0.4], right: [-0.22, 0.98, 0.4] }
-    case 'batterie':
-      return { left: [0.22, 0.82, 0.42], right: [-0.24, 0.82, 0.4] }
-    case 'chant':
-      return { left: [0.08, 1.45, 0.3], right: [-0.26, shoulderY - 0.55, 0.06] }
-    default:
-      return { left: [0.27, shoulderY - 0.62, 0.02], right: [-0.27, shoulderY - 0.62, 0.02] }
-  }
+/** Microphone on a straight stand or a boom, its grille just in front of the mouth. */
+function Microphone({
+  kind,
+  base,
+  mouth
+}: {
+  kind: 'stand' | 'boom'
+  base: Vec
+  mouth: Vec
+}): React.JSX.Element {
+  const head = new THREE.Vector3(mouth[0], mouth[1] - 0.01, mouth[2] + 0.075)
+  const top = new THREE.Vector3(
+    base[0],
+    kind === 'boom' ? mouth[1] + 0.22 : mouth[1] - 0.14,
+    base[2]
+  )
+  const toTop = top.clone().sub(head).normalize()
+  const tail = head.clone().addScaledVector(toTop, 0.13)
+  const v = (p: THREE.Vector3): Vec => [p.x, p.y, p.z]
+  const counterweight = top.clone().addScaledVector(toTop, 0.16)
+  return (
+    <group>
+      <mesh position={[base[0], 0.012, base[2]]} material={blackPlastic}>
+        <cylinderGeometry args={[0.14, 0.15, 0.024, 16]} />
+      </mesh>
+      <Rod from={[base[0], 0, base[2]]} to={v(top)} radius={0.011} material={chrome} />
+      {kind === 'boom' ? (
+        <>
+          <Rod from={v(counterweight)} to={v(tail)} radius={0.009} material={chrome} />
+          <mesh position={v(counterweight)} material={blackPlastic}>
+            <cylinderGeometry args={[0.03, 0.03, 0.07, 8]} />
+          </mesh>
+        </>
+      ) : (
+        <Rod from={v(top)} to={v(tail)} radius={0.008} material={chrome} />
+      )}
+      <Limb from={v(head)} to={v(tail)} radius={0.02} material={blackPlastic} />
+      <mesh position={v(head)} material={grille}>
+        <icosahedronGeometry args={[0.027, 1]} />
+      </mesh>
+    </group>
+  )
 }
 
-function InstrumentModel({ instrument }: { instrument: Instrument }): React.JSX.Element | null {
+/** Main instrument; guitar and bass use the member's model and finish. */
+function InstrumentModel({
+  instrument,
+  look
+}: {
+  instrument: Instrument
+  look: MemberLook
+}): React.JSX.Element | null {
   switch (instrument) {
     case 'chant':
-      return (
-        <group position={[0, 0, 0.38]}>
-          <mesh position={[0, 0.012, 0]} material={blackPlastic}>
-            <cylinderGeometry args={[0.15, 0.16, 0.024, 16]} />
-          </mesh>
-          <mesh position={[0, 0.74, 0]} material={chrome}>
-            <cylinderGeometry args={[0.011, 0.011, 1.46, 6]} />
-          </mesh>
-          <mesh position={[0, 1.5, -0.08]} rotation-x={-0.9} material={chrome}>
-            <cylinderGeometry args={[0.008, 0.008, 0.22, 6]} />
-          </mesh>
-          <mesh position={[0, 1.56, -0.17]} rotation-x={-0.9} material={blackPlastic}>
-            <capsuleGeometry args={[0.022, 0.09, 3, 8]} />
-          </mesh>
-        </group>
-      )
+      return <Microphone kind="stand" base={[0, 0, 0.38]} mouth={mouthPosition(false)} />
     case 'guitare':
     case 'basse': {
-      const bass = instrument === 'basse'
-      const neck = bass ? 0.78 : 0.56
+      const model = instrument === 'basse' ? look.bass : look.guitar
       return (
         <group position={[-0.04, 1.08, 0.19]} rotation-z={0.45}>
-          <mesh
-            position={[-0.1, -0.02, 0]}
-            rotation-x={Math.PI / 2}
-            material={bass ? bassBody : guitarBody}
-          >
-            <cylinderGeometry args={[0.17, 0.17, 0.06, 18]} />
-          </mesh>
-          <mesh
-            position={[0.08, 0.0, 0]}
-            rotation-x={Math.PI / 2}
-            material={bass ? bassBody : guitarBody}
-          >
-            <cylinderGeometry args={[0.12, 0.12, 0.06, 18]} />
-          </mesh>
-          <mesh position={[0.2 + neck / 2, 0, 0.01]} material={neckWood}>
-            <boxGeometry args={[neck, 0.05, 0.03]} />
-          </mesh>
-          <mesh position={[0.24 + neck, 0, 0.01]} material={blackPlastic}>
-            <boxGeometry args={[0.14, 0.07, 0.025]} />
-          </mesh>
+          <StringInstrument shape={model.shape} finish={model.finish} />
         </group>
       )
     }
     case 'clavier':
       return (
         <group position={[0, 0, 0.45]}>
-          {[-1, 1].map((s) => (
-            <mesh
-              key={s}
-              position={[s * 0.35, 0.45, 0]}
-              rotation-x={s * 0.5}
-              material={blackPlastic}
-            >
-              <boxGeometry args={[0.04, 0.95, 0.04]} />
-            </mesh>
-          ))}
-          <mesh position={[0, 0.92, 0]} material={blackPlastic}>
-            <boxGeometry args={[1.05, 0.08, 0.32]} />
-          </mesh>
-          <mesh position={[0, 0.965, -0.06]} material={keysWhite}>
-            <boxGeometry args={[0.95, 0.012, 0.14]} />
-          </mesh>
+          <KeyboardModel />
         </group>
       )
     case 'batterie':
@@ -234,6 +202,36 @@ function InstrumentModel({ instrument }: { instrument: Instrument }): React.JSX.
   }
 }
 
+/**
+ * Second instrument beside the musician, inside the figure's group: it moves and turns with the
+ * member, and its meshes reach the figure's click / press handlers.
+ */
+function SecondInstrument({
+  member,
+  second
+}: {
+  member: Member
+  second: NonNullable<Member['second']>
+}): React.JSX.Element {
+  const p = secondInstrumentPlacement(second.side, member.instrument)
+  const model = second.instrument === 'basse' ? member.look.bass : member.look.guitar
+  return (
+    <group position={[p.x, 0, p.z]} rotation-y={p.rotationY}>
+      {second.instrument === 'clavier' ? (
+        <KeyboardModel />
+      ) : (
+        // The stand group's -z faces the musician; the guitar's face (+z) shows to the audience,
+        // turned the same ~25° toward the musician.
+        <StringInstrumentOnStand
+          shape={model.shape}
+          finish={model.finish}
+          faceYaw={-2 * p.rotationY}
+        />
+      )}
+    </group>
+  )
+}
+
 /** Instruments strapped to the musician (they move with the body; stands stay on the floor). */
 function carried(instrument: Instrument): boolean {
   return instrument === 'guitare' || instrument === 'basse'
@@ -250,7 +248,8 @@ interface Props {
 }
 
 /**
- * Stylised musician (facing +z when rotationY = 0, radians) with a simple instrument. The body
+ * Stylised musician (facing +z when rotationY = 0, radians) drawn with the member's look, its
+ * instrument, a microphone when it also sings, and its second instrument beside it. The body
  * bounces, sways and nods to the beat at the playhead (see `musicianPose`).
  */
 function MemberFigureImpl({
@@ -261,14 +260,20 @@ function MemberFigureImpl({
   dance
 }: Props): React.JSX.Element {
   const seed = hashString(member.id)
-  const clothes = clothesMaterials[seed % clothesMaterials.length]
+  const { look } = member
+  const materials = lookMaterials(look)
+  const shape = bodyShapeProps(look.body)
   const seated = member.instrument === 'batterie'
-  const hip = seated ? 0.36 : 0.92
-  const shoulderY = seated ? 1.0 : 1.42
+  const hip = hipHeight(seated)
+  const shoulderY = shoulderHeight(seated)
   const hands = handTargets(member.instrument, seated)
   const ring = selectionRing(member.instrument)
+  const mic =
+    member.sings && member.instrument !== 'chant'
+      ? micPlacement(member.instrument, seated, member.second?.side)
+      : null
 
-  const liftScale = LIFT_SCALE[member.instrument] ?? 1
+  const liftScale = Math.min(LIFT_SCALE[member.instrument] ?? 1, mic ? SINGER_LIFT : 1)
   const body = useRef<THREE.Group>(null)
   const upper = useRef<THREE.Group>(null)
   const head = useRef<THREE.Group>(null)
@@ -327,27 +332,27 @@ function MemberFigureImpl({
           seated ? (
             <group key={s}>
               <Limb
-                from={[s * 0.1, hip, -0.02]}
-                to={[s * 0.13, hip + 0.04, 0.38]}
+                from={[s * shape.legHalf, hip, -0.02]}
+                to={[s * (shape.legHalf + 0.03), hip + 0.04, 0.38]}
                 radius={0.075}
-                material={trousers}
+                material={materials.bottom}
                 castShadow
               />
               <Limb
                 from={[s * 0.13, hip + 0.04, 0.38]}
                 to={[s * 0.14, 0.06, 0.42]}
                 radius={0.065}
-                material={trousers}
+                material={materials.bottom}
                 castShadow
               />
             </group>
           ) : (
             <Limb
               key={s}
-              from={[s * 0.1, hip, 0]}
+              from={[s * shape.legHalf, hip, 0]}
               to={[s * 0.12, 0.08, 0.01]}
               radius={0.075}
-              material={trousers}
+              material={materials.bottom}
               castShadow
             />
           )
@@ -370,50 +375,60 @@ function MemberFigureImpl({
             <mesh
               position={[0, (hip + shoulderY) / 2 + 0.02, 0]}
               scale={[1, 1, 0.68]}
-              material={clothes}
+              material={materials.top}
               castShadow
             >
-              <capsuleGeometry args={[0.18, shoulderY - hip - 0.22, 3, 8]} />
+              <capsuleGeometry args={[shape.torsoRadius, shoulderY - hip - 0.22, 3, 8]} />
               {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
             </mesh>
 
+            <FemaleShape shape={shape} hip={hip} shoulderY={shoulderY} materials={materials} />
+
             {/* Arms */}
             <Limb
-              from={[0.22, shoulderY - 0.04, 0]}
+              from={[shape.shoulderHalf, shoulderY - 0.04, 0]}
               to={hands.left}
-              radius={0.055}
-              material={clothes}
+              radius={look.body === 'femme' ? 0.048 : 0.055}
+              material={materials.top}
               castShadow
             />
             <Limb
-              from={[-0.22, shoulderY - 0.04, 0]}
+              from={[-shape.shoulderHalf, shoulderY - 0.04, 0]}
               to={hands.right}
-              radius={0.055}
-              material={clothes}
+              radius={look.body === 'femme' ? 0.048 : 0.055}
+              material={materials.top}
               castShadow
             />
             {[hands.left, hands.right].map((p, i) => (
-              <mesh key={`hand${i}`} position={p} material={skin}>
+              <mesh key={`hand${i}`} position={p} material={materials.skin}>
                 <icosahedronGeometry args={[0.045, 0]} />
               </mesh>
             ))}
 
             {/* Head, nodding around the neck */}
             <group ref={head} position={[0, shoulderY + 0.02, 0]}>
-              <mesh position={[0, 0.04, 0]} material={skin}>
+              <mesh position={[0, 0.04, 0]} material={materials.skin}>
                 <cylinderGeometry args={[0.05, 0.06, 0.1, 8]} />
               </mesh>
-              <mesh position={[0, 0.2, 0.01]} material={skin} castShadow>
-                <icosahedronGeometry args={[0.115, 1]} />
+              <mesh position={[0, HEAD_CENTER_Y, 0.01]} material={materials.skin} castShadow>
+                <icosahedronGeometry args={[HEAD_RADIUS, 1]} />
                 {selected && <Outlines thickness={0.02} color={SELECTION_COLOR} />}
               </mesh>
+              <Hair style={look.hair} material={materials.hair} />
+              <Beard beard={look.beard} material={materials.hair} />
             </group>
 
-            {carried(member.instrument) && <InstrumentModel instrument={member.instrument} />}
+            {carried(member.instrument) && (
+              <InstrumentModel instrument={member.instrument} look={look} />
+            )}
           </group>
         </group>
       </group>
-      {!carried(member.instrument) && <InstrumentModel instrument={member.instrument} />}
+      {!carried(member.instrument) && (
+        <InstrumentModel instrument={member.instrument} look={look} />
+      )}
+      {mic && <Microphone kind={mic.kind} base={mic.base} mouth={mic.mouth} />}
+      {member.second && <SecondInstrument member={member} second={member.second} />}
 
       {selected && (
         <mesh
