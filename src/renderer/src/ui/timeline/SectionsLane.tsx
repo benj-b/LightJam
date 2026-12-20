@@ -237,7 +237,7 @@ export function SectionsLane({ sections }: Props): React.JSX.Element {
       )}
       <button
         type="button"
-        className="tl-section-add"
+        className="tl-tool tl-tool-small tl-section-add"
         title="Ajouter une section d'un type donné, avec un éclairage proposé"
         disabled={retracking}
         onClick={openNewSection}

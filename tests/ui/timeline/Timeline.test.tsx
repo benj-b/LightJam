@@ -61,6 +61,14 @@ afterEach(() => {
 })
 
 describe('Timeline', () => {
+  it('styles « + Section » and « + Changement de tempo » like the toolbar buttons', () => {
+    render(<Timeline />)
+    for (const sel of ['.tl-section-add', '.tl-tempo-add']) {
+      expect(el(sel).classList.contains('tl-tool')).toBe(true)
+      expect(el(sel).classList.contains('tl-tool-small')).toBe(true)
+    }
+  })
+
   it('shows the bars, the sections and the track named after its group', () => {
     render(<Timeline />)
     expect(screen.getByText('Intro')).toBeTruthy()

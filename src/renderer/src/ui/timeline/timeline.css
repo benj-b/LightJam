@@ -727,20 +727,30 @@
   text-shadow: 0 0 2px rgba(255, 255, 255, 0.5);
 }
 
+.tl-tool-small {
+  min-width: 0;
+  height: 16px;
+  line-height: 14px;
+  font-size: 11px;
+  padding: 0 6px;
+  white-space: nowrap;
+  background: var(--tl-panel-2);
+  color: var(--tl-text);
+}
+.tl-tool-small:hover {
+  background: #2c3038;
+}
 .tl-tempo-add {
   position: absolute;
   right: 4px;
-  top: 2px;
-  font-size: 11px;
-  padding: 0 6px;
+  top: 1px;
+  z-index: 2;
 }
 
 .tl-section-add {
   position: absolute;
   right: 4px;
-  top: 3px;
-  font-size: 11px;
-  padding: 0 6px;
+  top: 4px;
   z-index: 2;
 }
 .tl-sections[data-placing='true'] {
