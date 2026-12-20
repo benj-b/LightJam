@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from '@core/model/types'
-import { placeOnStage, rotateBySteps, type DragPlane } from '@core/stage/placement'
+import { facingAngle, placeOnStage, rotateBySteps, type DragPlane } from '@core/stage/placement'
 import {
   createDragController,
   type DragDeps,
@@ -323,6 +323,129 @@ describe('createDragController', () => {
     c.press(t, 200, 300, false)
     c.move(5000, 9000)
     expect(f.previews.at(-1)?.position).toEqual({ x: 5, y: 0, z: 0 })
+  })
+
+  describe('ring handle (pressRotate)', () => {
+    // Member at (0, 0, −2): on the floor plane, the pointer (300, −200) is 3 m to its +x side.
+    it('turns the member to face the pointer, by 15° steps, with no threshold', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      const t = member()
+      c.pressRotate(t, 0, 0)
+      expect(f.locks).toEqual([true])
+      c.move(300, -200)
+      expect(c.phase).toBe('dragging')
+      expect(f.previews.at(-1)?.position).toEqual(t.start)
+      expect(f.previews.at(-1)?.rotationY).toBeCloseTo(Math.PI / 2, 12)
+      // atan2(3, 0.5) ≈ 80.5° → snapped to 75°.
+      c.move(300, -150)
+      expect(f.previews.at(-1)?.rotationY).toBeCloseTo((75 * Math.PI) / 180, 12)
+      // The knob never selects: the member already is the selection.
+      expect(f.selects).toHaveLength(0)
+    })
+
+    it('Maj gives the unsnapped angle', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      const t = member()
+      c.pressRotate(t, 0, 0)
+      c.move(300, -150, true)
+      expect(f.previews.at(-1)?.rotationY).toBeCloseTo(
+        facingAngle(t.start, { x: 3, z: -1.5 }, null),
+        12
+      )
+      expect(f.previews.at(-1)?.rotationY).toBeCloseTo(Math.atan2(3, 0.5), 12)
+    })
+
+    it('release commits the start position and the new rotation, once', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      const t = member()
+      c.pressRotate(t, 0, 0)
+      c.move(300, -200)
+      f.log.length = 0
+      c.release()
+      expect(f.commits).toHaveLength(1)
+      expect(f.commits[0][0]).toBe(t)
+      expect(f.commits[0][1]).toEqual(t.start)
+      expect(f.commits[0][2]).toBeCloseTo(Math.PI / 2, 12)
+      expect(f.log).toEqual(['commit', 'preview:null', 'lock:false'])
+      expect(c.phase).toBe('idle')
+      expect(c.consumeJustDragged()).toBe(true)
+      c.release()
+      expect(f.commits).toHaveLength(1)
+    })
+
+    it('release without a change writes nothing', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      const t = member({ x: 0, y: 0, z: -2 }, Math.PI / 2)
+      c.pressRotate(t, 0, 0)
+      c.release()
+      expect(f.commits).toHaveLength(0)
+      c.pressRotate(t, 0, 0)
+      c.move(300, -200)
+      c.release()
+      expect(f.commits).toHaveLength(0)
+      expect(f.locks).toEqual([true, false, true, false])
+    })
+
+    it('cancel (Escape) writes nothing and puts the rotation back', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      c.pressRotate(member(), 0, 0)
+      c.move(300, -200)
+      c.cancel()
+      expect(f.commits).toHaveLength(0)
+      expect(f.previews.at(-1)).toBeNull()
+      expect(f.locks).toEqual([true, false])
+      expect(c.phase).toBe('idle')
+      c.move(-300, -200)
+      c.release()
+      expect(f.commits).toHaveLength(0)
+    })
+
+    it('a null hit keeps the last angle; the wheel is ignored', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      const t = member()
+      c.pressRotate(t, 0, 0)
+      c.move(300, -200)
+      f.state.hitNull = true
+      c.move(-300, -200)
+      expect(f.previews.at(-1)?.rotationY).toBeCloseTo(Math.PI / 2, 12)
+      f.state.hitNull = false
+      c.wheel(-100)
+      expect(f.previews.at(-1)?.rotationY).toBeCloseTo(Math.PI / 2, 12)
+      c.release()
+      expect(f.commits[0][2]).toBeCloseTo(Math.PI / 2, 12)
+    })
+
+    it('uses the floor plane at the member height', () => {
+      const f = fake()
+      const planes: DragPlane[] = []
+      const hit = f.deps.hit
+      f.deps.hit = (cx, cy, plane) => {
+        planes.push(plane)
+        return hit(cx, cy, plane)
+      }
+      const c = createDragController(f.deps)
+      c.pressRotate(member({ x: 1, y: 0.4, z: -2 }), 0, 0)
+      c.move(300, -200)
+      expect(planes.at(-1)).toEqual({
+        point: { x: 1, y: 0.4, z: -2 },
+        normal: { x: 0, y: 1, z: 0 }
+      })
+    })
+
+    it('is ignored while another gesture is in progress', () => {
+      const f = fake()
+      const c = createDragController(f.deps)
+      c.press(member(), 200, 300, false)
+      c.pressRotate(member(), 0, 0)
+      expect(c.phase).toBe('pressed')
+      expect(f.locks).toEqual([true])
+    })
   })
 
   it('a second press while one is in progress is ignored', () => {

@@ -276,6 +276,21 @@ describe('Inspector', () => {
     expect(projectStore.getState().past.length).toBe(before + 1)
   })
 
+  it('a member « Orientation (°) » shows rotationY in degrees; typing −90 stores −π/2 in one undo entry', () => {
+    act(() => projectStore.getState().updateMember('M1', { rotationY: Math.PI / 2 }))
+    uiStore.getState().select([{ kind: 'member', id: 'M1' }])
+    render(<Inspector />)
+    expect(screen.getByRole('heading', { name: 'Orientation' })).toBeTruthy()
+    const field = screen.getByLabelText('Orientation (°)') as HTMLInputElement
+    expect(field.value).toBe('90')
+    const before = projectStore.getState().past.length
+    fireEvent.change(field, { target: { value: '-90' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(projectStore.getState().project.members[0].rotationY).toBeCloseTo(-Math.PI / 2, 12)
+    expect(projectStore.getState().past.length).toBe(before + 1)
+    expect(field.value).toBe('-90')
+  })
+
   it('a fixture name commits on Enter, Escape reverts', () => {
     uiStore.getState().select([{ kind: 'fixture', id: 'F1' }])
     render(<Inspector />)

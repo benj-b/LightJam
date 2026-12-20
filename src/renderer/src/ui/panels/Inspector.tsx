@@ -22,6 +22,7 @@ import { MOODS } from '@core/analysis/mood'
 import { GENRES } from '@core/autoprog/genres'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
+import { wrapAngle } from '@core/stage/placement'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { PARAM_LABELS } from '../timeline/params'
@@ -292,6 +293,16 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
       />
       <h3 className="pn-heading">Position</h3>
       <PositionFields position={member.position} onCommit={(position) => update({ position })} />
+      <h3 className="pn-heading">Orientation</h3>
+      <NumberField
+        label="Orientation (°)"
+        value={(member.rotationY * 180) / Math.PI}
+        min={-180}
+        max={180}
+        decimals={0}
+        onCommit={(deg) => update({ rotationY: wrapAngle((deg * Math.PI) / 180) })}
+      />
+      <p className="pn-hint">0 = face au public · 90 = regarde vers la droite vue du public.</p>
       <button
         type="button"
         className="pn-button pn-danger"

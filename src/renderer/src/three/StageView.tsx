@@ -19,6 +19,7 @@ import { FixtureModel } from './FixtureModel'
 import { MemberFigure } from './MemberFigure'
 import { Crowd } from './Crowd'
 import { StageDragLayer, type StageDragApi } from './StageDragLayer'
+import { RotationHandle } from './RotationHandle'
 import type { DragPreview } from './stageDrag'
 
 type Controls = React.ComponentRef<typeof OrbitControls>
@@ -147,6 +148,12 @@ export function StageView({
   // Mouse placement (editable view): the item follows a local preview, written on release.
   const drag = useRef<StageDragApi>(null)
   const [preview, setPreview] = useState<DragPreview | null>(null)
+  // A gesture started on the ring handle's knob (the handle stays shown while it lasts).
+  const [turning, setTurning] = useState(false)
+  const onPreview = useCallback((p: DragPreview | null) => {
+    setPreview(p)
+    if (!p) setTurning(false)
+  }, [])
   const pressMember = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
     const m = projectStore.getState().project.members.find((x) => x.id === id)
     if (!m) return
@@ -181,6 +188,22 @@ export function StageView({
       { x: e.point.x, y: e.point.y, z: e.point.z }
     )
   }, [])
+  const pressHandle = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
+    const m = projectStore.getState().project.members.find((x) => x.id === id)
+    if (!m || !drag.current) return
+    setTurning(true)
+    drag.current.pressRotate(
+      {
+        kind: 'member',
+        id,
+        item: { kind: 'member' },
+        start: m.position,
+        startRotation: m.rotationY
+      },
+      e.nativeEvent.clientX,
+      e.nativeEvent.clientY
+    )
+  }, [])
   // Leaving the Scène tab mid-gesture cancels it (nothing written).
   useLayoutEffect(() => {
     if (!editable) drag.current?.cancel()
@@ -192,6 +215,13 @@ export function StageView({
       m.id === preview.id ? { ...m, position: preview.position, rotationY: preview.rotationY } : m
     )
   }, [members, preview])
+  // Ring handle: one member selected alone, in the Scène tab, and no move in progress.
+  const handleId =
+    editable && selection.length === 1 && selection[0].kind === 'member' && (!preview || turning)
+      ? selection[0].id
+      : null
+  const handleMember = handleId ? shownMembers.find((m) => m.id === handleId) : undefined
+
   const shownFixtures = useMemo(() => {
     if (preview?.kind !== 'fixture') return fixtures
     return fixtures.map((f) => (f.id === preview.id ? { ...f, position: preview.position } : f))
@@ -236,6 +266,9 @@ export function StageView({
             dance={dance}
           />
         ))}
+        {handleMember && (
+          <RotationHandle member={handleMember} onPress={(e) => pressHandle(handleMember.id, e)} />
+        )}
         {shownFixtures.map((f) => (
           <FixtureModel
             key={f.id}
@@ -269,7 +302,7 @@ export function StageView({
           onEnd={onControlsEnd}
         />
         <CameraRig view={view} presets={presets} />
-        <StageDragLayer apiRef={drag} onPreview={setPreview} />
+        <StageDragLayer apiRef={drag} onPreview={onPreview} />
       </Canvas>
 
       {showCameraButtons && (

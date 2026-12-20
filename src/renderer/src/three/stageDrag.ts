@@ -1,6 +1,7 @@
 import type { Id, Stage, Vec3 } from '@core/model/types'
 import {
   dragPlane,
+  facingAngle,
   placeOnStage,
   rotateBySteps,
   type DragPlane,
@@ -9,6 +10,8 @@ import {
 
 /** Pointer travel (client px) beyond which a press becomes a drag; below it, a click. */
 const DRAG_THRESHOLD_PX = 4
+/** Rotation step of the ring handle, degrees (Maj: free). */
+const ROTATE_STEP_DEG = 15
 
 export interface DragTarget {
   kind: 'member' | 'fixture'
@@ -42,8 +45,15 @@ export interface DragController {
    * Defaults to `target.start`.
    */
   press(target: DragTarget, clientX: number, clientY: number, shift: boolean, grab?: Vec3): void
-  move(clientX: number, clientY: number): void
-  /** Only while dragging a member; wheel up (deltaY < 0) = +1 step of 15°. */
+  /**
+   * Press on the ring handle's knob of a member (already selected): the member turns to face
+   * the pointer, on the floor plane at its height, from the first move (no threshold). Its
+   * position never changes.
+   */
+  pressRotate(target: DragTarget, clientX: number, clientY: number): void
+  /** `shift`: free rotation on the ring handle (otherwise 15° steps); ignored when moving. */
+  move(clientX: number, clientY: number, shift?: boolean): void
+  /** Only while moving a member (not on the ring); wheel up (deltaY < 0) = +1 step of 15°. */
   wheel(deltaY: number): void
   release(): void
   /** Escape. */
@@ -54,6 +64,8 @@ export interface DragController {
 }
 
 interface Gesture {
+  /** `rotate`: ring handle (turns in place); `move`: the item follows the pointer. */
+  mode: 'move' | 'rotate'
   target: DragTarget
   plane: DragPlane
   pressX: number
@@ -63,10 +75,15 @@ interface Gesture {
   anchor: Vec3 | null
   position: Vec3
   steps: number
+  /** Ring handle: angle facing the last valid pointer hit (null before the first one). */
+  facing: number | null
 }
 
 /** Name of the scene object of a member or fixture (read by the debug hook). */
 export const stageObjectName = (kind: 'member' | 'fixture', id: Id): string => `${kind}:${id}`
+
+/** Name of the knob of a member's ring handle (read by the debug hook). */
+export const rotationKnobName = (memberId: Id): string => `rotation-knob:${memberId}`
 
 const sameVec = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z
 
@@ -79,8 +96,10 @@ export function createDragController(deps: DragDeps): DragController {
   let g: Gesture | null = null
   let justDragged = false
 
-  const rotation = (s: Gesture): number =>
-    s.steps === 0 ? s.target.startRotation : rotateBySteps(s.target.startRotation, s.steps)
+  const rotation = (s: Gesture): number => {
+    if (s.mode === 'rotate') return s.facing ?? s.target.startRotation
+    return s.steps === 0 ? s.target.startRotation : rotateBySteps(s.target.startRotation, s.steps)
+  }
 
   const showPreview = (s: Gesture): void => {
     deps.preview({
@@ -110,6 +129,13 @@ export function createDragController(deps: DragDeps): DragController {
     showPreview(s)
   }
 
+  /** Turns to face the pointer; a missed hit keeps the last valid angle. */
+  const face = (s: Gesture, clientX: number, clientY: number, shift: boolean): void => {
+    const h = deps.hit(clientX, clientY, s.plane)
+    if (h) s.facing = facingAngle(s.target.start, h, shift ? null : ROTATE_STEP_DEG)
+    showPreview(s)
+  }
+
   const end = (): void => {
     phase = 'idle'
     g = null
@@ -125,6 +151,7 @@ export function createDragController(deps: DragDeps): DragController {
       justDragged = false
       const plane = dragPlane(target.item, grab ?? target.start)
       g = {
+        mode: 'move',
         target,
         plane,
         pressX: clientX,
@@ -132,15 +159,40 @@ export function createDragController(deps: DragDeps): DragController {
         shift,
         anchor: deps.hit(clientX, clientY, plane),
         position: { ...target.start },
-        steps: 0
+        steps: 0,
+        facing: null
       }
       phase = 'pressed'
       deps.lockCamera(true)
     },
 
-    move(clientX, clientY) {
+    pressRotate(target, clientX, clientY) {
+      if (phase !== 'idle') return
+      justDragged = false
+      g = {
+        mode: 'rotate',
+        target,
+        plane: dragPlane({ kind: 'member' }, target.start),
+        pressX: clientX,
+        pressY: clientY,
+        shift: false,
+        anchor: null,
+        position: { ...target.start },
+        steps: 0,
+        facing: null
+      }
+      // No threshold: the knob is only a handle, a click on it selects nothing.
+      phase = 'dragging'
+      deps.lockCamera(true)
+    },
+
+    move(clientX, clientY, shift = false) {
       const s = g
       if (!s) return
+      if (s.mode === 'rotate') {
+        face(s, clientX, clientY, shift)
+        return
+      }
       if (phase === 'pressed') {
         if (Math.hypot(clientX - s.pressX, clientY - s.pressY) <= DRAG_THRESHOLD_PX) return
         phase = 'dragging'
@@ -151,7 +203,8 @@ export function createDragController(deps: DragDeps): DragController {
 
     wheel(deltaY) {
       const s = g
-      if (!s || phase !== 'dragging' || s.target.kind !== 'member' || deltaY === 0) return
+      if (!s || phase !== 'dragging' || s.mode !== 'move' || s.target.kind !== 'member') return
+      if (deltaY === 0) return
       s.steps += deltaY < 0 ? 1 : -1
       showPreview(s)
     },

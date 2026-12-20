@@ -14,6 +14,7 @@ interface Point {
 interface StageHook {
   ids(kind: Kind): string[]
   screenPosition(kind: Kind, id: string): Point | null
+  handlePosition(memberId: string): Point | null
 }
 
 const inspector = (): ReturnType<Page['getByRole']> =>
@@ -27,6 +28,17 @@ async function field(label: string): Promise<number> {
 const X = (): Promise<number> => field('Côté x (m)')
 const Y = (): Promise<number> => field('Hauteur y (m)')
 const Z = (): Promise<number> => field('Profondeur z (m)')
+const ORIENTATION = (): Promise<number> => field('Orientation (°)')
+
+/** Client position of the knob of a member's ring handle, or null when it is not shown. */
+function knobAt(memberId: string): Promise<Point | null> {
+  return page.evaluate(
+    (i) =>
+      (window as unknown as { __lightjamStage?: StageHook }).__lightjamStage?.handlePosition(i) ??
+      null,
+    memberId
+  )
+}
 
 const cameraButton = (name: string): ReturnType<Page['getByRole']> =>
   page.getByRole('button', { name, exact: true })
@@ -155,7 +167,39 @@ test('drag members and fixtures in the Scène 3D view', async () => {
   expect(await X()).toBe(memberX1)
   await expect(cameraButton('Face')).toHaveAttribute('aria-pressed', 'true')
 
-  // 5. The camera still orbits when dragging in empty space.
+  // 5. The ring handle: only for a member selected alone; dragging its knob a quarter turn to
+  // the right (seen from the audience) turns the member by 15° steps, in place; one Ctrl+Z.
+  await clickAt(await onScreen('fixture', hungId))
+  await expect(inspector().getByLabel('Accroche')).toHaveValue('pont')
+  await page.waitForTimeout(200)
+  expect(await knobAt(memberId)).toBeNull()
+  await clickAt(await onScreen('member', memberId))
+  await expect(inspector().getByText('Membre du groupe')).toBeVisible()
+  await expect.poll(() => knobAt(memberId)).not.toBeNull()
+  const knob = (await knobAt(memberId))!
+  expect(await whatIsAt(knob), `knob at (${knob.x}, ${knob.y})`).toBe('CANVAS')
+  const [mx0, mz0, turn0] = [await X(), await Z(), await ORIENTATION()]
+  // The knob is in front of the member (facing the audience): 150 px right and 15 px up
+  // brings the pointer roughly level with the member, to the right seen from the audience
+  // (+x, positive angle).
+  await drag(knob, 150, -15)
+  await expect.poll(ORIENTATION).not.toBe(turn0)
+  const turn1 = await ORIENTATION()
+  expect(turn1 % 15).toBe(0)
+  // About a quarter turn (90° in the default 1366×768 window).
+  expect(turn1 - turn0).toBeGreaterThanOrEqual(45)
+  expect(turn1 - turn0).toBeLessThanOrEqual(135)
+  expect(await X()).toBe(mx0)
+  expect(await Z()).toBe(mz0)
+  await expect(inspector().getByText('Membre du groupe')).toBeVisible()
+  await expect(cameraButton('Face')).toHaveAttribute('aria-pressed', 'true')
+  // The handle follows the new orientation: the knob moved to the right.
+  await expect.poll(async () => (await knobAt(memberId))!.x).toBeGreaterThan(knob.x + 10)
+  await blurFocus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(ORIENTATION).toBe(turn0)
+
+  // 6. The camera still orbits when dragging in empty space.
   const canvas = (await page.locator('.scene-stage canvas').boundingBox())!
   const empty = { x: canvas.x + canvas.width * 0.3, y: canvas.y + canvas.height * 0.55 }
   expect(await whatIsAt(empty)).toBe('CANVAS')

@@ -7,6 +7,7 @@ import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import {
   createDragController,
+  rotationKnobName,
   stageObjectName,
   type DragPreview,
   type DragTarget
@@ -16,6 +17,8 @@ import {
 export interface StageDragApi {
   /** `grab`: world point of the item under the pointer (R3F `e.point`). */
   press(target: DragTarget, clientX: number, clientY: number, shift: boolean, grab: Vec3): void
+  /** Knob of a member's ring handle pressed: the member turns to face the pointer. */
+  pressRotate(target: DragTarget, clientX: number, clientY: number): void
   /** Abandons the gesture in progress, if any (nothing written). */
   cancel(): void
   consumeJustDragged(): boolean
@@ -92,7 +95,7 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
         finish()
         return
       }
-      controller.move(e.clientX, e.clientY)
+      controller.move(e.clientX, e.clientY, e.shiftKey)
       if (controller.phase === 'dragging') document.body.style.cursor = 'grabbing'
     }
     const onUp = (e: PointerEvent): void => {
@@ -157,6 +160,12 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
         controller.press(target, clientX, clientY, shift, grab)
         attach()
       },
+      pressRotate(target, clientX, clientY) {
+        if (controller.phase !== 'idle') return
+        controller.pressRotate(target, clientX, clientY)
+        document.body.style.cursor = 'grabbing'
+        attach()
+      },
       cancel: onAbort,
       consumeJustDragged: () => controller.consumeJustDragged()
     }
@@ -171,25 +180,35 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
   // Read-only debug hook (end-to-end tests): ids, and screen position in client px, of items.
   useEffect(() => {
     const point = new THREE.Vector3()
+    /** Client px of `point` (world), or null behind the camera. */
+    const toClient = (): { x: number; y: number } | null => {
+      const { camera, gl } = get()
+      point.project(camera)
+      if (point.z > 1) return null
+      const rect = gl.domElement.getBoundingClientRect()
+      return {
+        x: rect.left + ((point.x + 1) / 2) * rect.width,
+        y: rect.top + ((1 - point.y) / 2) * rect.height
+      }
+    }
     const hook: NonNullable<Window['__lightjamStage']> = {
       ids(kind) {
         const p = projectStore.getState().project
         return (kind === 'member' ? p.members : p.fixtures).map((x) => x.id)
       },
       screenPosition(kind, id) {
-        const { scene, camera, gl } = get()
-        const obj = scene.getObjectByName(stageObjectName(kind, id))
+        const obj = get().scene.getObjectByName(stageObjectName(kind, id))
         if (!obj) return null
         // Matrices of the last rendered frame: nothing is updated here.
         point.setFromMatrixPosition(obj.matrixWorld)
         if (kind === 'member') point.y += MEMBER_GRAB_HEIGHT
-        point.project(camera)
-        if (point.z > 1) return null
-        const rect = gl.domElement.getBoundingClientRect()
-        return {
-          x: rect.left + ((point.x + 1) / 2) * rect.width,
-          y: rect.top + ((1 - point.y) / 2) * rect.height
-        }
+        return toClient()
+      },
+      handlePosition(memberId) {
+        const knob = get().scene.getObjectByName(rotationKnobName(memberId))
+        if (!knob) return null
+        point.setFromMatrixPosition(knob.matrixWorld)
+        return toClient()
       }
     }
     window.__lightjamStage = hook
