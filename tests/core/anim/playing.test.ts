@@ -143,6 +143,26 @@ describe('playingPose — drummer', () => {
     expect(at(d, 0.05).right[1]).toBeGreaterThan(crash[1])
   })
 
+  it('crash strokes keep the strike rule: lowest at the hit, ≥ 5 cm above both hits halfway', () => {
+    // Section start: crash at 0, hi-hat at 0.5.
+    const crash = at(d, 0).right[1]
+    const hihat = at(d, 0.5).right[1]
+    const mid = at(d, 0.25).right[1]
+    expect(mid - crash).toBeGreaterThanOrEqual(0.05)
+    expect(mid - hihat).toBeGreaterThanOrEqual(0.05)
+    for (const t of [0.01, 0.05, 0.1]) expect(at(d, t).right[1]).toBeGreaterThan(crash)
+    for (const t of [0.4, 0.45, 0.49]) expect(at(d, t).right[1]).toBeGreaterThan(hihat)
+    // Section end (felt 16): hi-hat at 15.5, then the next section's crash at 16.
+    const end = { sectionFeltEnd: 16 }
+    const lastHihat = at(d, 15.5, end).right[1]
+    const nextCrash = at(d, 0).right[1]
+    const endMid = at(d, 15.75, end).right[1]
+    expect(endMid - lastHihat).toBeGreaterThanOrEqual(0.05)
+    expect(endMid - nextCrash).toBeGreaterThanOrEqual(0.05)
+    for (const t of [15.9, 15.95, 15.99]) expect(at(d, t, end).right[1]).toBeGreaterThan(nextCrash)
+    for (const t of [15.51, 15.55, 15.6]) expect(at(d, t, end).right[1]).toBeGreaterThan(lastHihat)
+  })
+
   it('free section: no strike, hands stay near their rest spots', () => {
     const y = (t: number): number => at(d, t, { free: true }).left[1]
     expect(range(4, 8, y)).toBeLessThan(0.005)

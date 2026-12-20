@@ -155,11 +155,14 @@ function copyV(out: V3, v: V3): void {
 
 /**
  * Stick stroke between two hits: `phase` 0 at the hit on `from`, 1 at the hit on `to`; the stick
- * travels from one to the other and rises `lift` × sin(π phase) (lowest at each hit).
+ * travels from one to the other and rises (`lift` + |Δy| / 2) × sin(π phase) above that path
+ * (lowest at each hit, at least `lift` above both hits halfway).
  */
 function stroke(out: V3, from: V3, to: V3, phase: number, lift: number): void {
   const t = smooth(phase)
-  const h = lift * Math.sin(Math.PI * phase)
+  // Halfway the path is at the hits' mean height: add half their gap so that it clears the
+  // higher hit (crash ↔ hi-hat) by `lift`, not only their mean.
+  const h = (lift + Math.abs(to[1] - from[1]) / 2) * Math.sin(Math.PI * phase)
   setV(
     out,
     from[0] + (to[0] - from[0]) * t,
