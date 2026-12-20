@@ -7,10 +7,16 @@ import { StageView } from '../../three/StageView'
 interface StageProps {
   compact: boolean
   showCameraButtons: boolean
+  /** Members and fixtures can be dragged in the 3D view (Scène tab only). */
+  editable: boolean
 }
 
 /** Props of the single 3D view, set by the slot that currently shows it. */
-const stageProps = createStore<StageProps>()(() => ({ compact: false, showCameraButtons: true }))
+const stageProps = createStore<StageProps>()(() => ({
+  compact: false,
+  showCameraButtons: true,
+  editable: false
+}))
 
 let container: HTMLDivElement | null = null
 
@@ -30,7 +36,11 @@ function stageContainer(): HTMLDivElement {
 export function StageHost(): React.JSX.Element {
   const props = useStore(stageProps)
   return createPortal(
-    <StageView compact={props.compact} showCameraButtons={props.showCameraButtons} />,
+    <StageView
+      compact={props.compact}
+      showCameraButtons={props.showCameraButtons}
+      editable={props.editable}
+    />,
     stageContainer()
   )
 }
@@ -38,6 +48,7 @@ export function StageHost(): React.JSX.Element {
 interface SlotProps {
   compact?: boolean
   showCameraButtons?: boolean
+  editable?: boolean
   className?: string
   children?: React.ReactNode
 }
@@ -46,6 +57,7 @@ interface SlotProps {
 export function StageSlot({
   compact = false,
   showCameraButtons = true,
+  editable = false,
   className,
   children
 }: SlotProps): React.JSX.Element {
@@ -62,8 +74,8 @@ export function StageSlot({
   }, [])
 
   useLayoutEffect(() => {
-    stageProps.setState({ compact, showCameraButtons })
-  }, [compact, showCameraButtons])
+    stageProps.setState({ compact, showCameraButtons, editable })
+  }, [compact, showCameraButtons, editable])
 
   return (
     <div className={`stage-slot${className ? ` ${className}` : ''}`}>

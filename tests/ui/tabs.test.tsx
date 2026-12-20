@@ -16,7 +16,7 @@ import type { Project } from '@core/model/types'
 const stageMounts = vi.hoisted(() => ({ created: 0, live: 0 }))
 
 vi.mock('../../src/renderer/src/three/StageView', () => ({
-  StageView: ({ compact = false }: { compact?: boolean }) => {
+  StageView: ({ compact = false, editable = false }: { compact?: boolean; editable?: boolean }) => {
     const instance = useRef<number | null>(null)
     useEffect(() => {
       instance.current ??= ++stageMounts.created
@@ -25,7 +25,13 @@ vi.mock('../../src/renderer/src/three/StageView', () => ({
         stageMounts.live--
       }
     }, [])
-    return <div data-testid="stage-view" data-compact={String(compact)} />
+    return (
+      <div
+        data-testid="stage-view"
+        data-compact={String(compact)}
+        data-editable={String(editable)}
+      />
+    )
   }
 }))
 
@@ -199,6 +205,21 @@ describe('tabs', () => {
     fireEvent.click(tab('Programmation'))
     expect(screen.getByTestId('stage-view').getAttribute('data-compact')).toBe('true')
     expect(stageMounts).toEqual({ created: 1, live: 1 })
+  })
+
+  it('the 3D view is editable (mouse placement) only in the Scène tab', () => {
+    render(<App />)
+    act(() => projectStore.getState().loadFrom(fullProject(), null, null))
+    const editable = (): string | null =>
+      screen.getByTestId('stage-view').getAttribute('data-editable')
+    expect(activePanel()).toBe('scene')
+    expect(editable()).toBe('true')
+    fireEvent.click(tab('Studio'))
+    expect(editable()).toBe('false')
+    fireEvent.click(tab('Programmation'))
+    expect(editable()).toBe('false')
+    fireEvent.click(tab('Scène'))
+    expect(editable()).toBe('true')
   })
 
   it('keeps a single 3D view through quick A→B→A switches under StrictMode', () => {

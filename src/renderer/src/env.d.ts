@@ -1,1 +1,10 @@
 /// <reference types="vite/client" />
+
+interface Window {
+  /** Read-only debug hook of the 3D view (end-to-end tests): client px of an item, or null. */
+  __lightjamStage?: {
+    /** Ids of the project's members or fixtures, in project order. */
+    ids(kind: 'member' | 'fixture'): string[]
+    screenPosition(kind: 'member' | 'fixture', id: string): { x: number; y: number } | null
+  }
+}

@@ -1,0 +1,164 @@
+import { test, expect, _electron as electron } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
+import fs from 'fs'
+import path from 'path'
+
+let app: ElectronApplication
+let page: Page
+
+type Kind = 'member' | 'fixture'
+interface Point {
+  x: number
+  y: number
+}
+interface StageHook {
+  ids(kind: Kind): string[]
+  screenPosition(kind: Kind, id: string): Point | null
+}
+
+const inspector = (): ReturnType<Page['getByRole']> =>
+  page.getByRole('region', { name: 'Inspecteur' })
+
+/** Value of a number field of the inspector (« 1,5 » → 1.5). */
+async function field(label: string): Promise<number> {
+  const text = await inspector().getByLabel(label, { exact: true }).inputValue()
+  return parseFloat(text.replace(',', '.'))
+}
+const X = (): Promise<number> => field('Côté x (m)')
+const Y = (): Promise<number> => field('Hauteur y (m)')
+const Z = (): Promise<number> => field('Profondeur z (m)')
+
+const cameraButton = (name: string): ReturnType<Page['getByRole']> =>
+  page.getByRole('button', { name, exact: true })
+
+async function ids(kind: Kind): Promise<string[]> {
+  return page.evaluate(
+    (k) => (window as unknown as { __lightjamStage: StageHook }).__lightjamStage.ids(k),
+    kind
+  )
+}
+
+/** Client position of an item, checked to be on the bare 3D canvas (no panel over it). */
+async function onScreen(kind: Kind, id: string): Promise<Point> {
+  let p: Point | null = null
+  await expect
+    .poll(async () => {
+      p = await page.evaluate(
+        ([k, i]) =>
+          (window as unknown as { __lightjamStage?: StageHook }).__lightjamStage?.screenPosition(
+            k,
+            i
+          ) ?? null,
+        [kind, id] as [Kind, string]
+      )
+      return p
+    })
+    .not.toBeNull()
+  const at = p as unknown as Point
+  expect(await whatIsAt(at), `${kind} ${id} at (${at.x}, ${at.y})`).toBe('CANVAS')
+  return at
+}
+
+/** « CANVAS » when the point is on the 3D view itself, else what covers it. */
+function whatIsAt(at: Point): Promise<string> {
+  return page.evaluate(({ x, y }) => {
+    const el = document.elementFromPoint(x, y)
+    return el?.tagName === 'CANVAS' ? 'CANVAS' : `${el?.tagName}.${el?.className}`
+  }, at)
+}
+
+/** Press at `from`, move by (dx, dy) in small steps, optionally press Escape, release. */
+async function drag(from: Point, dx: number, dy: number, escape = false): Promise<void> {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  const steps = 8
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(from.x + (dx * i) / steps, from.y + (dy * i) / steps)
+  }
+  if (escape) await page.keyboard.press('Escape')
+  await page.mouse.up()
+}
+
+const clickAt = (p: Point): Promise<void> => page.mouse.click(p.x, p.y)
+
+/** Drops keyboard focus so that Ctrl+Z reaches the application, not a field. */
+const blurFocus = (): Promise<void> =>
+  page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+
+test.beforeAll(async () => {
+  const mainEntry = path.join(__dirname, '../../out/main/index.js')
+  if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
+  app = await electron.launch({ args: [mainEntry] })
+  page = await app.firstWindow()
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
+  })
+})
+
+test.afterAll(async () => {
+  await app?.close()
+})
+
+test('drag members and fixtures in the Scène 3D view', async () => {
+  // New project, Scène tab: one member and the beginner kit, from the library.
+  await expect(page.getByRole('tab', { name: 'Scène' })).toHaveAttribute('aria-selected', 'true')
+  const tools = page.getByRole('toolbar', { name: 'Outils' })
+  const library = page.getByRole('region', { name: 'Bibliothèque' })
+  await tools.getByRole('button', { name: 'Groupe' }).click()
+  await library.getByRole('button', { name: 'Ajouter', exact: true }).click()
+  await tools.getByRole('button', { name: 'Appareils' }).click()
+  await library.getByRole('button', { name: 'Installer ce kit' }).first().click()
+  await page.getByRole('button', { name: 'Fermer la bibliothèque' }).click()
+  // The timeline drawer would cover the front of the stage.
+  const hideTimeline = page.getByRole('button', { name: /Masquer la timeline/ })
+  if (await hideTimeline.isVisible()) await hideTimeline.click()
+  await expect(cameraButton('Face')).toHaveAttribute('aria-pressed', 'true')
+
+  const [memberId] = await ids('member')
+  const fixtureIds = await ids('fixture')
+  expect(memberId).toBeTruthy()
+  expect(fixtureIds.length).toBeGreaterThan(0)
+
+  // 1. Drag the member 80 px to the right: X changes, it stays selected, the camera stays put.
+  await clickAt(await onScreen('member', memberId))
+  await expect(inspector().getByText('Membre du groupe')).toBeVisible()
+  const memberX0 = await X()
+  await drag(await onScreen('member', memberId), 80, 0)
+  await expect.poll(X).not.toBe(memberX0)
+  expect(await X()).toBeGreaterThan(memberX0)
+  await expect(inspector().getByText('Membre du groupe')).toBeVisible()
+  await expect(cameraButton('Face')).toHaveAttribute('aria-pressed', 'true')
+
+  // 2. One Ctrl+Z puts it back exactly.
+  await blurFocus()
+  await page.keyboard.press('Control+z')
+  await expect.poll(X).toBe(memberX0)
+
+  // 3. A hung fixture (front truss of the kit) moves along its bar: X changes, Y and Z do not.
+  const hungId = fixtureIds[0]
+  await clickAt(await onScreen('fixture', hungId))
+  await expect(inspector().getByLabel('Accroche')).toHaveValue('pont')
+  const [fx0, fy0, fz0] = [await X(), await Y(), await Z()]
+  await drag(await onScreen('fixture', hungId), 80, 0)
+  await expect.poll(X).not.toBe(fx0)
+  expect(await X()).toBeGreaterThan(fx0)
+  expect(await Y()).toBe(fy0)
+  expect(await Z()).toBe(fz0)
+  await expect(inspector().getByLabel('Accroche')).toHaveValue('pont')
+
+  // 4. Escape during a drag: nothing is written.
+  await clickAt(await onScreen('member', memberId))
+  await expect(inspector().getByText('Membre du groupe')).toBeVisible()
+  const memberX1 = await X()
+  await drag(await onScreen('member', memberId), 80, 0, true)
+  await page.waitForTimeout(200)
+  expect(await X()).toBe(memberX1)
+  await expect(cameraButton('Face')).toHaveAttribute('aria-pressed', 'true')
+
+  // 5. The camera still orbits when dragging in empty space.
+  const canvas = (await page.locator('.scene-stage canvas').boundingBox())!
+  const empty = { x: canvas.x + canvas.width * 0.3, y: canvas.y + canvas.height * 0.55 }
+  expect(await whatIsAt(empty)).toBe('CANVAS')
+  await drag(empty, 120, 0)
+  await expect(cameraButton('Libre')).toHaveAttribute('aria-pressed', 'true')
+})

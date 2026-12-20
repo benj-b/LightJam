@@ -54,7 +54,7 @@ export function SceneTab({ onImportSong }: Props): React.JSX.Element {
       className="scene-tab"
       style={{ '--drawer-h': `${drawerHeight}px` } as React.CSSProperties}
     >
-      <StageSlot showCameraButtons className="scene-stage" />
+      <StageSlot showCameraButtons editable className="scene-stage" />
 
       {/* Only the panels catch the pointer: the 3D view stays orbitable around them. */}
       <div className="scene-overlay">

@@ -14,6 +14,7 @@ import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import { SELECTION_COLOR } from './FixtureModel'
 import { sameMemberLook } from './sceneEquality'
+import { stageObjectName } from './stageDrag'
 
 const CLOTHES = ['#2b2f3a', '#3a2328', '#1f3340', '#33302a', '#2a3a2c', '#402c3c']
 /** Head nod at headBob = 1, radians. */
@@ -241,6 +242,8 @@ interface Props {
   member: Member
   selected: boolean
   onSelect(id: string, additive: boolean): void
+  /** Left button pressed on the figure (editable view: the item can be dragged). */
+  onPress?(id: string, e: ThreeEvent<PointerEvent>): void
   /** Song position → section energy, shared by the scene's animated figures. */
   dance: DanceContextTracker
 }
@@ -249,7 +252,13 @@ interface Props {
  * Stylised musician (facing +z when rotationY = 0, radians) with a simple instrument. The body
  * bounces, sways and nods to the beat at the playhead (see `musicianPose`).
  */
-function MemberFigureImpl({ member, selected, onSelect, dance }: Props): React.JSX.Element {
+function MemberFigureImpl({
+  member,
+  selected,
+  onSelect,
+  onPress,
+  dance
+}: Props): React.JSX.Element {
   const seed = hashString(member.id)
   const clothes = clothesMaterials[seed % clothesMaterials.length]
   const seated = member.instrument === 'batterie'
@@ -287,15 +296,22 @@ function MemberFigureImpl({ member, selected, onSelect, dance }: Props): React.J
     e.stopPropagation()
     onSelect(member.id, e.shiftKey)
   }
+  const handlePress = (e: ThreeEvent<PointerEvent>): void => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    onPress?.(member.id, e)
+  }
 
   return (
     <group
+      name={stageObjectName('member', member.id)}
       position={[member.position.x, member.position.y, member.position.z]}
       rotation-y={member.rotationY}
       onClick={handleClick}
+      onPointerDown={onPress ? handlePress : undefined}
       onPointerOver={(e) => {
         e.stopPropagation()
-        document.body.style.cursor = 'pointer'
+        document.body.style.cursor = onPress ? 'grab' : 'pointer'
       }}
       onPointerOut={() => {
         document.body.style.cursor = ''
@@ -416,5 +432,6 @@ export const MemberFigure = memo(
     sameMemberLook(a.member, b.member) &&
     a.selected === b.selected &&
     a.onSelect === b.onSelect &&
+    a.onPress === b.onPress &&
     a.dance === b.dance
 )
