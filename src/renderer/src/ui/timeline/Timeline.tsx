@@ -24,6 +24,8 @@ import { TimelineDialog } from './TimelineDialogs'
 import { Ruler } from './Ruler'
 import { SectionsLane } from './SectionsLane'
 import { TempoLane } from './TempoLane'
+import { deleteTempoMarkers, errorText } from './sectionTempo'
+import { retrackInWorker } from '../../audio/analyzeInWorker'
 import { Waveform } from './Waveform'
 import { TrackList } from './TrackList'
 import { Playhead, PositionReadout } from './Playhead'
@@ -64,7 +66,7 @@ export function Timeline({ height, compact = false }: Props): React.JSX.Element 
   if (!song) {
     return (
       <div className="tl tl-empty" style={style}>
-        Aucun morceau : importe un fichier WAV pour programmer la lumière.
+        Aucun morceau : importe un fichier audio pour programmer la lumière.
       </div>
     )
   }
@@ -181,7 +183,15 @@ function TimelineBody({
         e.preventDefault()
         if (!e.repeat) getTransport().toggle()
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (deleteSelection(projectStore, uiStore)) e.preventDefault()
+        // A selected tempo marker takes the key alone: the marker is deleted (re-tracking its span), not the clips.
+        const markers = uiStore.getState().selection.filter((k) => k.kind === 'tempoMarker').map((k) => k.id)
+        if (markers.length > 0) {
+          e.preventDefault()
+          if (uiStore.getState().retracking) return
+          deleteTempoMarkers(markers, { store: projectStore, retrack: retrackInWorker }, uiStore).catch((err: unknown) =>
+            setDialog({ kind: 'message', title: 'Marqueur de tempo', text: errorText(err) })
+          )
+        } else if (deleteSelection(projectStore, uiStore)) e.preventDefault()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -230,12 +240,7 @@ function TimelineBody({
               <Ruler />
             </div>
           </div>
-          <div className="tl-row tl-top" style={{ height: size.sections }}>
-            <div className="tl-head">Sections</div>
-            <div className="tl-content">
-              <SectionsLane sections={song.sections} />
-            </div>
-          </div>
+          <SectionsLane sections={song.sections} height={size.sections} />
           <div className="tl-row tl-top" style={{ height: size.tempo }}>
             <div className="tl-head">
               <button
@@ -245,6 +250,17 @@ function TimelineBody({
                 onClick={() => setDialog({ kind: 'tempo' })}
               >
                 {bpm} BPM
+              </button>
+              <button
+                type="button"
+                className="tl-tool tl-tool-small"
+                aria-label="+ Changement de tempo"
+                title="Ajouter un changement de tempo à la tête de lecture"
+                onClick={() =>
+                  setDialog({ kind: 'marker', atBeat: Math.max(0, Math.round(uiStore.getState().playheadBeat)) })
+                }
+              >
+                + Tempo
               </button>
             </div>
             <div className="tl-content">

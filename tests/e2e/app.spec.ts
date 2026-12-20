@@ -111,3 +111,59 @@ test('import, generate, save, new, reopen', async () => {
   )
   expect(prompts).toBe(0)
 })
+
+/** ~8 s of 120 BPM clicks encoded as WebM/Opus by the renderer itself (real-time recording). */
+async function recordOpusClicks(): Promise<Buffer> {
+  const base64 = await page.evaluate(async () => {
+    const ctx = new AudioContext()
+    const dest = ctx.createMediaStreamDestination()
+    const recorder = new MediaRecorder(dest.stream, { mimeType: 'audio/webm;codecs=opus' })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (e) => chunks.push(e.data)
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+    recorder.start()
+    const t0 = ctx.currentTime + 0.1
+    for (let beat = 0; beat < 16; beat++) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.frequency.value = beat % 4 === 0 ? 1500 : 1000
+      gain.gain.setValueAtTime(0.9, t0 + beat * 0.5)
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + beat * 0.5 + 0.06)
+      osc.connect(gain).connect(dest)
+      osc.start(t0 + beat * 0.5)
+      osc.stop(t0 + beat * 0.5 + 0.08)
+    }
+    await new Promise((r) => setTimeout(r, 8300))
+    recorder.stop()
+    await stopped
+    await ctx.close()
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer())
+    let s = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return btoa(s)
+  })
+  return Buffer.from(base64, 'base64')
+}
+
+test('imports a non-WAV file (Opus in WebM): questions appear and playback is available', async () => {
+  test.setTimeout(90_000)
+  await fileMenu('Nouveau')
+  const opusPath = path.join(tmpDir, 'clicks.webm')
+  fs.writeFileSync(opusPath, await recordOpusClicks())
+
+  await stubOpen(opusPath)
+  await fileMenu('Importer un morceau…')
+  const questions = page.getByRole('dialog', { name: 'Le morceau' })
+  await expect(questions).toBeVisible({ timeout: 30_000 })
+  await questions.getByLabel('Compo').check()
+  await questions.getByLabel('Titre').fill('Opus')
+  await questions.getByRole('button', { name: "Générer l'éclairage" }).click()
+  const kit = page.getByRole('dialog', { name: "Kit d'éclairage" })
+  await expect(kit).toBeVisible({ timeout: 30_000 })
+  await kit.getByRole('button', { name: 'Utiliser ce kit' }).click()
+  await expect(kit).toBeHidden()
+
+  await page.getByRole('tab', { name: 'Programmation' }).click()
+  await expect(page.getByRole('group', { name: 'Transport' }).getByRole('button', { name: 'Lecture' })).toBeEnabled({ timeout: 30_000 })
+  await expect(page.locator('[data-wave-error]')).toHaveCount(0)
+})

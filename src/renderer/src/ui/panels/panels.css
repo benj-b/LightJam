@@ -411,3 +411,9 @@
   stroke: var(--pn-select);
   stroke-width: 0.06;
 }
+
+.pn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

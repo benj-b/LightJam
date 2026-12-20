@@ -5,6 +5,9 @@ import { createPathGuard } from './pathGuard'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
+/** Kept in step with AUDIO_EXTENSIONS of the renderer (audio/decode.ts). */
+const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'webm']
+
 const knownPaths = createPathGuard()
 let dirty = false
 let closeConfirmed = false
@@ -113,7 +116,7 @@ function registerIpc(): void {
   )
   ipcMain.handle('audio:pick', async (e) => {
     const r = await showOpenDialog(senderWindow(e), {
-      filters: [{ name: 'Audio WAV', extensions: ['wav'] }],
+      filters: [{ name: 'Fichiers audio', extensions: AUDIO_EXTENSIONS }],
       properties: ['openFile']
     })
     if (r.canceled || r.filePaths.length === 0) return null

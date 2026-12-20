@@ -2,7 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type { Beat, Id, TabId } from '@core/model/types'
 
-export type SelectionKind = 'fixture' | 'group' | 'member' | 'clip' | 'keyframe' | 'section'
+export type SelectionKind = 'fixture' | 'group' | 'member' | 'clip' | 'keyframe' | 'section' | 'tempoMarker'
 export interface SelectionItem {
   kind: SelectionKind
   id: Id
@@ -30,6 +30,10 @@ export interface UiState {
   timelineDrawer: TimelineDrawer
   /** Share of the Studio tab height given to the timeline (0..1). */
   studioTimelineShare: number
+  /** Share of the Programmation tab height given to the timeline (0..1). */
+  programmingTimelineShare: number
+  /** True while a tempo re-tracking runs: tempo markers can neither be dragged nor edited. */
+  retracking: boolean
   setTab(tab: TabId): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -41,6 +45,8 @@ export interface UiState {
   setAudioStatus(status: AudioStatus): void
   setTimelineDrawer(patch: Partial<TimelineDrawer>): void
   setStudioTimelineShare(share: number): void
+  setProgrammingTimelineShare(share: number): void
+  setRetracking(retracking: boolean): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -57,6 +63,8 @@ export function createUiStore(): UiStore {
     audioStatus: 'none',
     timelineDrawer: { open: true, height: 240 },
     studioTimelineShare: 0.4,
+    programmingTimelineShare: 0.7,
+    retracking: false,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -75,7 +83,9 @@ export function createUiStore(): UiStore {
     setZoom: (timelineZoom) => set({ timelineZoom }),
     setAudioStatus: (audioStatus) => set({ audioStatus }),
     setTimelineDrawer: (patch) => set((s) => ({ timelineDrawer: { ...s.timelineDrawer, ...patch } })),
-    setStudioTimelineShare: (studioTimelineShare) => set({ studioTimelineShare })
+    setStudioTimelineShare: (studioTimelineShare) => set({ studioTimelineShare }),
+    setProgrammingTimelineShare: (programmingTimelineShare) => set({ programmingTimelineShare }),
+    setRetracking: (retracking) => set({ retracking })
   }))
 }
 

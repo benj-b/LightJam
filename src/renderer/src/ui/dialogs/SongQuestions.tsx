@@ -1,12 +1,18 @@
 import { useState } from 'react'
-import type { MoodId } from '@core/model/types'
+import type { GenreId, MoodId, RGB } from '@core/model/types'
 import { MOODS } from '@core/analysis/mood'
+import { GENRES, suggestedMainColor } from '@core/autoprog/genres'
+import { readLastGenre, writeLastGenre } from '../lastGenre'
+import { hexToRgb, rgbToHex } from '../panels/format'
 
 export interface SongAnswers {
   kind: 'reprise' | 'compo'
   title: string
   artist: string | null
   mood: MoodId
+  genre: GenreId
+  /** `null`: the colour proposed for the genre and mood. */
+  mainColor: RGB | null
 }
 
 interface Props {
@@ -27,10 +33,15 @@ export function SongQuestions({
   const [title, setTitle] = useState(defaultTitle)
   const [artist, setArtist] = useState('')
   const [mood, setMood] = useState<MoodId>(suggestedMood)
+  const [genre, setGenre] = useState<GenreId>(readLastGenre)
+  // `null` until the user picks a colour: the field then follows the genre and the mood.
+  const [chosen, setChosen] = useState<RGB | null>(null)
+  const mainColor = chosen ?? suggestedMainColor(genre, mood)
 
   const submit = (e: React.FormEvent): void => {
     e.preventDefault()
-    onDone({ kind, title, artist: kind === 'reprise' ? artist : null, mood })
+    writeLastGenre(genre)
+    onDone({ kind, title, artist: kind === 'reprise' ? artist : null, mood, genre, mainColor: chosen })
   }
 
   return (
@@ -81,6 +92,24 @@ export function SongQuestions({
           </label>
         ))}
       </fieldset>
+      <label>
+        Genre
+        <select value={genre} onChange={(e) => setGenre(e.target.value as GenreId)}>
+          {GENRES.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Couleur principale
+        <input
+          type="color"
+          value={rgbToHex(mainColor)}
+          onChange={(e) => setChosen(hexToRgb(e.target.value) ?? chosen)}
+        />
+      </label>
       <button type="button" onClick={onCancel}>
         Annuler
       </button>

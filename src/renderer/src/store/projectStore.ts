@@ -2,14 +2,18 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
   Beat, Clip, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
-  Program, Project, Quality, Section, Song, Stage, TabId, Track, Vec3
+  Program, Project, Quality, RGB, Section, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
-import { setMeterFrom } from '@core/time/beatGrid'
+import { barAt, barStartBeat, feltRatioAt, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
+import { retimeProject } from '@core/time/retime'
+import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
+import { generateSection } from '@core/autoprog/generateSection'
+import { insertSection } from '@core/model/insertSection'
 
 export const MAX_HISTORY = 200
 
@@ -46,11 +50,59 @@ export interface ProjectState {
   splitSection(atBeat: Beat): void
   removeSection(id: Id): void
   setSectionFree(id: Id, free: boolean): void
+  setSectionKind(id: Id, kind: SectionKind): void
+  /** `null` goes back to the colour proposed for the genre and mood (automatic following). */
+  setMainColor(rgb: RGB | null): void
+  /** Draws a new program seed: the next regeneration gives another variant. */
+  newProgramSeed(): void
   setMeter(atBeat: number, beatsPerBar: number, denominator: 2 | 4 | 8): void
   addTempoMarker(atBeat: Beat, ratio: number): Id
   removeTempoMarker(id: Id): void
+  /**
+   * Sets the felt tempo (x0.5 / x2, or 1 to clear it) of a section: a `feel` marker at its start,
+   * and a ratio-1 one at its end unless the next section has its own. One undo step.
+   */
+  setSectionFeel(sectionId: Id, ratio: 0.5 | 1 | 2): void
+  /**
+   * Same as `setSectionFeel` for any beat range: `hasNext` tells whether something follows
+   * `endBeat` (a ratio-1 marker then ends the felt tempo, unless one is already there).
+   */
+  setRangeFeel(startBeat: Beat, endBeat: Beat, ratio: 0.5 | 1 | 2, hasNext: boolean): void
+  /** Moves a tempo marker (`atBeat` >= 0). The grid is untouched. One undo step. */
+  moveTempoMarker(id: Id, atBeat: Beat): void
+  /** Changes the ratio of a `feel` marker (x0.5 / x1 / x2). One undo step. */
+  setTempoMarkerFeel(id: Id, ratio: 0.5 | 1 | 2): void
+  /**
+   * Replaces the beats of a section by `rangeBeatTimes` (seconds) at tempo `bpm`: everything
+   * placed in beats keeps its instant in seconds, and `tempo` markers delimit the section.
+   * One undo step.
+   */
+  applySectionRetrack(sectionId: Id, rangeBeatTimes: number[], bpm: number): void
+  /**
+   * Same as `applySectionRetrack` for any beat range [startBeat, endBeat), rounded to whole beats.
+   * The old beats at both ends stay; the new ones are kept strictly between them, at least half a
+   * new beat away. When the new beat count shifts the bar lines after the range, a short bar puts
+   * them back (see `withBarLineAt`). `placeStartMarker: false` leaves no `tempo` marker at the
+   * start (used when deleting a marker). One undo step.
+   */
+  applyRangeRetrack(
+    startBeat: Beat,
+    endBeat: Beat,
+    rangeBeatTimes: number[],
+    bpm: number,
+    opts?: { placeStartMarker?: boolean }
+  ): void
   setProgram(p: Program): void
   regenerateProgram(): void
+  /**
+   * Inserts a section of `kind` over [startBeat, endBeat) (see `insertSection`: neighbours
+   * shortened, covered sections removed, named per kind) and generates the lights of that section
+   * only. One undo step. Returns the new section id, or null (nothing changed) when the range is
+   * shorter than one bar.
+   */
+  addSectionWithLights(startBeat: Beat, endBeat: Beat, kind: SectionKind): Id | null
+  /** Generates the lights of one section only (see `generateSection`). One undo step. */
+  regenerateSection(id: Id): void
   addClip(trackId: Id, param: ParamId, clip: Clip): void
   updateClip(clipId: Id, patch: Partial<Clip>): void
   removeClip(clipId: Id): void
@@ -86,6 +138,50 @@ const CANCELLED = Symbol('cancelled')
 /** Aborts the current mutation: no history entry, project not dirty. */
 function cancel(): never {
   throw CANCELLED
+}
+
+/** Beat positions closer than this are the same position (positions go through float retiming). */
+const BEAT_EPS = 0.01
+/** Tempos closer than this (BPM) are the same tempo. */
+const BPM_EPS = 0.5
+
+/** Measured tempo (BPM) of the beats `from`..`to` (indices), 0 when there are fewer than two. */
+function measuredBpm(beatTimes: number[], from: number, to: number): number {
+  const a = Math.max(0, from)
+  const b = Math.min(beatTimes.length - 1, to)
+  if (b <= a) return 0
+  return (60 * (b - a)) / (beatTimes[b] - beatTimes[a])
+}
+
+/** Beats averaged to measure the tempo that follows a retracked section. */
+const FOLLOWING_TEMPO_BEATS = 8
+
+/** Places the `tempo` markers around a retracked section of a retimed project (mutates `song`). */
+function placeTempoBoundaries(
+  song: Song,
+  section: { start: Beat; end: Beat },
+  bpm: number,
+  followingBpm: number,
+  placeStart = true
+): void {
+  const markers = song.grid.tempoMarkers
+  const base = song.baseBpm
+  const startAt = Math.round(section.start)
+  const endAt = Math.round(section.end)
+  const isTempo = (m: TempoMarker): boolean => m.kind === 'tempo'
+  // Tempo before the section: the last tempo marker before it, else the song's base tempo.
+  const before = markers.filter((m) => isTempo(m) && Math.round(m.atBeat) < startAt).pop()
+  const beforeBpm = before ? before.ratio * base : base
+  // Tempo markers inside the section are obsolete (the section now has a single tempo).
+  song.grid.tempoMarkers = markers.filter(
+    (m) => !isTempo(m) || Math.round(m.atBeat) < startAt || Math.round(m.atBeat) >= endAt
+  )
+  if (placeStart && Math.abs(bpm - beforeBpm) > BPM_EPS)
+    song.grid.tempoMarkers.push({ id: newId(), atBeat: section.start, ratio: bpm / base, kind: 'tempo' })
+  const hasEnd = song.grid.tempoMarkers.some((m) => isTempo(m) && Math.round(m.atBeat) === endAt)
+  if (!hasEnd && followingBpm > 0 && Math.abs(followingBpm - bpm) > BPM_EPS)
+    song.grid.tempoMarkers.push({ id: newId(), atBeat: section.end, ratio: followingBpm / base, kind: 'tempo' })
+  song.grid.tempoMarkers.sort((a, b) => a.atBeat - b.atBeat)
 }
 
 function sameTarget(a: Track['target'], b: Track['target']): boolean {
@@ -305,6 +401,9 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           if (!p.song) return cancel()
           Object.assign(p.song, structuredClone(patch))
+          if (('genre' in patch || 'mood' in patch) && !('mainColor' in patch) && !p.song.mainColorCustom) {
+            p.song.mainColor = suggestedMainColor(p.song.genre, p.song.mood)
+          }
         })
       },
 
@@ -338,7 +437,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const sec = sections[i]
           const at = Math.round(atBeat)
           if (at <= sec.start || at >= sec.end) return cancel()
-          const right: Section = { id: newId(), name: `${sec.name} (suite)`, start: at, end: sec.end, free: sec.free }
+          const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
           sec.end = at
           sections.splice(i + 1, 0, right)
         })
@@ -362,6 +461,27 @@ export function createProjectStore(initial?: Project): ProjectStore {
         })
       },
 
+      setSectionKind: (id, kind) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s || s.kind === kind) return cancel()
+          s.kind = kind
+        })
+      },
+      setMainColor: (rgb) => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          p.song.mainColor = rgb ? { ...rgb } : suggestedMainColor(p.song.genre, p.song.mood)
+          p.song.mainColorCustom = rgb !== null
+        })
+      },
+      newProgramSeed: () => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          p.song.programSeed = Math.floor(Math.random() * 2 ** 31)
+        })
+      },
+
       setMeter: (atBeat, beatsPerBar, denominator) => {
         mutate((p) => {
           if (!p.song) return cancel()
@@ -372,7 +492,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
         const id = newId()
         mutate((p) => {
           if (!p.song) return cancel()
-          p.song.grid.tempoMarkers.push({ id, atBeat, ratio })
+          p.song.grid.tempoMarkers.push({ id, atBeat, ratio, kind: ratio === 0.5 || ratio === 2 ? 'feel' : 'tempo' })
           p.song.grid.tempoMarkers.sort((a, b) => a.atBeat - b.atBeat)
         })
         return id
@@ -384,11 +504,136 @@ export function createProjectStore(initial?: Project): ProjectStore {
         })
       },
 
+      setSectionFeel: (sectionId, ratio) => {
+        const song = get().project.song
+        const section = song?.sections.find((x) => x.id === sectionId)
+        if (!song || !section) return
+        const hasNext = song.sections.some((x) => Math.abs(x.start - section.end) < BEAT_EPS)
+        get().setRangeFeel(section.start, section.end, ratio, hasNext)
+      },
+      setRangeFeel: (startBeat, endBeat, ratio, hasNext) => {
+        mutate((p) => {
+          const song = p.song
+          if (!song) return cancel()
+          const before = JSON.stringify(song.grid.tempoMarkers)
+          const at = (m: TempoMarker, beat: Beat): boolean => m.kind === 'feel' && Math.abs(m.atBeat - beat) < BEAT_EPS
+          let markers = song.grid.tempoMarkers.filter((m) => !at(m, startBeat))
+          // Ratio 1 still needs a marker when the previous range's felt ratio would leak in.
+          const inherited = feltRatioAt({ ...song.grid, tempoMarkers: markers }, startBeat - BEAT_EPS)
+          if (ratio !== 1 || inherited !== 1) markers.push({ id: newId(), atBeat: startBeat, ratio, kind: 'feel' })
+          const ownsEnd = markers.some((m) => at(m, endBeat))
+          if (ratio !== 1 && hasNext && !ownsEnd)
+            markers.push({ id: newId(), atBeat: endBeat, ratio: 1, kind: 'feel' })
+          if (ratio === 1) {
+            // A reset left at the end of the range is useless once the felt tempo is 1 before it.
+            const reset = markers.find((m) => at(m, endBeat) && m.ratio === 1)
+            if (reset) {
+              const without = markers.filter((m) => m !== reset)
+              if (feltRatioAt({ ...song.grid, tempoMarkers: without }, endBeat - BEAT_EPS) === 1) markers = without
+            }
+          }
+          markers.sort((a, b) => a.atBeat - b.atBeat)
+          if (JSON.stringify(markers) === before) return cancel()
+          song.grid.tempoMarkers = markers
+        })
+      },
+      moveTempoMarker: (id, atBeat) => {
+        mutate((p) => {
+          const m = p.song?.grid.tempoMarkers.find((x) => x.id === id)
+          const to = Math.max(0, atBeat)
+          if (!p.song || !m || m.atBeat === to) return cancel()
+          m.atBeat = to
+          p.song.grid.tempoMarkers.sort((a, b) => a.atBeat - b.atBeat)
+        })
+      },
+      setTempoMarkerFeel: (id, ratio) => {
+        mutate((p) => {
+          const m = p.song?.grid.tempoMarkers.find((x) => x.id === id)
+          if (!m || m.kind !== 'feel' || m.ratio === ratio) return cancel()
+          m.ratio = ratio
+        })
+      },
+      applySectionRetrack: (sectionId, rangeBeatTimes, bpm) => {
+        const section = get().project.song?.sections.find((x) => x.id === sectionId)
+        if (section) get().applyRangeRetrack(section.start, section.end, rangeBeatTimes, bpm)
+      },
+      applyRangeRetrack: (startBeat, endBeat, rangeBeatTimes, bpm, opts) => {
+        get().batch(() => {
+          mutate((p) => {
+            const song = p.song
+            if (!song) return cancel()
+            const oldGrid = song.grid
+            const old = oldGrid.beatTimes
+            const last = old.length - 1
+            // The old beats at both ends of the range stay as anchors: the range keeps whole-beat
+            // bounds at the same instants. New beats too close to an anchor would be a doubled beat.
+            const startIdx = Math.min(last, Math.max(0, Math.round(startBeat)))
+            const endIdx = Math.min(last, Math.max(0, Math.round(endBeat)))
+            if (endIdx <= startIdx) return cancel()
+            const gap = 30 / bpm
+            const inner = rangeBeatTimes.filter((t) => t > old[startIdx] + gap && t < old[endIdx] - gap)
+            // Tempo that follows the range, measured on the grid before it changes.
+            const followingBpm = measuredBpm(old, endIdx, endIdx + FOLLOWING_TEMPO_BEATS)
+            const newTimes = [...old.slice(0, startIdx + 1), ...inner, ...old.slice(endIdx)]
+            const retimed = retimeProject(p, newTimes)
+            p.song = retimed.song
+            p.program = retimed.program
+            const newEnd = startIdx + 1 + inner.length
+            // Meter changes inside the range (short bars of an earlier re-track) no longer fit its
+            // beats: the range keeps the meter in force at its start (a change on the start itself
+            // is kept). One at its end is dropped too when it only repeats that meter.
+            const grid = p.song!.grid
+            const own = grid.meters.filter((m) => m.atBeat <= startIdx).pop() ?? grid.meters[0]
+            const fits = grid.meters.filter(
+              (m) =>
+                m.atBeat <= startIdx ||
+                m.atBeat > newEnd ||
+                (m.atBeat === newEnd && (m.beatsPerBar !== own.beatsPerBar || m.denominator !== own.denominator))
+            )
+            grid.meters = fits.length > 0 ? fits : [own]
+            if (endIdx < last) {
+              // The bar lines after the range keep their beats: the first one at or after the
+              // range end is put back on a bar line (a short bar ends there when needed).
+              const { bar, beatInBar } = barAt(oldGrid, endIdx)
+              const barLine = beatInBar === 0 ? endIdx : barStartBeat(oldGrid, bar + 1)
+              p.song!.grid.meters = withBarLineAt(p.song!.grid.meters, barLine - endIdx + newEnd)
+            }
+            placeTempoBoundaries(p.song!, { start: startIdx, end: newEnd }, bpm, followingBpm, opts?.placeStartMarker ?? true)
+          })
+        })
+      },
+
       setProgram: (program) => { mutate((p) => { p.program = structuredClone(program) }) },
       regenerateProgram: () => {
         mutate((p) => {
           if (!p.song) return cancel()
           p.program = structuredClone(generateProgram(p))
+        })
+      },
+      addSectionWithLights: (startBeat, endBeat, kind) => {
+        let added: Id | null = null
+        mutate((p) => {
+          const song = p.song
+          if (!song) return cancel()
+          let sections: Section[]
+          try {
+            sections = insertSection(song.sections, startBeat, endBeat, kind, null, song.grid)
+          } catch {
+            return cancel()
+          }
+          // The new section is the first new id: a section cut in two gets its new id after it.
+          const before = new Set(song.sections.map((s) => s.id))
+          const fresh = sections.find((s) => !before.has(s.id))!
+          song.sections = sections
+          p.program = structuredClone(generateSection(p, fresh.id))
+          added = fresh.id
+        })
+        return added
+      },
+      regenerateSection: (id) => {
+        mutate((p) => {
+          if (!p.song?.sections.some((s) => s.id === id)) return cancel()
+          p.program = structuredClone(generateSection(p, id))
         })
       },
       addClip: (trackId, param, clip) => {

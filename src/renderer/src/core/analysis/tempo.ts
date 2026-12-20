@@ -19,7 +19,7 @@ const COMB_TEETH = 4
 const OFFBEAT_PENALTY = 0.75
 
 /** Normalised (unbiased) autocorrelation of a mean-removed signal at one integer lag. */
-function makeAutocorrelation(onset: Float32Array): ((lag: number) => number) | null {
+export function makeAutocorrelation(onset: Float32Array): ((lag: number) => number) | null {
   const n = onset.length
   let mean = 0
   for (let i = 0; i < n; i++) mean += onset[i]
@@ -45,7 +45,7 @@ function makeAutocorrelation(onset: Float32Array): ((lag: number) => number) | n
 }
 
 /** Sub-sample position of the peak at integer index `i` (parabolic interpolation). */
-function parabolicPeak(r: (lag: number) => number, i: number): number {
+export function parabolicPeak(r: (lag: number) => number, i: number): number {
   const a = r(i - 1)
   const b = r(i)
   const c = r(i + 1)
@@ -56,7 +56,7 @@ function parabolicPeak(r: (lag: number) => number, i: number): number {
 }
 
 /** Autocorrelation near a fractional lag: the local peak within ±1 lag, parabolically interpolated. */
-function valueNear(r: (lag: number) => number, lag: number): number {
+export function valueNear(r: (lag: number) => number, lag: number): number {
   const c = Math.round(lag)
   let m = c
   for (const d of [-1, 1]) if (r(c + d) > r(m)) m = c + d

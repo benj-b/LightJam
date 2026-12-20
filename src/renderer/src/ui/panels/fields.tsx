@@ -111,6 +111,7 @@ interface NumberFieldProps {
   max?: number
   integer?: boolean
   decimals?: number
+  disabled?: boolean
 }
 
 export function NumberField({
@@ -120,7 +121,8 @@ export function NumberField({
   min = -Infinity,
   max = Infinity,
   integer = false,
-  decimals = 2
+  decimals = 2,
+  disabled = false
 }: NumberFieldProps): React.JSX.Element {
   const d = useTextDraft(value, (text) => {
     let n = parseNumber(text)
@@ -136,6 +138,7 @@ export function NumberField({
         type="text"
         inputMode={integer ? 'numeric' : 'decimal'}
         className="pn-number"
+        disabled={disabled}
         value={d.shown ?? formatNumber(value, integer ? 0 : decimals)}
         onChange={(e) => d.edit(e.target.value)}
         onBlur={d.commit}

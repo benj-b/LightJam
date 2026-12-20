@@ -423,7 +423,12 @@
 .prog-tab {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
-  grid-template-rows: minmax(180px, 30%) minmax(0, 1fr);
+  /* rows are set inline from the stored timeline share */
+}
+.prog-resize {
+  grid-column: 1 / -1;
+  height: 5px;
+  background: var(--sh-line);
 }
 .prog-plan {
   min-height: 0;

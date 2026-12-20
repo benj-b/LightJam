@@ -69,8 +69,8 @@ describe('fileFormat', () => {
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8('{"a":1}') })), 'corrompu')
   })
 
-  it('rejects schemaVersion 2 as version-future', () => {
-    const raw = { ...sampleProject(), schemaVersion: 2 }
+  it('rejects schemaVersion 3 as version-future', () => {
+    const raw = { ...sampleProject(), schemaVersion: 3 }
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(raw)) })), 'version-future')
   })
 
@@ -184,7 +184,10 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
   it('keeps a complete song as is', () => {
     const r = raw()
     r.song = song()
-    expect(migrate(r).song).toEqual(song())
+    const s = migrate(r).song!
+    // Only the v2 fields are added by the v1 → v2 migration.
+    expect(s).toMatchObject(song())
+    expect(s.sections[0].kind).toBe('intro')
   })
 
   it('invalid shapes give a ShowFileError, never a crash', () => {
@@ -209,7 +212,7 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
   })
 
   it('reports a newer version before a missing audio', () => {
-    const r = { ...raw(), schemaVersion: 2, song: song() }
+    const r = { ...raw(), schemaVersion: 3, song: song() }
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(r)) })), 'version-future')
   })
 })

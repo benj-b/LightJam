@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Timeline } from '../../../src/renderer/src/ui/timeline/Timeline'
 import { projectStore } from '../../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../../src/renderer/src/store/uiStore'
@@ -61,6 +61,17 @@ afterEach(() => {
 })
 
 describe('Timeline', () => {
+  it('styles « + Section » and « + Changement de tempo » like the toolbar buttons', () => {
+    render(<Timeline />)
+    for (const name of ['+ Section', '+ Changement de tempo']) {
+      const button = screen.getByRole('button', { name })
+      expect(button.classList.contains('tl-tool')).toBe(true)
+      expect(button.classList.contains('tl-tool-small')).toBe(true)
+      // In the lane header column, not over the lane content.
+      expect(button.closest('.tl-head')).toBeTruthy()
+    }
+  })
+
   it('shows the bars, the sections and the track named after its group', () => {
     render(<Timeline />)
     expect(screen.getByText('Intro')).toBeTruthy()
@@ -253,14 +264,15 @@ describe('Timeline', () => {
     expect(uiStore.getState().snap).toBe('half')
   })
 
-  it('tempo lane menu adds a ×2 tempo marker and changes the meter', () => {
+  it('tempo lane menu adds a ×2 felt tempo marker and changes the meter', async () => {
     render(<Timeline />)
     const lane = el('[data-tempo-lane]')
     fireEvent.contextMenu(lane, { clientX: 24 * 8.3, clientY: 5 })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Marqueur de tempo…' }))
     fireEvent.click(screen.getByRole('button', { name: '×2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
-    expect(projectStore.getState().project.song!.grid.tempoMarkers).toMatchObject([{ atBeat: 8, ratio: 2 }])
+    await waitFor(() =>
+      expect(projectStore.getState().project.song!.grid.tempoMarkers).toMatchObject([{ atBeat: 8, ratio: 2, kind: 'feel' }]))
 
     fireEvent.contextMenu(lane, { clientX: 24 * 8.3, clientY: 5 })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Changer la mesure ici…' }))
@@ -336,9 +348,10 @@ describe('Timeline', () => {
     expect(screen.getByRole('alert').textContent).toBe('Lecture impossible : audio illisible')
   })
 
-  it('an undecodable audio shows the status in the waveform row instead of throwing', () => {
+  it('an undecodable audio shows the status in the waveform row instead of throwing', async () => {
     projectStore.getState().loadFrom(testProject(), { name: 'a.wav', bytes: new Uint8Array([1, 2, 3]) }, null)
     render(<Timeline />)
+    await waitFor(() => expect(document.querySelector('[data-wave-error]')).not.toBeNull())
     expect(el('[data-wave-error]').textContent).toBe('Lecture impossible : audio illisible')
   })
 

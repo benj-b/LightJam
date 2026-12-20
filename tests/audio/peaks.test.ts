@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computePeaks, peaksFor } from '../../src/renderer/src/audio/peaks'
-import { encodeWav16 } from '@core/analysis/wav'
+import { decodeWav, encodeWav16, type MonoAudio } from '@core/analysis/wav'
 
 describe('waveform peaks', () => {
   it('computes min/max per bucket', () => {
@@ -11,11 +11,12 @@ describe('waveform peaks', () => {
     expect(Array.from(p.max)).toEqual([0.1, 0.9, 0].map(Math.fround))
   })
 
-  it('is memoised per audio object', () => {
+  it('is memoised per audio object', async () => {
     const audio = { name: 'a.wav', bytes: encodeWav16({ samples: new Float32Array(1000), sampleRate: 1000 }) }
-    const a = peaksFor(audio)
-    expect(peaksFor(audio)).toBe(a)
+    const decode = async (a: { bytes: Uint8Array }): Promise<MonoAudio> => decodeWav(a.bytes)
+    const a = await peaksFor(audio, decode)
+    expect(await peaksFor(audio, decode)).toBe(a)
     expect(a.min.length).toBe(200)
-    expect(peaksFor({ ...audio })).not.toBe(a)
+    expect(await peaksFor({ ...audio }, decode)).not.toBe(a)
   })
 })

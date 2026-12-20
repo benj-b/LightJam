@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Beat, BeatGrid } from '@core/model/types'
+import type { Beat, BeatGrid, Id, SectionKind } from '@core/model/types'
 import type { TimelineView } from './geometry'
 
 export interface MenuItem {
@@ -11,8 +11,21 @@ export interface MenuItem {
 }
 export type MenuEntry = MenuItem | 'separator'
 
+/** What the « Nouvelle section » dialog asks for, before the section is placed. */
+export interface NewSectionSpec {
+  kind: SectionKind
+  bpm: number
+  bars: number
+}
+
 export type DialogState =
-  { kind: 'meter'; atBeat: number } | { kind: 'marker'; atBeat: Beat } | { kind: 'tempo' }
+  | { kind: 'meter'; atBeat: number }
+  /** `markerId` set: edits that marker; otherwise adds a tempo change at `atBeat` (a whole beat). */
+  | { kind: 'marker'; atBeat: Beat; markerId?: Id }
+  | { kind: 'tempo' }
+  | { kind: 'message'; title: string; text: string }
+  /** `onPlace` receives the validated choices: the section is then placed on the timeline. */
+  | { kind: 'newSection'; onPlace(spec: NewSectionSpec): void }
 
 export interface TimelineContextValue {
   view: TimelineView

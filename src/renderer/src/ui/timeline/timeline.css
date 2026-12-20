@@ -339,6 +339,28 @@
   border-left: 2px solid var(--tl-accent);
   color: var(--tl-accent);
 }
+.tl-tempo-marker {
+  cursor: grab;
+  user-select: none;
+}
+.tl-tempo-marker[data-selected='true'] {
+  outline: 1px solid var(--tl-accent);
+  background: #7a5426;
+}
+.tl-tempo-marker[data-dragging='true'] {
+  cursor: grabbing;
+  opacity: 0.8;
+}
+.tl-tempo-marker[data-busy='true'] {
+  cursor: progress;
+}
+.tl-tempo-status {
+  position: absolute;
+  right: 160px;
+  top: 2px;
+  font-size: 11px;
+  color: var(--tl-text-dim);
+}
 .tl-bpm {
   background: transparent;
   border: none;
@@ -703,4 +725,38 @@
   text-overflow: ellipsis;
   min-width: 0;
   text-shadow: 0 0 2px rgba(255, 255, 255, 0.5);
+}
+
+.tl-tool-small {
+  min-width: 0;
+  height: 16px;
+  line-height: 14px;
+  font-size: 11px;
+  padding: 0 6px;
+  white-space: nowrap;
+  background: var(--tl-panel-2);
+  color: var(--tl-text);
+}
+.tl-tool-small:hover {
+  background: #2c3038;
+}
+.tl-sections[data-placing='true'] {
+  cursor: copy;
+}
+.tl-section-ghost {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px dashed var(--tl-select);
+  pointer-events: none;
+}
+.tl-section-status {
+  position: absolute;
+  right: 90px;
+  top: 4px;
+  z-index: 2;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--tl-text-dim);
+  pointer-events: none;
 }

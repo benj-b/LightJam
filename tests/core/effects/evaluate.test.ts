@@ -324,3 +324,33 @@ describe('unknown ids (final review I5)', () => {
     expect(evaluateFixtureState(p, f.id, 2).intensity).toBe(0)
   })
 })
+
+describe('felt tempo', () => {
+  function felt(): { p: Project; f: string } {
+    const p = makeProject()
+    const f = p.fixtures[0].id
+    p.song = {
+      kind: 'compo', title: 's', artist: null, mood: 'energique', audioFileName: 'a.wav', durationSec: 60,
+      grid: { ...constantGrid(120, 60), tempoMarkers: [{ id: 'h', atBeat: 8, ratio: 0.5, kind: 'feel' }] },
+      sections: [], energyPerBeat: [], kicks: [], mode: 'majeur'
+    } as never
+    return { p, f }
+  }
+
+  it('pulsation-temps in a half-time section pulses once every 2 grid beats', () => {
+    const { p, f } = felt()
+    p.program.tracks = [track('fixture', f, [lane('intensity', [clip('pulsation-temps', 8, 16, { depth: 0.6 })])])]
+    const at = (b: number): number => evaluateFixtureState(p, f, b).intensity
+    expect(at(8)).toBeCloseTo(1)
+    expect(at(10)).toBeCloseTo(1)
+    expect(at(12)).toBeCloseTo(1)
+    expect(at(9.99)).toBeLessThan(0.5)
+    expect(at(9)).toBeLessThan(at(8.5)) // decaying across the second grid beat, no pulse on it
+  })
+
+  it('a non rhythmic effect keeps the grid beat', () => {
+    const { p, f } = felt()
+    p.program.tracks = [track('fixture', f, [lane('intensity', [clip('montee', 8, 8, { from: 0, to: 1 })])])]
+    expect(evaluateFixtureState(p, f, 12).intensity).toBeCloseTo(0.5)
+  })
+})

@@ -101,7 +101,7 @@ describe('openProject', () => {
   })
 
   it('shows the real message for a newer file or a missing audio (final review M2)', async () => {
-    const future = { ...createEmptyProject('x'), schemaVersion: 2 }
+    const future = { ...createEmptyProject('x'), schemaVersion: 3 }
     api.openShow.mockResolvedValue({
       path: 'x.show',
       bytes: zipSync({ 'project.json': strToU8(JSON.stringify(future)) })

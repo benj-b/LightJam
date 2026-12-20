@@ -20,7 +20,8 @@
     "build:mac": "electron-vite build && npm run licenses && electron-builder --mac",
     "build:linux": "electron-vite build && npm run licenses && electron-builder --linux",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "calibrate": "vitest run --config tools/calibrate/vitest.calibrate.config.ts"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0"

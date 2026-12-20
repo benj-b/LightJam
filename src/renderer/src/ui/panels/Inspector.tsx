@@ -4,6 +4,7 @@ import type {
   Fixture,
   FixtureGroup,
   FixtureRole,
+  GenreId,
   Instrument,
   Member,
   MoodId,
@@ -11,16 +12,21 @@ import type {
   Project,
   RGB,
   Section,
+  SectionKind,
   Song,
   Vec3
 } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { EFFECTS } from '@core/effects/registry'
 import { MOODS } from '@core/analysis/mood'
-import { beatsPerBarAt } from '@core/time/beatGrid'
+import { GENRES } from '@core/autoprog/genres'
+import { SECTION_KINDS } from '@core/model/sectionKinds'
+import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { PARAM_LABELS } from '../timeline/params'
+import { setSectionTempo, setSectionTempoLikeSong, type SectionTempoDeps } from '../timeline/sectionTempo'
+import { retrackInWorker } from '../../audio/analyzeInWorker'
 import {
   ColorField,
   ConfirmDialog,
@@ -436,6 +442,8 @@ const DENOMINATORS: [string, string][] = [
 
 function SectionInspector({ section, song }: { section: Section; song: Song }): React.JSX.Element {
   const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
+  /** « Type de partie » changed since this section was selected and its lights not regenerated. */
+  const [kindChanged, setKindChanged] = useState(false)
   const at = Math.max(0, Math.round(section.start))
   const beats = beatsPerBarAt(song.grid, at)
   const meter = song.grid.meters.filter((m) => m.atBeat <= at).pop() ?? song.grid.meters[0]
@@ -459,6 +467,30 @@ function SectionInspector({ section, song }: { section: Section; song: Song }): 
       <p className="pn-hint">
         Sans tempo : les effets ne suivent plus les temps dans cette section.
       </p>
+      <SelectField<SectionKind>
+        label="Type de partie"
+        value={section.kind}
+        options={SECTION_KINDS.map((k) => [k.id, k.label] as [SectionKind, string])}
+        onChange={(kind) => {
+          if (kind === section.kind) return
+          st().setSectionKind(section.id, kind)
+          setKindChanged(true)
+        }}
+      />
+      {kindChanged && (
+        <p className="pn-hint">Type modifié : régénérer l&apos;éclairage de cette section ?</p>
+      )}
+      <button
+        type="button"
+        className="pn-button"
+        onClick={() => {
+          st().regenerateSection(section.id)
+          setKindChanged(false)
+        }}
+      >
+        Régénérer cette section
+      </button>
+      {!section.free && <SectionTempoRow section={section} song={song} />}
       <h3 className="pn-heading">Métrique</h3>
       <NumberField
         label="Temps par mesure"
@@ -479,13 +511,61 @@ function SectionInspector({ section, song }: { section: Section; song: Song }): 
   )
 }
 
+const SECTION_TEMPO_DEPS: SectionTempoDeps = { store: projectStore, retrack: retrackInWorker }
+
+/** Tempo of a section: editable, defaulting to the song's; x0.5 / x2 are felt tempos. */
+function SectionTempoRow({ section, song }: { section: Section; song: Song }): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const at = Math.max(0, section.start)
+  const shown = Math.round(bpmAt(song.grid, at))
+  const felt = feltRatioAt(song.grid, at) !== 1
+  const run = (job: Promise<void>): void => {
+    setBusy(true)
+    setError(null)
+    job
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Recalage impossible'))
+      .finally(() => setBusy(false))
+  }
+  const apply = (bpm: number): void => run(setSectionTempo(section.id, bpm, SECTION_TEMPO_DEPS))
+  return (
+    <>
+      <h3 className="pn-heading">Tempo</h3>
+      <NumberField
+        label="Tempo (BPM)"
+        value={shown}
+        min={30}
+        max={300}
+        decimals={0}
+        disabled={busy}
+        onCommit={apply}
+      />
+      {busy && <p className="pn-hint">Recalage…</p>}
+      {!busy && felt && <p className="pn-hint">ressenti</p>}
+      {error && <p className="pn-hint" role="alert">{error}</p>}
+      <div className="pn-actions">
+        <button type="button" className="pn-button" disabled={busy} onClick={() => apply(shown * 2)}>×2</button>
+        <button type="button" className="pn-button" disabled={busy} onClick={() => apply(shown / 2)}>÷2</button>
+        <button
+          type="button"
+          className="pn-button"
+          disabled={busy}
+          onClick={() => run(setSectionTempoLikeSong(section.id, SECTION_TEMPO_DEPS))}
+        >
+          Même tempo que le morceau
+        </button>
+      </div>
+    </>
+  )
+}
+
 function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<'regenerate' | 'variant' | null>(null)
   if (!song) {
     return (
       <>
         <h2 className="pn-title">Morceau</h2>
-        <p className="pn-hint">Aucun morceau : importe un fichier WAV pour commencer.</p>
+        <p className="pn-hint">Aucun morceau : importe un fichier audio pour commencer.</p>
       </>
     )
   }
@@ -513,17 +593,44 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
       <p className="pn-hint">
         L&apos;ambiance choisit les couleurs quand on régénère l&apos;éclairage.
       </p>
-      <button type="button" className="pn-button" onClick={() => setConfirming(true)}>
+      <SelectField<GenreId>
+        label="Genre"
+        value={song.genre}
+        options={GENRES.map((g) => [g.id, g.label] as [GenreId, string])}
+        onChange={(genre) => st().updateSong({ genre })}
+      />
+      <ColorField
+        label="Couleur principale"
+        value={song.mainColor}
+        onCommit={(rgb) => st().setMainColor(rgb)}
+      />
+      {song.mainColorCustom && (
+        <>
+          <p className="pn-hint">personnalisée</p>
+          <button type="button" className="pn-button" onClick={() => st().setMainColor(null)}>
+            Revenir à la couleur proposée
+          </button>
+        </>
+      )}
+      <button type="button" className="pn-button" onClick={() => setConfirming('regenerate')}>
         Régénérer l&apos;éclairage
       </button>
-      {confirming && (
+      <button type="button" className="pn-button" onClick={() => setConfirming('variant')}>
+        Autre variante
+      </button>
+      {confirming !== null && (
         <ConfirmDialog
           message="Remplacer toute la programmation actuelle ?"
           confirmLabel="Remplacer"
-          onCancel={() => setConfirming(false)}
+          onCancel={() => setConfirming(null)}
           onConfirm={() => {
-            setConfirming(false)
-            st().regenerateProgram()
+            const variant = confirming === 'variant'
+            setConfirming(null)
+            // A new seed and the regeneration are one undo entry.
+            st().batch(() => {
+              if (variant) st().newProgramSeed()
+              st().regenerateProgram()
+            })
             uiStore.getState().clearSelection()
           }}
         />

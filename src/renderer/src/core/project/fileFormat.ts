@@ -1,8 +1,12 @@
 import { zipSync, unzipSync, strToU8, strFromU8, type Zippable } from 'fflate'
-import type { Project, Quality, TabId } from '../model/types'
+import type { GenreId, MoodId, Project, Quality, RGB, TabId } from '../model/types'
 import { newId } from '../model/ids'
+import { estimateBpm } from '../time/beatGrid'
+import { isSectionKind, kindFromName } from '../model/sectionKinds'
+import { isGenreId, suggestedMainColor } from '../autoprog/genres'
+import { MOODS } from '../analysis/mood'
 
-export const CURRENT_SCHEMA_VERSION = 1
+export const CURRENT_SCHEMA_VERSION = 2
 
 const MESSAGES = {
   corrompu: "Ce fichier est endommagé ou n'est pas un projet LightJam.",
@@ -41,8 +45,66 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-// Each step upgrades a raw project from version N to N + 1. None yet.
-const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {}
+const DEFAULT_GENRE: GenreId = 'autre'
+const DEFAULT_MOOD: MoodId = 'energique'
+
+/** FNV-1a hash of a string, as a non-negative 32-bit integer. */
+function hashId(id: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return h >>> 0
+}
+
+function isMood(v: unknown): v is MoodId {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(MOODS, v)
+}
+
+function isFeelRatio(ratio: unknown): boolean {
+  return ratio === 0.5 || ratio === 2
+}
+
+/** v1 → v2: genre, main colour, section kinds, felt-tempo markers, program seed, base tempo. */
+function migrateV1(raw: Record<string, unknown>): Record<string, unknown> {
+  const song = raw.song
+  if (!isRecord(song)) return raw
+  const mood = isMood(song.mood) ? song.mood : DEFAULT_MOOD
+  const grid = isRecord(song.grid) ? song.grid : null
+  const beatTimes = grid && Array.isArray(grid.beatTimes) ? grid.beatTimes : []
+  return {
+    ...raw,
+    song: {
+      ...song,
+      genre: DEFAULT_GENRE,
+      mainColor: suggestedMainColor(DEFAULT_GENRE, mood),
+      mainColorCustom: false,
+      programSeed: hashId(typeof raw.id === 'string' ? raw.id : ''),
+      baseBpm: estimateBpm({ beatTimes: numbers(beatTimes), meters: [], tempoMarkers: [] }),
+      sections: Array.isArray(song.sections)
+        ? song.sections.map((s) =>
+            isRecord(s) ? { ...s, kind: kindFromName(typeof s.name === 'string' ? s.name : '') } : s
+          )
+        : song.sections,
+      grid: grid
+        ? {
+            ...grid,
+            tempoMarkers: Array.isArray(grid.tempoMarkers)
+              ? grid.tempoMarkers.map((m) =>
+                  isRecord(m) ? { ...m, kind: isFeelRatio(m.ratio) ? 'feel' : 'tempo' } : m
+                )
+              : grid.tempoMarkers
+          }
+        : song.grid
+    }
+  }
+}
+
+// Each step upgrades a raw project from version N to N + 1.
+const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
+  1: migrateV1
+}
 
 const TABS: readonly TabId[] = ['scene', 'studio', 'programmation', 'live', 'rendu']
 const QUALITIES: readonly Quality[] = ['basse', 'moyenne', 'haute']
@@ -66,7 +128,14 @@ function numbers(v: unknown): number[] {
   return v
 }
 
-function normalizeSong(raw: unknown): Record<string, unknown> | null {
+function isRgb(v: unknown): v is RGB {
+  return (
+    isRecord(v) &&
+    ['r', 'g', 'b'].every((k) => typeof v[k] === 'number' && Number.isFinite(v[k]) && v[k] >= 0 && v[k] <= 1)
+  )
+}
+
+function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown> | null {
   if (raw === undefined || raw === null) return null
   if (!isRecord(raw) || !isRecord(raw.grid) || !Array.isArray(raw.grid.beatTimes)) return corrupt()
   const beatTimes = numbers(raw.grid.beatTimes)
@@ -75,14 +144,33 @@ function normalizeSong(raw: unknown): Record<string, unknown> | null {
     ...raw.grid,
     beatTimes,
     meters: meters.length > 0 ? meters : [{ ...DEFAULT_METER }],
-    tempoMarkers: records(raw.grid.tempoMarkers)
+    tempoMarkers: records(raw.grid.tempoMarkers).map((m) => ({
+      ...m,
+      kind: m.kind === 'tempo' || m.kind === 'feel' ? m.kind : isFeelRatio(m.ratio) ? 'feel' : 'tempo'
+    }))
   }
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
-    { id: newId(), name: 'Partie 1', start: 0, end: beats, free: false }
-  ])
+    { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
+  ]).map((sec) => ({
+    ...sec,
+    kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : '')
+  }))
+  const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE
+  const mood = isMood(raw.mood) ? raw.mood : DEFAULT_MOOD
+  const validColor = isRgb(raw.mainColor)
+  const seed = raw.programSeed
+  const bpm = raw.baseBpm
   return {
     ...raw,
+    genre,
+    mainColor: validColor ? raw.mainColor : suggestedMainColor(genre, mood),
+    mainColorCustom: validColor && raw.mainColorCustom === true,
+    programSeed:
+      typeof seed === 'number' && Number.isInteger(seed) && seed >= 0
+        ? seed
+        : hashId(typeof projectId === 'string' ? projectId : ''),
+    baseBpm: typeof bpm === 'number' && Number.isFinite(bpm) && bpm > 0 ? bpm : estimateBpm({ beatTimes, meters: [], tempoMarkers: [] }),
     grid,
     sections,
     energyPerBeat: numbers(raw.energyPerBeat),
@@ -130,7 +218,7 @@ function normalize(current: Record<string, unknown>): Project {
       ...g,
       fixtureIds: Array.isArray(g.fixtureIds) ? g.fixtureIds.filter((x) => typeof x === 'string') : []
     })),
-    song: normalizeSong(current.song),
+    song: normalizeSong(current.song, current.id),
     program: { ...program, tracks: records(program.tracks).map(normalizeTrack) },
     ui: {
       lastTab: TABS.includes(ui.lastTab as TabId) ? ui.lastTab : 'scene',

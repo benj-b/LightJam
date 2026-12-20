@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Song } from '@core/model/types'
 import { suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
+import { suggestedMainColor } from '@core/autoprog/genres'
 import { createEmptyProject } from '@core/model/defaults'
 import { newSongProjectFromRig } from '@core/project/reuseRig'
 import { importSong, baseName, stripExtension, type AudioFile } from './audio/importSong'
+import { isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
@@ -130,8 +132,8 @@ function App(): React.JSX.Element {
         showOpenResult(await openDroppedProject(file, setError))
         return
       }
-      if (!name.endsWith('.wav')) {
-        setError('Format audio non reconnu')
+      if (!isAudioFileName(name)) {
+        setError(AUDIO_DECODE_ERROR)
         return
       }
       if (!(await confirmReplaceSong())) return
@@ -246,7 +248,12 @@ function App(): React.JSX.Element {
       sections: analysis.sections,
       energyPerBeat: analysis.energyPerBeat,
       kicks: analysis.kicks,
-      mode: analysis.mode
+      mode: analysis.mode,
+      genre: answers.genre,
+      mainColor: answers.mainColor ?? suggestedMainColor(answers.genre, answers.mood),
+      mainColorCustom: answers.mainColor !== null,
+      programSeed: Math.floor(Math.random() * 2 ** 31),
+      baseBpm: analysis.baseBpm
     }
     const answered: PendingSong = { song: built, audio }
     // Without fixtures the kit is proposed first: nothing is committed until it is chosen.

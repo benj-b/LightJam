@@ -68,7 +68,12 @@ function fullProject(lastTab: Project['ui']['lastTab'] = 'scene'): Project {
     sections: [{ id: 'S1', name: 'Intro', start: 0, end: 32, free: false }],
     energyPerBeat: [],
     kicks: [],
-    mode: 'majeur'
+    mode: 'majeur',
+    genre: 'autre',
+    mainColor: { r: 1, g: 1, b: 1 },
+    mainColorCustom: false,
+    programSeed: 1,
+    baseBpm: 120
   }
   p.program = {
     tracks: [
@@ -402,5 +407,19 @@ describe('top bar', () => {
     expect(p.groups.map((g) => g.id)).toEqual(['G1'])
     expect(api.pickAudio).toHaveBeenCalledTimes(1)
     expect(activePanel()).toBe('scene')
+  })
+
+  it('Programmation has a « Redimensionner la timeline » handle: ↑ enlarges the timeline, ↓ shrinks it', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+    uiStore.getState().setProgrammingTimelineShare(0.5)
+    render(<App />)
+    act(() => projectStore.getState().loadFrom(fullProject('programmation'), null, null))
+    const handle = within(workspace()).getByRole('separator', { name: 'Redimensionner la timeline' })
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(uiStore.getState().programmingTimelineShare).toBeCloseTo(0.52, 5)
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    expect(uiStore.getState().programmingTimelineShare).toBeCloseTo(0.48, 5)
+    expect((el('.prog-tab') as HTMLElement).style.gridTemplateRows).toContain('48%')
   })
 })

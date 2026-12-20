@@ -16,12 +16,15 @@ vi.mock('../../src/renderer/src/three/StageView', () => ({
 const analysis: AnalysisResult = {
   durationSec: 16,
   grid: constantGrid(120, 16),
-  sections: [{ id: 'N', name: 'Partie 1', start: 0, end: 32, free: false }],
+  sections: [{ id: 'N', name: 'Partie 1', kind: 'autre', start: 0, end: 32, free: false }],
   energyPerBeat: Array(32).fill(0.5),
   kicks: [0, 4, 8],
   mode: 'majeur',
   suggestedMood: 'energique',
   bpm: 120,
+  // Distinct from bpm: the song's base tempo must come from baseBpm.
+  baseBpm: 118,
+  tempoMarkers: [],
   usedFallback: false
 }
 
@@ -246,6 +249,7 @@ describe('importing into a project without a song (final review I7)', () => {
     await click('Utiliser ce kit', dialog("Kit d'éclairage"))
     const st = projectStore.getState()
     expect(st.project.song!.title).toBe('new')
+    expect(st.project.song!.baseBpm).toBe(118)
     expect(st.project.fixtures.length).toBeGreaterThan(0)
     expect(st.project.program.tracks.length).toBeGreaterThan(0)
     expect(st.past).toHaveLength(1)
@@ -292,7 +296,7 @@ describe('dropping a .show file (final review M7)', () => {
     const st = projectStore.getState()
     expect(st.project.song!.title).toBe('Ancien')
     expect(st.filePath).toBe('C:/shows/concert.show')
-    expect(screen.queryByText('Format audio non reconnu')).toBeNull()
+    expect(screen.queryByText('Format audio non pris en charge ou fichier abîmé')).toBeNull()
   })
 
   it('shows the file error for an invalid .show', async () => {
@@ -307,7 +311,7 @@ describe('dropping a .show file (final review M7)', () => {
   it('other files are still refused', async () => {
     render(<App />)
     await drop(new File([new Uint8Array([0])], 'notes.txt'))
-    expect(screen.getByRole('alert').textContent).toBe('Format audio non reconnu')
+    expect(screen.getByRole('alert').textContent).toBe('Format audio non pris en charge ou fichier abîmé')
   })
 })
 
