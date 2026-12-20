@@ -63,9 +63,12 @@ afterEach(() => {
 describe('Timeline', () => {
   it('styles « + Section » and « + Changement de tempo » like the toolbar buttons', () => {
     render(<Timeline />)
-    for (const sel of ['.tl-section-add', '.tl-tempo-add']) {
-      expect(el(sel).classList.contains('tl-tool')).toBe(true)
-      expect(el(sel).classList.contains('tl-tool-small')).toBe(true)
+    for (const name of ['+ Section', '+ Changement de tempo']) {
+      const button = screen.getByRole('button', { name })
+      expect(button.classList.contains('tl-tool')).toBe(true)
+      expect(button.classList.contains('tl-tool-small')).toBe(true)
+      // In the lane header column, not over the lane content.
+      expect(button.closest('.tl-head')).toBeTruthy()
     }
   })
 

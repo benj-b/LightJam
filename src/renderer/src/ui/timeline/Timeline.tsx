@@ -240,12 +240,7 @@ function TimelineBody({
               <Ruler />
             </div>
           </div>
-          <div className="tl-row tl-top" style={{ height: size.sections }}>
-            <div className="tl-head">Sections</div>
-            <div className="tl-content">
-              <SectionsLane sections={song.sections} />
-            </div>
-          </div>
+          <SectionsLane sections={song.sections} height={size.sections} />
           <div className="tl-row tl-top" style={{ height: size.tempo }}>
             <div className="tl-head">
               <button
@@ -255,6 +250,17 @@ function TimelineBody({
                 onClick={() => setDialog({ kind: 'tempo' })}
               >
                 {bpm} BPM
+              </button>
+              <button
+                type="button"
+                className="tl-tool tl-tool-small"
+                aria-label="+ Changement de tempo"
+                title="Ajouter un changement de tempo à la tête de lecture"
+                onClick={() =>
+                  setDialog({ kind: 'marker', atBeat: Math.max(0, snap(uiStore.getState().playheadBeat)) })
+                }
+              >
+                + Tempo
               </button>
             </div>
             <div className="tl-content">

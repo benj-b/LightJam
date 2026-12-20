@@ -111,16 +111,6 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
           Recalage…
         </span>
       )}
-      <button
-        type="button"
-        className="tl-tool tl-tool-small tl-tempo-add"
-        onClick={(e) => {
-          e.stopPropagation()
-          openDialog({ kind: 'marker', atBeat: Math.max(0, snap(uiStore.getState().playheadBeat)) })
-        }}
-      >
-        + Changement de tempo
-      </button>
     </div>
   )
 }

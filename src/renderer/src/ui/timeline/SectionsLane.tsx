@@ -10,6 +10,8 @@ import { uiStore, useUiStore } from '../../store/uiStore'
 
 interface Props {
   sections: Section[]
+  /** Height of the lane row. */
+  height: number
 }
 
 const PLACING_HINT = 'Clique pour poser la section · Échap pour annuler'
@@ -30,7 +32,7 @@ function placedRange(
  * Song sections: rename (double-click), move a boundary (drag), context menu, and « + Section »:
  * a dialog, then a ghost aligned on bars follows the pointer; a click places it, Escape cancels.
  */
-export function SectionsLane({ sections }: Props): React.JSX.Element {
+export function SectionsLane({ sections, height }: Props): React.JSX.Element {
   const { view, width, grid, snap, beatAt, openMenu, openDialog } = useTimeline()
   const selection = useUiStore((s) => s.selection)
   const retracking = useUiStore((s) => s.retracking)
@@ -151,100 +153,107 @@ export function SectionsLane({ sections }: Props): React.JSX.Element {
     placing && ghostBeat !== null ? placedRange(grid, ghostBeat, placing.bars, songEnd) : null
 
   return (
-    <>
-      <div
-        className="tl-sections"
-        data-placing={placing !== null}
-        onPointerMove={placing ? (e) => setGhostBeat(beatAt(e.clientX)) : undefined}
-        onPointerDownCapture={
-          placing
-            ? (e) => {
-                if (e.button !== 0) return
-                e.stopPropagation()
-                e.preventDefault()
-                place(placing, beatAt(e.clientX))
-              }
-            : undefined
-        }
-      >
-        {sections.map((s, i) => {
-          const start = startOf(s)
-          const end = endOf(i)
-          const x = beatToX(start, view)
-          const w = (end - start) * view.zoom
-          if (x > width || x + w < 0) return null
-          const selected = selection.some((k) => k.kind === 'section' && k.id === s.id)
-          return (
+    <div className="tl-row tl-top" style={{ height }}>
+      <div className="tl-head">
+        Sections
+        <button
+          type="button"
+          className="tl-tool tl-tool-small"
+          title="Ajouter une section d'un type donné, avec un éclairage proposé"
+          disabled={retracking}
+          onClick={openNewSection}
+        >
+          + Section
+        </button>
+      </div>
+      <div className="tl-content">
+        <div
+          className="tl-sections"
+          data-placing={placing !== null}
+          onPointerMove={placing ? (e) => setGhostBeat(beatAt(e.clientX)) : undefined}
+          onPointerDownCapture={
+            placing
+              ? (e) => {
+                  if (e.button !== 0) return
+                  e.stopPropagation()
+                  e.preventDefault()
+                  place(placing, beatAt(e.clientX))
+                }
+              : undefined
+          }
+        >
+          {sections.map((s, i) => {
+            const start = startOf(s)
+            const end = endOf(i)
+            const x = beatToX(start, view)
+            const w = (end - start) * view.zoom
+            if (x > width || x + w < 0) return null
+            const selected = selection.some((k) => k.kind === 'section' && k.id === s.id)
+            return (
+              <div
+                key={s.id}
+                className={`tl-section tl-section-${i % 6}${s.free ? ' tl-section-free' : ''}`}
+                data-section-id={s.id}
+                data-selected={selected}
+                title={s.free ? `${s.name} (sans tempo)` : s.name}
+                style={{ left: x, width: w }}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return
+                  uiStore
+                    .getState()
+                    .select([{ kind: 'section', id: s.id }], e.shiftKey || e.ctrlKey)
+                }}
+                onContextMenu={(e) => menu(e, s)}
+              >
+                {i > 0 && (
+                  <div
+                    className="tl-boundary"
+                    data-boundary={s.id}
+                    onPointerDown={(e) => dragBoundary(e, s, i)}
+                  />
+                )}
+                {editing === s.id ? (
+                  <SectionNameInput
+                    initial={s.name}
+                    onDone={(name) => {
+                      setEditing(null)
+                      if (name !== null && name.trim() && name.trim() !== s.name) {
+                        projectStore.getState().renameSection(s.id, name.trim())
+                      }
+                    }}
+                  />
+                ) : (
+                  <span
+                    className="tl-section-name"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      setEditing(s.id)
+                    }}
+                  >
+                    {s.name}
+                  </span>
+                )}
+              </div>
+            )
+          })}
+          {ghost && ghost.end > ghost.start && (
             <div
-              key={s.id}
-              className={`tl-section tl-section-${i % 6}${s.free ? ' tl-section-free' : ''}`}
-              data-section-id={s.id}
-              data-selected={selected}
-              title={s.free ? `${s.name} (sans tempo)` : s.name}
-              style={{ left: x, width: w }}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return
-                uiStore.getState().select([{ kind: 'section', id: s.id }], e.shiftKey || e.ctrlKey)
+              className="tl-section tl-section-ghost"
+              aria-hidden="true"
+              style={{
+                left: beatToX(ghost.start, view),
+                width: (ghost.end - ghost.start) * view.zoom
               }}
-              onContextMenu={(e) => menu(e, s)}
-            >
-              {i > 0 && (
-                <div
-                  className="tl-boundary"
-                  data-boundary={s.id}
-                  onPointerDown={(e) => dragBoundary(e, s, i)}
-                />
-              )}
-              {editing === s.id ? (
-                <SectionNameInput
-                  initial={s.name}
-                  onDone={(name) => {
-                    setEditing(null)
-                    if (name !== null && name.trim() && name.trim() !== s.name) {
-                      projectStore.getState().renameSection(s.id, name.trim())
-                    }
-                  }}
-                />
-              ) : (
-                <span
-                  className="tl-section-name"
-                  onDoubleClick={(e) => {
-                    e.stopPropagation()
-                    setEditing(s.id)
-                  }}
-                >
-                  {s.name}
-                </span>
-              )}
-            </div>
-          )
-        })}
-        {ghost && ghost.end > ghost.start && (
-          <div
-            className="tl-section tl-section-ghost"
-            aria-hidden="true"
-            style={{
-              left: beatToX(ghost.start, view),
-              width: (ghost.end - ghost.start) * view.zoom
-            }}
-          />
+            />
+          )}
+        </div>
+        {status && (
+          <span className="tl-section-status" role="status">
+            {status}
+          </span>
         )}
       </div>
-      {status && (
-        <span className="tl-section-status" role="status">
-          {status}
-        </span>
-      )}
-      <button
-        type="button"
-        className="tl-tool tl-tool-small tl-section-add"
-        title="Ajouter une section d'un type donné, avec un éclairage proposé"
-        disabled={retracking}
-        onClick={openNewSection}
-      >
-        + Section
-      </button>
-    </>
+    </div>
   )
 }
 

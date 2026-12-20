@@ -740,19 +740,6 @@
 .tl-tool-small:hover {
   background: #2c3038;
 }
-.tl-tempo-add {
-  position: absolute;
-  right: 4px;
-  top: 1px;
-  z-index: 2;
-}
-
-.tl-section-add {
-  position: absolute;
-  right: 4px;
-  top: 4px;
-  z-index: 2;
-}
 .tl-sections[data-placing='true'] {
   cursor: copy;
 }
