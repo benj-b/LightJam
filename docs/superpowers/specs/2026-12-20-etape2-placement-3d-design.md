@@ -62,6 +62,7 @@ Mêmes règles que le plan 2D de Programmation (partagées dans un seul module) 
 - **Molette pendant le glissement** : ±15° par cran.
 - **Poignée** : quand un seul musicien est sélectionné dans l'onglet Scène, un anneau fin apparaît au sol autour de lui, avec une petite boule devant (côté où il regarde). Glisser la boule tourne le musicien pour qu'il regarde vers la souris, par pas de **15°** ; avec **Maj**, sans pas. Relâcher = une entrée d'annulation ; Échap = annulation.
 - `rotationY` est rangée dans [−π, π].
+- Le panneau de droite d'un musicien gagne un champ « Orientation (°) » (0 = face au public), pour lire et corriger la valeur au degré près (décision de développement : sans lui, l'orientation n'est visible nulle part en chiffres).
 
 ### Limite connue
 

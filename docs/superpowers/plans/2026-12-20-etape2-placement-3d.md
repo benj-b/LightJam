@@ -67,7 +67,7 @@ export function rotateBySteps(rotationY: number, steps: number): number
   - `dragPlane` floor → normal `{0,1,0}`, point = at; hung → normal `{0,0,1}`.
   - `rayPlaneHit` from `{0,5,5}` dir normalised `{0,-1,-1}` on floor plane y=0 → `{0,0,0}`; parallel ray → null; hit behind → null; hit at 300 m → null.
   - `facingAngle({0,0,0}, {x:0,z:1}, 15) === 0`; toward `{x:1,z:0}` → π/2; toward `{x:1,z:0.05}` with step 15 → π/2; with null → ≈ atan2(1, 0.05); toward `{x:0,z:-1}` → ±π (abs = π).
-  - `rotateBySteps(0, 1) ≈ π/12`; `rotateBySteps(0.1, -1)` → −π/12 + snapping (= 0? decide: snap after adding: round((0.1 − π/12)/(π/12)) × π/12 = −π/12·round(−0.618)=−π/12... assert result is a multiple of π/12 and within 15° of input−15°); `rotateBySteps(π - 0.01, 1)` wraps into [−π, π].
+  - `rotateBySteps(0, 1) ≈ π/12`; `rotateBySteps(0.1, -1) ≈ -π/12` (add the steps, then snap to the nearest multiple of 15°); `rotateBySteps(π - 0.01, 1) ≈ -11π/12` (wrapped).
   - `clampToStage('fixture', 0, 9, stage).z === 0.5`, `clampToStage('member', 0, 9, stage).z === 0`.
 - [ ] **Step 2: Run** `npx vitest run tests/core/stage/placement.test.ts` — expect FAIL (module missing).
 - [ ] **Step 3: Implement** `placement.ts` (plain objects, no three import). Replace PlanView's local `snap5cm`/`clamp`/`FRONT_TRUSS_REACH` with the shared ones; PlanView keeps moving hung fixtures in z as today.
@@ -131,8 +131,8 @@ Debug hook (read-only, also in production): `window.__lightjamStage = { screenPo
 
 **Files:**
 - Create: `src/renderer/src/three/RotationHandle.tsx`
-- Modify: `three/stageDrag.ts` (rotate mode), `three/StageView.tsx`, `three/StageDragLayer.tsx`
-- Test: `tests/three/stageDrag.test.ts`, `tests/e2e/placement.spec.ts`
+- Modify: `three/stageDrag.ts` (rotate mode), `three/StageView.tsx`, `three/StageDragLayer.tsx`, `ui/panels/Inspector.tsx` (member « Orientation (°) » field)
+- Test: `tests/three/stageDrag.test.ts`, `tests/ui/panels.test.tsx`, `tests/e2e/placement.spec.ts`
 
 **Interfaces — Consumes:** Task 1 `facingAngle`; Task 2 controller and deps.
 **Interfaces — Produces:** `DragController.pressRotate(target: DragTarget, clientX: number, clientY: number): void`; `RotationHandle({ member: Member, onPress(e) })`; debug hook gains `handlePosition(memberId): { x: number; y: number } | null` (client px of the knob).
@@ -140,7 +140,8 @@ Debug hook (read-only, also in production): `window.__lightjamStage = { screenPo
 - [ ] **Step 1: Write the failing tests:** `pressRotate` then move (fake floor hit) to the member's right → preview `rotationY` = π/2; Maj held (pass `shift` to `move` — extend `move(clientX, clientY, shift?: boolean)`) gives the unsnapped `facingAngle`; release → `commit` with the start position and the new rotation, once; release without change → no commit; `cancel()` → no commit.
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement** rotate mode (no threshold needed for the knob: rotation starts on the first move) and `RotationHandle`: thin ring (radius 0.55 m, `SELECTION_COLOR`, y = member y + 0.02, no shadow, not raycast) and a knob sphere (radius 0.07 m) at 0.55 m in the facing direction, the only raycastable part. Shown only when `editable`, exactly one item is selected, it is a member, and no gesture is in progress; it follows the preview rotation during the gesture.
-- [ ] **Step 4: Run** the controller tests — PASS.
-- [ ] **Step 5: Extend the e2e:** select the member, drag the knob a quarter turn → the inspector's orientation field shows a multiple of 15° different from the start; Ctrl+Z restores it.
-- [ ] **Step 6: Run** `npm test`, `npm run typecheck`, `npm run build`, `npm run test:e2e` (all specs), `npm run build:win` — all pass.
-- [ ] **Step 7: Commit** `feat(scene): poignée pour tourner un musicien dans la vue 3D`.
+- [ ] **Step 4: Add the member inspector field** under « Position »: heading « Orientation », `NumberField` « Orientation (°) » showing `rotationY` in degrees (0 decimals, min −180, max 180; 0 = face au public), committing `wrapAngle(deg × π/180)` (one undo entry). Test in `tests/ui/panels.test.tsx`: a member with rotationY π/2 shows 90; typing −90 stores ≈ −π/2.
+- [ ] **Step 5: Run** the controller and panel tests — PASS.
+- [ ] **Step 6: Extend the e2e:** select the member, drag the knob a quarter turn → the inspector's « Orientation (°) » field shows a multiple of 15° different from the start; Ctrl+Z restores it.
+- [ ] **Step 7: Run** `npm test`, `npm run typecheck`, `npm run build`, `npm run test:e2e` (all specs), `npm run build:win` — all pass.
+- [ ] **Step 8: Commit** `feat(scene): poignée pour tourner un musicien dans la vue 3D`.
