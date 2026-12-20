@@ -2,6 +2,8 @@ import type { Fixture, FixtureTypeId, PanTilt, Vec3 } from '../model/types'
 
 /** Height aimed at for a douche on a singer: about head height, in metres above the stage. */
 export const DOUCHE_AIM_HEIGHT = 1.7
+/** Same, for a seated singer (a drummer who sings): about seated head height. */
+export const SEATED_AIM_HEIGHT = 1.15
 /** Height aimed at for a spot on a guitarist: about the guitar body. */
 export const SOLO_AIM_HEIGHT = 1.3
 

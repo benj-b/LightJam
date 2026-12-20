@@ -62,11 +62,16 @@ export function randomLook(rng: () => number, genre: GenreId | null): MemberLook
   const guitarFinish = metal && rng() < 0.6 ? 'noir' : pick(FINISHES, rng)
   const bassShape = pick(BASS_SHAPES, rng)
   const bassFinish = metal && rng() < 0.6 ? 'noir' : pick(FINISHES, rng)
+  const body = pick(BODIES, rng)
+  const hair = pick(HAIR_STYLES, rng)
+  const hairColor = pick(HAIR_COLOR_IDS, rng)
+  const drawnBeard = pick(BEARDS, rng)
   return {
-    body: pick(BODIES, rng),
-    hair: pick(HAIR_STYLES, rng),
-    hairColor: pick(HAIR_COLOR_IDS, rng),
-    beard: pick(BEARDS, rng),
+    body,
+    hair,
+    hairColor,
+    // A random femme has no beard (the user can still pick one by hand).
+    beard: body === 'femme' ? 'aucune' : drawnBeard,
     skin: pick(SKIN_TONES, rng),
     top: pick(TOP_COLORS, rng),
     bottom: pick(BOTTOM_COLORS, rng),

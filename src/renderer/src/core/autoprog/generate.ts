@@ -18,7 +18,7 @@ import type {
   Vec3
 } from '../model/types'
 import { barAt, barStartBeat, beatsPerBarAt, feltBeat } from '../time/beatGrid'
-import { aimAt, DOUCHE_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
+import { aimAt, DOUCHE_AIM_HEIGHT, SEATED_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
 import { sectionEnergyClasses, type EnergyClass } from './energy'
 import { paletteFor, type Palette } from './palette'
 import { hashString, mixSeeds, seeded } from './random'
@@ -384,7 +384,7 @@ export function generateProgram(project: Project): Program {
     if (section.kind === 'silence') {
       for (const plan of plans) {
         if (douche && singer && plan.fixture?.id === douche.id) {
-          for (const spec of [level(1), color('peak'), aimSpec(douche, singer, DOUCHE_AIM_HEIGHT)]) {
+          for (const spec of [level(1), color('peak'), aimSpec(douche, singer, singer.instrument === 'batterie' ? SEATED_AIM_HEIGHT : DOUCHE_AIM_HEIGHT)]) {
             place(plan, spec, section.start, section.end, whole())
           }
         } else if (plan.regular) place(plan, level(0), section.start, section.end, whole())

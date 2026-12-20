@@ -183,7 +183,7 @@ function BandTab(): React.JSX.Element {
                 <span className="pn-tag" aria-hidden="true">
                   {memberTag(m)}
                 </span>
-                {m.sings && (
+                {m.sings && m.instrument !== 'chant' && (
                   <span className="pn-sing" role="img" aria-label="chante">
                     ♪
                   </span>

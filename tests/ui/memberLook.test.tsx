@@ -7,7 +7,7 @@ import { PlanView } from '../../src/renderer/src/ui/panels/PlanView'
 import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
-import { BOTTOM_COLORS, HAIR_COLORS, TOP_COLORS, lookFromId } from '@core/model/memberLook'
+import { BOTTOM_COLORS, TOP_COLORS, lookFromId } from '@core/model/memberLook'
 import type { Instrument, Member } from '@core/model/types'
 
 function member(instrument: Instrument, patch: Partial<Member> = {}): Member {
@@ -95,7 +95,6 @@ describe('Inspector: Apparence', () => {
     const hair = screen.getByRole('group', { name: 'Couleur des cheveux' })
     fireEvent.click(within(hair).getByRole('button', { name: 'Blond' }))
     expect(current().look.hairColor).toBe('blond')
-    expect(HAIR_COLORS.blond).toBeTruthy()
     expect(within(screen.getByRole('group', { name: 'Peau' })).getAllByRole('button')).toHaveLength(5)
   })
 
@@ -133,6 +132,33 @@ describe('Inspector: Apparence', () => {
     } while (JSON.stringify(current().look) === JSON.stringify(old) && tries < 5)
     expect(JSON.stringify(current().look)).not.toBe(JSON.stringify(old))
     expect(past()).toBe(before + tries)
+  })
+})
+
+describe('Inspector: no empty undo entry', () => {
+  it('re-picking the selected swatch or the current select value changes nothing', () => {
+    setup(member('guitare', { second: { instrument: 'clavier', side: 'gauche' } }))
+    render(<Inspector />)
+    const top = screen.getByRole('group', { name: 'Haut' })
+    const cur = TOP_COLORS.indexOf(current().look.top)
+    const before = past()
+    fireEvent.click(within(top).getByRole('button', { name: `Couleur ${cur + 1}` }))
+    fireEvent.change(screen.getByLabelText('Cheveux'), { target: { value: current().look.hair } })
+    fireEvent.change(screen.getByLabelText('Côté'), { target: { value: 'gauche' } })
+    expect(past()).toBe(before)
+    expect(projectStore.getState().dirty).toBe(false)
+  })
+})
+
+describe('♪ mark on a « Chant » member', () => {
+  it('is hidden in the band list and on the plan, even with a stale sings flag', () => {
+    setup(member('chant', { sings: true }))
+    const lib = render(<Library tab="groupe" onTabChange={() => {}} />)
+    expect(screen.queryByLabelText('chante')).toBeNull()
+    lib.unmount()
+    render(<PlanView />)
+    expect(document.querySelector('[data-member-id="M1"] .pn-plan-sing')).toBeNull()
+    expect(document.querySelector('[data-member-id="M1"] title')!.textContent).not.toContain('chante')
   })
 })
 

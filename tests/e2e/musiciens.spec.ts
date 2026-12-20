@@ -22,7 +22,8 @@ type HookPoint = 'secondInstrumentPosition' | 'micPosition'
 
 const inspector = (): ReturnType<Page['getByRole']> =>
   page.getByRole('region', { name: 'Inspecteur' })
-const library = (): ReturnType<Page['getByRole']> => page.getByRole('region', { name: 'Bibliothèque' })
+const library = (): ReturnType<Page['getByRole']> =>
+  page.getByRole('region', { name: 'Bibliothèque' })
 
 async function fileMenu(item: string): Promise<void> {
   await page.getByRole('button', { name: 'Fichier' }).click()
@@ -70,14 +71,22 @@ async function drag(from: Point, dx: number): Promise<void> {
   await page.mouse.up()
 }
 
-const nameField = (): ReturnType<Page['getByLabel']> => inspector().getByLabel('Nom', { exact: true })
+const nameField = (): ReturnType<Page['getByLabel']> =>
+  inspector().getByLabel('Nom', { exact: true })
 const xField = async (): Promise<number> =>
-  parseFloat((await inspector().getByLabel('Côté x (m)', { exact: true }).inputValue()).replace(',', '.'))
+  parseFloat(
+    (await inspector().getByLabel('Côté x (m)', { exact: true }).inputValue()).replace(',', '.')
+  )
 
 async function addMember(name: string, instrument: string): Promise<void> {
-  await page.getByRole('toolbar', { name: 'Outils' }).getByRole('button', { name: 'Groupe' }).click()
+  await page
+    .getByRole('toolbar', { name: 'Outils' })
+    .getByRole('button', { name: 'Groupe' })
+    .click()
   await library().getByLabel('Nom du membre').fill(name)
-  await library().getByRole('combobox', { name: 'Instrument', exact: true }).selectOption(instrument)
+  await library()
+    .getByRole('combobox', { name: 'Instrument', exact: true })
+    .selectOption(instrument)
   await library().getByRole('button', { name: 'Ajouter', exact: true }).click()
   await page.getByRole('button', { name: 'Fermer la bibliothèque' }).click()
 }
@@ -85,14 +94,18 @@ async function addMember(name: string, instrument: string): Promise<void> {
 async function expectLook(): Promise<void> {
   const i = inspector()
   await expect(i.getByLabel('Chante aussi')).toBeChecked()
-  await expect(i.getByRole('combobox', { name: 'Second instrument', exact: true })).toHaveValue('clavier')
+  await expect(i.getByRole('combobox', { name: 'Second instrument', exact: true })).toHaveValue(
+    'clavier'
+  )
   await expect(i.getByRole('combobox', { name: 'Côté', exact: true })).toHaveValue('gauche')
   await expect(i.getByRole('combobox', { name: 'Cheveux', exact: true })).toHaveValue('long')
   await expect(i.getByRole('combobox', { name: 'Barbe', exact: true })).toHaveValue('courte')
   await expect(
     i.getByRole('group', { name: 'Haut' }).getByRole('button', { name: 'Couleur 7' })
   ).toHaveAttribute('aria-pressed', 'true')
-  await expect(i.getByRole('group', { name: 'Guitare' }).getByRole('combobox', { name: 'Modèle', exact: true })).toHaveValue('explorer')
+  await expect(
+    i.getByRole('group', { name: 'Guitare' }).getByRole('combobox', { name: 'Modèle', exact: true })
+  ).toHaveValue('explorer')
 }
 
 test.beforeAll(async () => {
@@ -129,7 +142,10 @@ test('look, « chante aussi » and second instrument: edit, save, reopen, pick i
   await i.getByRole('combobox', { name: 'Cheveux', exact: true }).selectOption('long')
   await i.getByRole('combobox', { name: 'Barbe', exact: true }).selectOption('courte')
   await i.getByRole('group', { name: 'Haut' }).getByRole('button', { name: 'Couleur 7' }).click()
-  await i.getByRole('group', { name: 'Guitare' }).getByRole('combobox', { name: 'Modèle', exact: true }).selectOption('explorer')
+  await i
+    .getByRole('group', { name: 'Guitare' })
+    .getByRole('combobox', { name: 'Modèle', exact: true })
+    .selectOption('explorer')
   await expectLook()
 
   // 2. Save, new project, reopen: every value is back.

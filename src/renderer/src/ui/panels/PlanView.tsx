@@ -212,7 +212,7 @@ export function PlanView(): React.JSX.Element {
               transform={`translate(${m.position.x + o.dx} ${m.position.z + o.dz})`}
               onPointerDown={(e) => press(e, 'member', m)}
             >
-              <title>{`${m.name} (${INSTRUMENT_LABELS[m.instrument]}${m.second ? ` + ${INSTRUMENT_LABELS[m.second.instrument]}` : ''}${m.sings ? ', chante' : ''})`}</title>
+              <title>{`${m.name} (${INSTRUMENT_LABELS[m.instrument]}${m.second ? ` + ${INSTRUMENT_LABELS[m.second.instrument]}` : ''}${m.sings && m.instrument !== 'chant' ? ', chante' : ''})`}</title>
               {selected && (
                 <rect
                   className="pn-plan-ring"
@@ -232,7 +232,7 @@ export function PlanView(): React.JSX.Element {
               >
                 {memberTag(m)}
               </text>
-              {m.sings && (
+              {m.sings && m.instrument !== 'chant' && (
                 <text className="pn-plan-sing" x={0.3} y={-0.2} textAnchor="middle">
                   ♪
                 </text>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { hashString, mulberry32 } from '@core/anim/dance'
 import {
-  BOTTOM_COLORS, FINISH_COLORS, FINISHES, HAIR_COLORS, SKIN_COLORS, TOP_COLORS, hasBass, hasGuitar, leadGuitarist,
+  BEARDS, BOTTOM_COLORS, FINISH_COLORS, FINISHES, HAIR_COLORS, SKIN_COLORS, TOP_COLORS, hasBass, hasGuitar, leadGuitarist,
   leadSinger, lookFromId, memberInstruments, randomLook, sanitizeLook
 } from '@core/model/memberLook'
 import type { Instrument, Member } from '@core/model/types'
@@ -61,6 +61,23 @@ describe('randomLook', () => {
     }
     expect(shapes.size).toBe(4)
     expect(finishes.size).toBe(FINISHES.length)
+  })
+})
+
+describe('randomLook: beards', () => {
+  it('a femme never gets a beard, men still get every beard value', () => {
+    const rng = mulberry32(11)
+    const menBeards = new Set<string>()
+    let femmes = 0
+    for (let i = 0; i < 400; i++) {
+      const l = randomLook(rng, null)
+      if (l.body === 'femme') {
+        femmes++
+        expect(l.beard).toBe('aucune')
+      } else menBeards.add(l.beard)
+    }
+    expect(femmes).toBeGreaterThan(0)
+    expect(menBeards.size).toBe(BEARDS.length)
   })
 })
 

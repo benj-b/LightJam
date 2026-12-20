@@ -1,13 +1,32 @@
 import type { Finish, Member, MemberLook } from '@core/model/types'
 import {
-  BASS_SHAPES, BEARDS, BODIES, BOTTOM_COLORS, FINISHES, FINISH_COLORS, GUITAR_SHAPES, HAIR_COLORS,
-  HAIR_COLOR_IDS, HAIR_STYLES, SKIN_COLORS, SKIN_TONES, TOP_COLORS, hasBass, hasGuitar, randomLook
+  BASS_SHAPES,
+  BEARDS,
+  BODIES,
+  BOTTOM_COLORS,
+  FINISHES,
+  FINISH_COLORS,
+  GUITAR_SHAPES,
+  HAIR_COLORS,
+  HAIR_COLOR_IDS,
+  HAIR_STYLES,
+  SKIN_COLORS,
+  SKIN_TONES,
+  TOP_COLORS,
+  hasBass,
+  hasGuitar,
+  randomLook
 } from '@core/model/memberLook'
 import { mulberry32 } from '@core/anim/dance'
 import { projectStore } from '../../store/projectStore'
 import { SelectField } from './fields'
 import {
-  BASS_SHAPE_LABELS, BEARD_LABELS, BODY_LABELS, FINISH_LABELS, GUITAR_SHAPE_LABELS, HAIR_COLOR_LABELS,
+  BASS_SHAPE_LABELS,
+  BEARD_LABELS,
+  BODY_LABELS,
+  FINISH_LABELS,
+  GUITAR_SHAPE_LABELS,
+  HAIR_COLOR_LABELS,
   HAIR_LABELS
 } from './labels'
 
@@ -66,7 +85,11 @@ function FinishSwatches({
   return (
     <Swatches<Finish>
       label="Finition"
-      items={FINISHES.map((f) => ({ value: f, color: FINISH_COLORS[f].body, name: FINISH_LABELS[f] }))}
+      items={FINISHES.map((f) => ({
+        value: f,
+        color: FINISH_COLORS[f].body,
+        name: FINISH_LABELS[f]
+      }))}
       current={current}
       onPick={onPick}
     />
@@ -76,15 +99,15 @@ function FinishSwatches({
 /** « Apparence » section of a member's inspector: every change is one undo entry. */
 export function MemberLookFields({ member }: { member: Member }): React.JSX.Element {
   const { look } = member
-  const set = (patch: Partial<MemberLook>): void =>
+  const set = (patch: Partial<MemberLook>): void => {
+    if (JSON.stringify({ ...look, ...patch }) === JSON.stringify(look)) return // nothing changes: no undo entry
     projectStore.getState().updateMember(member.id, { look: { ...look, ...patch } })
+  }
   const randomise = (): void => {
     const genre = projectStore.getState().project.song?.genre ?? null
-    projectStore
-      .getState()
-      .updateMember(member.id, {
-        look: randomLook(mulberry32(Math.floor(Math.random() * 0x100000000)), genre)
-      })
+    projectStore.getState().updateMember(member.id, {
+      look: randomLook(mulberry32(Math.floor(Math.random() * 0x100000000)), genre)
+    })
   }
   return (
     <>
@@ -123,7 +146,12 @@ export function MemberLookFields({ member }: { member: Member }): React.JSX.Elem
         current={look.skin}
         onPick={(skin) => set({ skin })}
       />
-      <Swatches label="Haut" items={numbered(TOP_COLORS)} current={look.top} onPick={(top) => set({ top })} />
+      <Swatches
+        label="Haut"
+        items={numbered(TOP_COLORS)}
+        current={look.top}
+        onPick={(top) => set({ top })}
+      />
       <Swatches
         label="Bas"
         items={numbered(BOTTOM_COLORS)}

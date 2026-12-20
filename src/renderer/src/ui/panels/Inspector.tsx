@@ -329,7 +329,9 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
             ['gauche', 'Gauche'],
             ['droite', 'Droite']
           ]}
-          onChange={(side) => update({ second: { instrument: member.second!.instrument, side } })}
+          onChange={(side) => {
+            if (side !== member.second!.side) update({ second: { instrument: member.second!.instrument, side } })
+          }}
         />
       )}
       <MemberLookFields member={member} />

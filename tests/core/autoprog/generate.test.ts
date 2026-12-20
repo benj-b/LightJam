@@ -305,6 +305,14 @@ describe('generateProgram — typed sections', () => {
     expect(aimError(s.pan, s.tilt, spot.position, { x: 1, y: DOUCHE_AIM_HEIGHT, z: -3 })).toBeLessThan(2)
   })
 
+  it('silence: a seated singer (drummer who sings) is lit at seated head height, about 1.15 m', () => {
+    const drums = { ...member('Batterie', 'batterie', { x: 1, y: 0, z: -3 }), sings: true }
+    const p = withProgram(typedProject(typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal'), { members: [GUITARIST, drums] }))
+    const spot = p.fixtures.find((f) => f.role === 'mobile-spot')!
+    const s = evaluateFixtureState(p, spot.id, 24)
+    expect(aimError(s.pan, s.tilt, spot.position, { x: 1, y: 1.15, z: -3 })).toBeLessThan(2)
+  })
+
   it('silence without a singer, or without a moving head, is a full blackout', () => {
     const song = typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal')
     expect(lit(withProgram(typedProject(song, { members: [GUITARIST] })), 24)).toHaveLength(0)
