@@ -30,6 +30,11 @@ export interface PlayingPose {
   instrument: Instrument
   /** 0..1 (singer). */
   rightArmUp: number
+  /**
+   * 0..1: how far the member has moved from its main spot to its second instrument (the glide
+   * fraction, before the stage clamp of `offset`); 1 while it plays the second one.
+   */
+  atSecond: number
 }
 
 export function newPlayingPose(): PlayingPose {
@@ -40,7 +45,8 @@ export function newPlayingPose(): PlayingPose {
     micInHand: false,
     offset: { x: 0, z: 0 },
     instrument: 'autre',
-    rightArmUp: 0
+    rightArmUp: 0,
+    atSecond: 0
   }
 }
 
@@ -75,6 +81,13 @@ const SNARE: V3 = [0.2, 0.78, 0.36]
 const HIHAT: V3 = [0.16, 0.96, 0.34]
 const CRASH: V3 = [0.04, 1.18, 0.42]
 const RIDE: V3 = [-0.42, 1.1, 0.44]
+/** Stroke grips, for the 3D sticks (which reach the drum / cymbal from them). Read-only. */
+export const DRUM_GRIPS: Readonly<Record<'snare' | 'hihat' | 'crash' | 'ride', Readonly<V3>>> = {
+  snare: SNARE,
+  hihat: HIHAT,
+  crash: CRASH,
+  ride: RIDE
+}
 /** Stick lift halfway between two strokes. */
 const HIHAT_LIFT = 0.08
 const SNARE_LIFT = 0.1
@@ -392,6 +405,7 @@ function secondGlide(
   const to = playsSecond(m, c.sectionId) ? 1 : 0
   if (from === 0 && to === 0) return
   const k = from + (to - from) * smooth(u / GLIDE)
+  out.atSecond = k
   const p = SECOND_SPOTS[second.side][m.instrument === 'batterie' ? 1 : 0]
   const reach = second.instrument === 'clavier' ? SECOND_KEYBOARD_REACH : SECOND_STAND_REACH
   out.offset.x += p.x * k
@@ -455,6 +469,7 @@ export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
   out.footDown = 0
   out.micInHand = false
   out.rightArmUp = 0
+  out.atSecond = 0
   out.offset.x = 0
   out.offset.z = 0
   if (c.sectionId === null) {

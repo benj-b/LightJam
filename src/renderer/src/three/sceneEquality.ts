@@ -31,7 +31,11 @@ function sameAppearance(a: MemberLook, b: MemberLook): boolean {
 
 function sameSecond(a: Member['second'], b: Member['second']): boolean {
   if (a === null || b === null) return a === b
-  return a.instrument === b.instrument && a.side === b.side
+  if (a.instrument !== b.instrument || a.side !== b.side) return false
+  // The figure plays the second instrument in these sections (older data may lack the list).
+  const sa = a.sections ?? []
+  const sb = b.sections ?? []
+  return sa.length === sb.length && sa.every((id, i) => id === sb[i])
 }
 
 /** Fields of a member that its figure draws. */

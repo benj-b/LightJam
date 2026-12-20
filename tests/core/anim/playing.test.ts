@@ -368,6 +368,19 @@ describe('playingPose — second instrument per section', () => {
     expect(done.offset).toEqual({ x: 0, z: 0 })
   })
 
+  it('atSecond: 0 at the main spot, 1 at the second instrument, the glide fraction between', () => {
+    expect(at(g, 3, { sectionId: 's1' }).atSecond).toBe(0)
+    expect(at(g, 0, inS2).atSecond).toBeCloseTo(0, 9)
+    expect(at(g, 0.5, inS2).atSecond).toBeCloseTo(0.5, 9)
+    expect(at(g, 1, inS2).atSecond).toBe(1)
+    expect(at(g, 0.5, { sectionId: 's3', prevSectionId: 's2' }).atSecond).toBeCloseTo(0.5, 9)
+    expect(at(g, 1, { sectionId: 's3', prevSectionId: 's2' }).atSecond).toBe(0)
+    // Not reduced by the stage clamp (the body may stop short, the hand-over still completes).
+    const edge = member('guitare', { second, position: { x: 4.9, y: 0, z: -2 } })
+    expect(at(edge, 2, inS2).atSecond).toBe(1)
+    expect(at(member('guitare'), 3, { sectionId: null }).atSecond).toBe(0)
+  })
+
   it('main instrument in the other sections, offset 0', () => {
     const p = at(g, 3, { sectionId: 's1' })
     expect(p.instrument).toBe('guitare')

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { BassShape, Finish, GuitarShape } from '@core/model/types'
 import { FINISH_COLORS } from '@core/model/memberLook'
 import { standardMaterial } from './materialCache'
+import { STAND_BODY_Y, STAND_BODY_Z, STAND_LEAN } from './guitarStand'
 
 /**
  * Guitar and bass models. Local frame: body around the origin, neck along +x, face toward +z,
@@ -215,20 +216,21 @@ export function StringInstrument({
 
 /**
  * Guitar or bass standing on a floor stand, neck up, leaning back. Local frame of the stand:
- * face toward +z; `faceYaw` turns the instrument on its stand.
+ * face toward +z; `faceYaw` turns the instrument on its stand. Without `withInstrument` only the
+ * stand is drawn (the instrument was taken: see `guitarOnStandMatrix` in `guitarStand`).
  */
 export function StringInstrumentOnStand({
   shape,
   finish,
-  faceYaw
+  faceYaw,
+  withInstrument = true
 }: {
   shape: StringShape
   finish: Finish
   faceYaw: number
+  withInstrument?: boolean
 }): React.JSX.Element {
-  const lean = 0.14
-  const bodyY = 0.44
-  const top = bodyY + headstockReach(shape) * 0.82
+  const top = STAND_BODY_Y + headstockReach(shape) * 0.82
   return (
     <group rotation-y={faceYaw}>
       {/* Stand: two front legs to the cradle, a back post to the neck rest */}
@@ -246,11 +248,13 @@ export function StringInstrumentOnStand({
       <mesh position={[0, 0.02, -0.06]} material={hardware}>
         <boxGeometry args={[0.04, 0.03, 0.3]} />
       </mesh>
-      <group position={[0, bodyY, 0.04]} rotation-x={-lean}>
-        <group rotation-z={Math.PI / 2}>
-          <StringInstrument shape={shape} finish={finish} />
+      {withInstrument && (
+        <group position={[0, STAND_BODY_Y, STAND_BODY_Z]} rotation-x={-STAND_LEAN}>
+          <group rotation-z={Math.PI / 2}>
+            <StringInstrument shape={shape} finish={finish} />
+          </group>
         </group>
-      </group>
+      )}
     </group>
   )
 }

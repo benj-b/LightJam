@@ -61,13 +61,16 @@ describe('sameMemberLook', () => {
     const withSecond: Member = {
       ...member,
       sings: true,
-      second: { instrument: 'clavier', side: 'gauche' }
+      second: { instrument: 'clavier', side: 'gauche', sections: ['s1', 's3'] }
     }
     expect(sameMemberLook(withSecond, structuredClone(withSecond))).toBe(true)
   })
 
   it('detects look, « chante aussi » and second-instrument changes', () => {
-    const base: Member = { ...member, second: { instrument: 'clavier', side: 'gauche' } }
+    const base: Member = {
+      ...member,
+      second: { instrument: 'clavier', side: 'gauche', sections: ['s1'] }
+    }
     expect(sameMemberLook(base, { ...base, look: { ...base.look, hair: 'long' } })).toBe(false)
     expect(
       sameMemberLook(base, {
@@ -78,11 +81,38 @@ describe('sameMemberLook', () => {
     expect(sameMemberLook(base, { ...base, sings: true })).toBe(false)
     expect(sameMemberLook(base, { ...base, second: null })).toBe(false)
     expect(
-      sameMemberLook(base, { ...base, second: { instrument: 'clavier', side: 'droite' } })
+      sameMemberLook(base, {
+        ...base,
+        second: { instrument: 'clavier', side: 'droite', sections: ['s1'] }
+      })
     ).toBe(false)
-    expect(sameMemberLook(base, { ...base, second: { instrument: 'basse', side: 'gauche' } })).toBe(
-      false
-    )
+    expect(
+      sameMemberLook(base, {
+        ...base,
+        second: { instrument: 'basse', side: 'gauche', sections: ['s1'] }
+      })
+    ).toBe(false)
+  })
+
+  it('detects a change of the sections played on the second instrument (« Joue »)', () => {
+    const base: Member = {
+      ...member,
+      second: { instrument: 'clavier', side: 'gauche', sections: ['s1'] }
+    }
+    const withSections = (sections: string[]): Member => ({
+      ...base,
+      second: { instrument: 'clavier', side: 'gauche', sections }
+    })
+    expect(sameMemberLook(base, withSections(['s1']))).toBe(true)
+    expect(sameMemberLook(base, withSections([]))).toBe(false)
+    expect(sameMemberLook(base, withSections(['s1', 's2']))).toBe(false)
+    expect(sameMemberLook(base, withSections(['s2']))).toBe(false)
+    // Older data without the list counts as « no section ».
+    const legacy = {
+      ...base,
+      second: { instrument: 'clavier', side: 'gauche' }
+    } as unknown as Member
+    expect(sameMemberLook(legacy, withSections([]))).toBe(true)
   })
 })
 

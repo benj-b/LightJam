@@ -89,6 +89,11 @@ interface Gesture {
 
 /** Name of the scene object of a member or fixture (read by the debug hook). */
 export const stageObjectName = (kind: 'member' | 'fixture', id: Id): string => `${kind}:${id}`
+/**
+ * Inner group of a member's figure that carries the playing offset (roam, move to the second
+ * instrument); the `stageObjectName` group stays at the member's base position.
+ */
+export const memberBodyName = (id: Id): string => `memberBody:${id}`
 
 const KNOB_PREFIX = 'rotation-knob:'
 /** Name of the knob of a member's ring handle (read by the debug hook). */
