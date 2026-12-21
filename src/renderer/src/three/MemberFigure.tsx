@@ -47,9 +47,9 @@ import {
   mouthPosition
 } from './figure/memberProps'
 import { secondInstrumentPlacement, shoulderHeight } from '@core/stage/memberSpots'
+import { bandLean, type BandLean } from '@core/anim/headbang'
+import { leaned, setLean, type Lean } from './figure/lean'
 
-/** Head nod at headBob = 1, radians. */
-const HEAD_NOD = 0.28
 /** Smaller bounce where the hands must stay near a fixed stand (keyboard, mic). */
 const LIFT_SCALE: Partial<Record<Instrument, number>> = { clavier: 0.3, chant: 0.6 }
 /** Bounce of a member who also sings, at most (the mouth stays near the mic). */
@@ -68,6 +68,7 @@ const KEYBOARD_Z = 0.45
 
 const ringMaterial = new THREE.MeshBasicMaterial({ color: SELECTION_COLOR, toneMapped: false })
 const UP = new THREE.Vector3(0, 1, 0)
+const X_AXIS = new THREE.Vector3(1, 0, 0)
 const Z_AXIS = new THREE.Vector3(0, 0, 1)
 
 const noRaycast = (): void => {}
@@ -117,35 +118,24 @@ function withSectionList(m: Member): Member {
   return { ...m, second: { ...m.second, sections: [] } }
 }
 
-/** Point (x, y, z) of the upper body turned by the sway (about z at hip height), into `out`. */
-function swayed(out: V3, x: number, y: number, z: number, hip: number, c: number, s: number): V3 {
-  const dy = y - hip
-  out[0] = x * c - dy * s
-  out[1] = hip + x * s + dy * c
-  out[2] = z
-  return out
-}
-
 /**
  * Hand in the body group's frame. A hand on a stand instrument (`fixed`: drums, keyboard, mic on
  * its stand) stays where the pose engine puts it while the body bounces; a hand on a strapped
- * instrument (or free) moves with the swaying upper body.
+ * instrument (or free) moves with the leaning upper body.
  */
 function placeHand(
   out: V3,
   target: V3,
   fixed: boolean,
   liftY: number,
-  hip: number,
-  c: number,
-  s: number
+  lean: Lean
 ): void {
   if (fixed) {
     out[0] = target[0]
     out[1] = target[1] - liftY
     out[2] = target[2]
   } else {
-    swayed(out, target[0], target[1], target[2], hip, c, s)
+    leaned(out, target[0], target[1], target[2], lean)
   }
 }
 
@@ -153,6 +143,8 @@ function placeHand(
 interface Scratch {
   input: MusicianPoseInput
   dance: Pose
+  bandLean: BandLean
+  lean: Lean
   playIn: PlayingInput | null
   play: PlayingPose
   shoulderL: V3
@@ -168,6 +160,7 @@ interface Scratch {
   vec: THREE.Vector3
   strapPos: THREE.Vector3
   strapQuat: THREE.Quaternion
+  bendQuat: THREE.Quaternion
   quat: THREE.Quaternion
 }
 
@@ -175,6 +168,8 @@ function newScratch(): Scratch {
   return {
     input: { beat: 0, energy: 'moyenne', free: false, instrument: 'autre', seed: 0 },
     dance: { lift: 0, sway: 0, armsUp: 0, headBob: 0 },
+    bandLean: { pitch: 0, bend: 0, lift: 1 },
+    lean: { hip: 0, cs: 1, ss: 0, cb: 1, sb: 0 },
     playIn: null,
     play: newPlayingPose(),
     shoulderL: [0, 0, 0],
@@ -190,6 +185,7 @@ function newScratch(): Scratch {
     vec: new THREE.Vector3(),
     strapPos: new THREE.Vector3(),
     strapQuat: new THREE.Quaternion(),
+    bendQuat: new THREE.Quaternion(),
     quat: new THREE.Quaternion()
   }
 }
@@ -219,7 +215,7 @@ interface Props {
 /**
  * Stylised musician (facing +z when rotationY = 0, radians) drawn with the member's look, its
  * instrument, a microphone when it also sings, and its second instrument beside it. Every frame
- * the body bounces, sways and nods to the beat (`musicianPose`) and plays (`playingPose`): the
+ * the body bounces, sways and nods to the beat (`musicianPose`), headbangs (`bandLean`) and plays (`playingPose`): the
  * arms (shoulder → elbow → hand) follow the hands, the drummer's sticks and kick pedal strike,
  * the singer takes the mic and roams, and a member walks to its second instrument in the
  * sections where it plays it. The roam / second-instrument offset moves the inner body group
@@ -327,31 +323,30 @@ function MemberFigureImpl({
     input.seed = seed
     input.sec = ctx.sec
     musicianPose(input, pose)
-    const liftY = pose.lift * Math.min(LIFT_SCALE[played] ?? 1, mic ? SINGER_LIFT : 1)
+    // Headbang, on top of the usual nod.
+    const { pitch, bend, lift } = bandLean(ctx, played, mic !== null, pose.headBob, f.bandLean)
+    const liftY = pose.lift * lift * Math.min(LIFT_SCALE[played] ?? 1, mic ? SINGER_LIFT : 1)
     const body = bodyRef.current
     const upper = upperRef.current
     const head = headRef.current
     if (body) body.position.set(play.offset.x, liftY, play.offset.z)
     // The upper body leans about the hips, so the feet stay planted.
-    if (upper) upper.rotation.z = pose.sway
-    if (head) head.rotation.x = pose.headBob * HEAD_NOD
+    if (upper) upper.rotation.set(bend, 0, pose.sway)
+    if (head) head.rotation.x = pitch
 
     // Arms, in the body group's frame.
-    const c = Math.cos(pose.sway)
-    const s = Math.sin(pose.sway)
+    const lean = setLean(f.lean, hip, pose.sway, bend)
     const onStand = played === 'batterie' || played === 'clavier'
-    swayed(f.shoulderL, shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, hip, c, s)
-    swayed(f.shoulderR, -shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, hip, c, s)
+    leaned(f.shoulderL, shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, lean)
+    leaned(f.shoulderR, -shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, lean)
     placeHand(
       f.handL,
       play.left,
       onStand || (played === 'chant' && !play.micInHand),
       liftY,
-      hip,
-      c,
-      s
+      lean
     )
-    placeHand(f.handR, play.right, onStand, liftY, hip, c, s)
+    placeHand(f.handR, play.right, onStand, liftY, lean)
     for (let side = 1; side >= -1; side -= 2) {
       const shoulder = side > 0 ? f.shoulderL : f.shoulderR
       const hand = side > 0 ? f.handL : f.handR
@@ -390,7 +385,7 @@ function MemberFigureImpl({
     if (micBody && singerMic) {
       if (play.micInHand) {
         const m = singerMic.mouth
-        swayed(f.mouth, m[0], m[1], m[2], hip, c, s)
+        leaned(f.mouth, m[0], m[1], m[2], lean)
         const h = f.handL
         f.vec.set(f.mouth[0] - h[0], f.mouth[1] - h[1], f.mouth[2] - h[2]).normalize()
         micBody.quaternion.setFromUnitVectors(UP, f.vec)
@@ -410,9 +405,11 @@ function MemberFigureImpl({
     const g1 = mainGuitar.current
     const g2 = secondGuitar.current
     if (g1 || g2) {
-      swayed(f.dir, STRAP[0], STRAP[1], STRAP[2], hip, c, s)
+      leaned(f.dir, STRAP[0], STRAP[1], STRAP[2], lean)
       f.strapPos.set(f.dir[0] + play.offset.x, f.dir[1] + liftY, f.dir[2] + play.offset.z)
-      f.strapQuat.setFromAxisAngle(Z_AXIS, STRAP_ROLL + pose.sway)
+      f.strapQuat
+        .setFromAxisAngle(Z_AXIS, STRAP_ROLL + pose.sway)
+        .premultiply(f.bendQuat.setFromAxisAngle(X_AXIS, bend))
       const k = play.atSecond
       // A strapped main instrument goes onto the stand when a second guitar / bass is taken.
       if (g1) {
