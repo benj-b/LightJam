@@ -116,7 +116,7 @@ function Devices({ state }: { state: MidiSnapshot }): React.JSX.Element {
     return (
       <p className="live-intro">
         {state.status === 'ecoute'
-          ? "Aucun appareil MIDI détecté. Branche-le : il s'affichera tout seul."
+          ? "Aucun appareil MIDI détecté. Branche-le : il s'affichera tout seul. S'il est déjà branché, ferme les autres logiciels de musique et relance LightJam."
           : 'Recherche des appareils…'}
       </p>
     )
@@ -131,7 +131,7 @@ function Devices({ state }: { state: MidiSnapshot }): React.JSX.Element {
 }
 
 function Device({
-  device: { name, maker, connected, busy, clock }
+  device: { name, maker, connected, clock }
 }: {
   device: DeviceState
 }): React.JSX.Element {
@@ -150,13 +150,13 @@ function Device({
         <span>{connected ? 'Branché' : 'Débranché'}</span>
       </div>
       {maker && <div className="live-dim">{maker}</div>}
-      {busy && (
-        <p className="live-warning">
-          Déjà utilisé par un autre logiciel. Ferme-le, puis reviens sur cet onglet.
-        </p>
-      )}
       {clock.bpm !== null && (
-        <output className="live-bpm" aria-label="Tempo reçu" data-state={clock.state}>
+        <output
+          className="live-bpm"
+          aria-label="Tempo reçu"
+          aria-live="off"
+          data-state={clock.state}
+        >
           {formatDecimal(clock.bpm)} BPM
         </output>
       )}
@@ -169,8 +169,10 @@ function Device({
           </dd>
           <dt>Irrégularité</dt>
           <dd>{formatDecimal(clock.jitterMs)} ms</dd>
-          <dt>Signaux manquants</dt>
-          <dd>{clock.holes}</dd>
+          <dt>Signaux perdus</dt>
+          <dd>{clock.lost}</dd>
+          <dt>Coupures</dt>
+          <dd>{clock.cuts}</dd>
         </dl>
       )}
     </li>

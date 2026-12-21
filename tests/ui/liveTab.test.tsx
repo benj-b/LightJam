@@ -36,6 +36,8 @@ describe('Live tab: MIDI test', () => {
     })
     await settle()
     expect(screen.getByLabelText('Tempo reçu').textContent).toBe('120,0 BPM')
+    // Changes all the time: not to be read aloud each time.
+    expect(screen.getByLabelText('Tempo reçu').getAttribute('aria-live')).toBe('off')
     const rows = screen.getAllByRole('row').map((r) => r.textContent)
     expect(rows[1]).toContain('Changement de preset 3, canal 1')
     expect(rows[2]).toContain('Tempo reçu : 120,0 BPM')
@@ -63,28 +65,22 @@ describe('Live tab: MIDI test', () => {
     expect(screen.getByRole('status').textContent).toBe('Copie impossible')
   })
 
-  it('says what to do without a device, without MIDI, and with a port already taken', async () => {
+  it('says what to do without a device, and without MIDI', async () => {
     render(<LiveTab monitor={monitorOf()} />)
     await settle()
-    expect(screen.getByText(/Aucun appareil MIDI détecté/)).toBeTruthy()
+    expect(screen.getByText(/Aucun appareil MIDI détecté.*relance LightJam/)).toBeTruthy()
     cleanup()
     render(<LiveTab monitor={createMidiMonitor({ request: null, timeOrigin: 0 })} />)
     await settle()
     expect(screen.getByRole('alert').textContent).toMatch(/Windows ne donne pas accès au MIDI/)
-    cleanup()
-    const taken = fakeInput('a', 'QC')
-    taken.open = () => Promise.reject(new Error('busy'))
-    render(<LiveTab monitor={monitorOf(taken)} />)
-    await settle()
-    expect(screen.getByText(/Déjà utilisé par un autre logiciel/)).toBeTruthy()
   })
 
   it('stops listening when the tab closes', async () => {
     const qc = fakeInput('a', 'QC')
     const view = render(<LiveTab monitor={monitorOf(qc)} />)
     await settle()
-    expect(qc.onmidimessage).not.toBeNull()
+    expect(qc.listeners.size).toBe(1)
     view.unmount()
-    expect(qc.onmidimessage).toBeNull()
+    expect(qc.listeners.size).toBe(0)
   })
 })

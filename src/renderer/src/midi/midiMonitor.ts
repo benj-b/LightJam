@@ -1,4 +1,5 @@
 import {
+  CLOCK_LOST_MS,
   CLOCKS_PER_BEAT,
   createClockMeter,
   type ClockMeter,
@@ -8,9 +9,11 @@ import { describeMidi, parseMidi, toHex, type MidiMessage } from '@core/midi/mes
 
 /** Lines kept (the oldest go first). */
 export const LOG_LIMIT = 500
-/** A tempo is written again once it moved this much and holds, in BPM. */
+/** A tempo is written again once it moved this much, in BPM (more when the clock is uneven). */
 const TEMPO_STEP = 0.5
-const TEMPO_SETTLED = 0.25
+const TEMPO_STEP_NOISE = 6
+/** Values of a pedal in motion follow each other faster than this. */
+const SWEEP_MS = 300
 
 export interface LogLine {
   id: number
@@ -27,8 +30,6 @@ export interface DeviceState {
   name: string
   maker: string
   connected: boolean
-  /** The port could not be opened: another program holds it. */
-  busy: boolean
   clock: ClockReading
 }
 
@@ -63,14 +64,13 @@ interface Device {
   maker: string
   input: MIDIInput
   connected: boolean
-  busy: boolean
+  /** Stops listening to the port; null when not listening. */
+  close: (() => void) | null
   meter: ClockMeter
   ticks: number
-  /** Tempo one beat ago, and the last one written. */
-  previousBpm: number | null
+  lastTickMs: number
+  /** Last tempo written; null when the next one is to be written whatever it is. */
   writtenBpm: number | null
-  /** The loss of the signal is already written. */
-  lost: boolean
 }
 
 type Control = Extract<MidiMessage, { kind: 'control' }>
@@ -89,7 +89,8 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
   let log: LogLine[] = []
   let nextId = 1
   /** Last line when it is a pedal between its two ends: the next value replaces it. */
-  let sweep: { line: LogLine; device: string; message: Control; count: number } | null = null
+  let sweep: { line: LogLine; device: Device; first: Control; ms: number; count: number } | null =
+    null
 
   const timeOfDay = (ms: number): string => {
     // Whole milliseconds: 2500.4 is 2.500.
@@ -104,20 +105,24 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
     return line
   }
 
+  /** The signal stopped after a tempo was written: says so, once. */
+  const writeCut = (d: Device, nowMs: number): void => {
+    if (d.writtenBpm === null || nowMs - d.lastTickMs <= CLOCK_LOST_MS) return
+    d.writtenBpm = null
+    write(d.lastTickMs, d.name, 'Signal de tempo coupé')
+  }
+
   const onClock = (d: Device, ms: number): void => {
+    writeCut(d, ms)
+    d.lastTickMs = ms
     d.meter.tick(ms)
     if (++d.ticks % CLOCKS_PER_BEAT !== 0) return
-    const { state, bpm } = d.meter.read(ms)
-    if (state !== 'ok' || bpm === null) {
-      d.previousBpm = null
-      return
-    }
-    const settled = d.previousBpm !== null && Math.abs(bpm - d.previousBpm) < TEMPO_SETTLED
-    d.previousBpm = bpm
-    if (!settled || (d.writtenBpm !== null && Math.abs(bpm - d.writtenBpm) < TEMPO_STEP)) return
-    d.writtenBpm = bpm
-    d.lost = false
-    write(ms, d.name, `Tempo reçu : ${formatDecimal(bpm)} BPM`)
+    const { steady, noise } = d.meter.read(ms)
+    if (steady === null) return
+    const step = Math.max(TEMPO_STEP, TEMPO_STEP_NOISE * noise)
+    if (d.writtenBpm !== null && Math.abs(steady - d.writtenBpm) < step) return
+    d.writtenBpm = steady
+    write(ms, d.name, `Tempo reçu : ${formatDecimal(steady)} BPM`)
   }
 
   const onControl = (d: Device, m: Control, data: Uint8Array, ms: number): void => {
@@ -127,22 +132,23 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
     if (
       between &&
       s !== null &&
-      s.device === d.id &&
-      s.message.controller === m.controller &&
-      s.message.channel === m.channel
+      s.device === d &&
+      ms - s.ms < SWEEP_MS &&
+      s.first.controller === m.controller &&
+      s.first.channel === m.channel
     ) {
       s.count++
+      s.ms = ms
       s.line = {
         ...s.line,
-        clock: timeOfDay(ms),
-        text: `${describeMidi(m)} (${s.count} valeurs de suite)`,
+        text: `Commande ${m.controller} : de ${s.first.value} à ${m.value}, canal ${m.channel} (${s.count} valeurs)`,
         hex: toHex(data)
       }
       log = [...log.slice(0, -1), s.line]
       return
     }
     const line = write(ms, d.name, describeMidi(m), toHex(data))
-    if (between) sweep = { line, device: d.id, message: m, count: 1 }
+    if (between) sweep = { line, device: d, first: m, ms, count: 1 }
   }
 
   const onMessage = (d: Device, e: MIDIMessageEvent): void => {
@@ -153,13 +159,17 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
     else write(e.timeStamp, d.name, describeMidi(m), toHex(e.data))
   }
 
-  const listen = (d: Device): void => {
-    d.input.onmidimessage = (e) => onMessage(d, e)
-    d.busy = false
-    const { input } = d
-    input.open().catch(() => {
-      if (d.input === input && d.connected) d.busy = true
-    })
+  const listen = (d: Device, input: MIDIInput): void => {
+    // Not `onmidimessage`: setting it, even to null, opens a closed port again.
+    const handler = (e: MIDIMessageEvent): void => onMessage(d, e)
+    input.addEventListener('midimessage', handler)
+    input.open().catch(() => undefined)
+    d.close = () => {
+      d.close = null
+      input.removeEventListener('midimessage', handler)
+      // Leaves the port to the other programs.
+      input.close().catch(() => undefined)
+    }
   }
 
   /** Brings the devices in step with those plugged in. `first`: no remark for them. */
@@ -168,51 +178,47 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
     const seen = new Set<string>()
     list.inputs.forEach((input) => {
       if (input.state === 'disconnected') return
-      seen.add(input.id)
-      const known = devices.get(input.id)
-      if (known?.connected && known.input === input && !first) return
-      const d: Device = known ?? {
-        id: input.id,
-        name: input.name || 'Appareil sans nom',
-        maker: input.manufacturer || '',
-        input,
-        connected: false,
-        busy: false,
-        meter: createClockMeter(),
-        ticks: 0,
-        previousBpm: null,
-        writtenBpm: null,
-        lost: false
+      const [name, maker] = [input.name || 'Appareil sans nom', input.manufacturer || '']
+      // Windows gives the same id to another device once the first one is gone.
+      const id = `${input.id} ${name} ${maker}`
+      seen.add(id)
+      let d = devices.get(id)
+      if (d?.close && d.input === input) return
+      if (!d) {
+        const meter = createClockMeter()
+        d = {
+          id,
+          name,
+          maker,
+          input,
+          connected: false,
+          close: null,
+          meter,
+          ticks: 0,
+          lastTickMs: 0,
+          writtenBpm: null
+        }
+        devices.set(id, d)
       }
-      if (d.input !== input) d.input.onmidimessage = null
-      const back = !d.connected
+      d.close?.()
       d.input = input
+      if (!d.connected && !first) write(now, d.name, 'Appareil branché')
       d.connected = true
-      devices.set(d.id, d)
-      if (back && !first) write(now, d.name, 'Appareil branché')
-      listen(d)
+      listen(d, input)
     })
     for (const d of devices.values()) {
       if (seen.has(d.id) || !d.connected) continue
       d.connected = false
-      d.busy = false
-      d.input.onmidimessage = null
+      d.close?.()
       write(now, d.name, 'Appareil débranché')
     }
   }
 
   const read = (nowMs: number): DeviceState[] =>
     [...devices.values()].map((d) => {
-      const clock = d.meter.read(nowMs)
-      if (clock.state === 'coupe' && !d.lost && d.writtenBpm !== null) {
-        d.lost = true
-        // The next tempo is written again, even unchanged.
-        d.writtenBpm = null
-        d.previousBpm = null
-        write(nowMs, d.name, 'Signal de tempo coupé')
-      }
-      const { id, name, maker, connected, busy } = d
-      return { id, name, maker, connected, busy, clock }
+      writeCut(d, nowMs)
+      const { id, name, maker, connected } = d
+      return { id, name, maker, connected, clock: d.meter.read(nowMs) }
     })
 
   return {
@@ -242,12 +248,9 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
       if (access) access.onstatechange = null
       access = null
       for (const d of devices.values()) {
-        d.input.onmidimessage = null
+        d.close?.()
         // We stopped listening: this is not a loss of the signal.
-        d.lost = true
-        d.previousBpm = d.writtenBpm = null
-        // Leaves the port to the other programs.
-        d.input.close().catch(() => undefined)
+        d.writtenBpm = null
       }
     },
     clear() {
@@ -256,8 +259,7 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
       for (const d of devices.values()) {
         d.meter.reset()
         d.ticks = 0
-        d.previousBpm = d.writtenBpm = null
-        d.lost = false
+        d.writtenBpm = null
         if (!d.connected) devices.delete(d.id)
       }
     },
@@ -271,7 +273,7 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
       const day = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
       const head = `Relevé MIDI LightJam, ${day} ${timeOfDay(nowMs).slice(0, 8)}`
       const about = list.map((x) => {
-        const link = x.busy ? 'pris par un autre logiciel' : x.connected ? 'branché' : 'débranché'
+        const link = x.connected ? 'branché' : 'débranché'
         return `- ${x.name}${x.maker ? ` (${x.maker})` : ''} : ${link}\n  Tempo : ${describeClock(x.clock)}`
       })
       const lines = log.map(
@@ -280,7 +282,10 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
       return [
         head,
         '',
-        ...(about.length > 0 ? about : ['Aucun appareil MIDI']),
+        ...(status === 'indisponible' ? ["Windows n'a pas donné accès au MIDI"] : []),
+        ...(about.length > 0 || status === 'indisponible'
+          ? about
+          : ['Aucun appareil MIDI détecté']),
         '',
         ...(lines.length > 0 ? lines : ['Aucun message'])
       ].join('\n')
@@ -291,10 +296,13 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
 /** The clock in one line, for the report. */
 function describeClock(c: ClockReading): string {
   if (c.bpm === null || c.min === null || c.max === null || c.jitterMs === null) {
-    return c.state === 'absent' ? 'aucun signal reçu' : 'signal trop court pour mesurer'
+    if (c.state === 'absent') return 'aucun signal reçu'
+    return c.bpm === null
+      ? 'signal trop court pour mesurer'
+      : `${formatDecimal(c.bpm)} BPM, jamais stable, coupures ${c.cuts}`
   }
   const cut = c.state === 'coupe' ? ', signal coupé' : ''
-  return `${formatDecimal(c.bpm)} BPM (de ${formatDecimal(c.min)} à ${formatDecimal(c.max)}), irrégularité ${formatDecimal(c.jitterMs)} ms, signaux manquants ${c.holes}${cut}`
+  return `${formatDecimal(c.bpm)} BPM (de ${formatDecimal(c.min)} à ${formatDecimal(c.max)}), irrégularité ${formatDecimal(c.jitterMs)} ms, signaux perdus ${c.lost}, coupures ${c.cuts}${cut}`
 }
 
 let instance: MidiMonitor | null = null

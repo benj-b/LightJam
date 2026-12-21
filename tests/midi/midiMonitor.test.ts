@@ -33,7 +33,7 @@ describe('MIDI monitor', () => {
     const s = monitor.snapshot(3000)
     expect(s.status).toBe('ecoute')
     expect(s.devices).toMatchObject([
-      { id: 'a', name: 'Quad Cortex MIDI', maker: 'Neural DSP', connected: true, busy: false }
+      { name: 'Quad Cortex MIDI', maker: 'Neural DSP', connected: true }
     ])
     expect(s.log.map((l) => [l.clock, l.device, l.text, l.hex])).toEqual([
       ['21:00:01.000', 'Quad Cortex MIDI', 'Changement de preset 3, canal 1', 'C0 03'],
@@ -54,10 +54,21 @@ describe('MIDI monitor', () => {
       'Commande 43 = 127, canal 1',
       'Commande 43 = 0, canal 1',
       'Commande 7 = 0, canal 1',
-      'Commande 7 = 126, canal 1 (126 valeurs de suite)',
+      'Commande 7 : de 1 à 126, canal 1 (126 valeurs)',
       'Commande 7 = 127, canal 1',
       'Commande 8 = 5, canal 1',
       'Commande 8 = 6, canal 2'
+    ])
+  })
+
+  it('presses far apart on one controller stay apart, whatever their values', async () => {
+    const qc = fakeInput('a', 'QC')
+    const { monitor } = await started(qc)
+    for (const [t, v] of [[1000, 1], [15000, 2], [60000, 2]]) qc.send([0xb0, 43, v], t)
+    expect(monitor.snapshot(0).log.map((l) => `${l.clock} ${l.text}`)).toEqual([
+      '21:00:01.000 Commande 43 = 1, canal 1',
+      '21:00:15.000 Commande 43 = 2, canal 1',
+      '21:01:00.000 Commande 43 = 2, canal 1'
     ])
   })
 
@@ -80,7 +91,7 @@ describe('MIDI monitor', () => {
     const { monitor } = await started(qc)
     const step = 60000 / 120 / 24
     for (let i = 0; i < 24 * 240; i++) {
-      qc.send([0xf8], i * step + 3 * ((Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1) * 2 - 1))
+      qc.send([0xf8], i * step + 7 * ((Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1) * 2 - 1))
     }
     expect(texts(monitor).length).toBeLessThanOrEqual(2)
   })
@@ -161,21 +172,57 @@ describe('MIDI monitor', () => {
     expect(texts(monitor)).toHaveLength(1)
   })
 
-  it('says when MIDI is missing, refused, or a port is taken by another program', async () => {
-    const none = createMidiMonitor({ request: null, timeOrigin: ORIGIN })
-    await none.start()
-    expect(none.snapshot(0).status).toBe('indisponible')
-    const refused = createMidiMonitor({
-      request: () => Promise.reject(new Error('no')),
+  it('a cut is written even when nobody looks, at the time of the last signal', async () => {
+    const qc = fakeInput('a', 'QC')
+    const { monitor } = await started(qc)
+    const t = clock(qc, 120, 8)
+    clock(qc, 120, 8, t + 550)
+    expect(monitor.snapshot(t + 4600).log.map((l) => `${l.clock} ${l.text}`)[1]).toBe(
+      '21:00:03.979 Signal de tempo coupé'
+    )
+    expect(texts(monitor)).toHaveLength(3)
+  })
+
+  it('another device that got the number of the first one is not mixed with it', async () => {
+    const keys = fakeInput('input-0', 'Clavier')
+    const inputs = [keys]
+    const monitor = createMidiMonitor({
+      request: async () => fakeAccess(inputs) as unknown as MIDIAccess,
       timeOrigin: ORIGIN
     })
-    await refused.start()
-    expect(refused.snapshot(0).status).toBe('indisponible')
-    const taken = fakeInput('a', 'QC')
-    taken.open = () => Promise.reject(new DOMException('busy', 'InvalidAccessError'))
-    const { monitor } = await started(taken)
-    await Promise.resolve()
-    expect(monitor.snapshot(0).devices[0].busy).toBe(true)
+    await monitor.start()
+    clock(keys, 90, 8)
+    monitor.stop()
+    inputs[0] = fakeInput('input-0', 'QC')
+    await monitor.start()
+    clock(inputs[0], 120, 8, 9000)
+    expect(
+      monitor.snapshot(13000).devices.map((d) => [d.name, d.connected, Math.round(d.clock.min!)])
+    ).toEqual([
+      ['Clavier', false, 90],
+      ['QC', true, 120]
+    ])
+  })
+
+  it('each visit closes its ports for good', async () => {
+    const qc = fakeInput('a', 'QC')
+    const { monitor } = await started(qc)
+    for (let i = 0; i < 3; i++) {
+      monitor.stop()
+      expect([qc.opened, qc.listeners.size]).toEqual([false, 0])
+      await monitor.start()
+      expect([qc.opened, qc.listeners.size]).toEqual([true, 1])
+    }
+  })
+
+  it('says when MIDI is missing or refused, on screen and in the report', async () => {
+    const refused = (): Promise<MIDIAccess> => Promise.reject(new Error('no'))
+    for (const request of [null, refused]) {
+      const m = createMidiMonitor({ request, timeOrigin: ORIGIN })
+      await m.start()
+      expect(m.snapshot(0).status).toBe('indisponible')
+      expect(m.report(0)).toContain("Windows n'a pas donné accès au MIDI")
+    }
   })
 
   it('keeps the last lines only, and the same list object while nothing new comes', async () => {
@@ -197,11 +244,10 @@ describe('MIDI monitor', () => {
     const report = monitor.report(t)
     expect(report).toContain('Relevé MIDI LightJam, 21/12/2026 21:00:04')
     expect(report).toContain('QC (Neural DSP) : branché')
-    expect(report).toMatch(/120,0 BPM \(de 120,0 à 120,0\), irrégularité 0,0 ms, signaux manquants 0/)
+    expect(report).toMatch(/120,0 BPM \(de 120,0 à 120,0\), irrégularité 0,0 ms, signaux perdus 0, coupures 0/)
     expect(report).toContain('21:00:04.000  QC  Changement de preset 3, canal 1  [C0 03]')
     monitor.clear()
     expect(monitor.snapshot(t)).toMatchObject({ log: [], devices: [{ clock: { state: 'absent' } }] })
-    const empty = createMidiMonitor({ request: null, timeOrigin: ORIGIN })
-    expect(empty.report(0)).toContain('Aucun appareil MIDI')
+    expect((await started()).monitor.report(0)).toContain('Aucun appareil MIDI détecté')
   })
 })

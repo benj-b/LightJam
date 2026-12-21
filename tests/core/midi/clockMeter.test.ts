@@ -15,7 +15,7 @@ const rnd = (i: number): number => (Math.abs(Math.sin(i * 12.9898) * 43758.5453)
 describe('MIDI clock meter', () => {
   it('has nothing to say before a signal, then measures, then gives the tempo', () => {
     const m = createClockMeter()
-    expect(m.read(0)).toEqual({ state: 'absent', bpm: null, min: null, max: null, jitterMs: null, holes: 0 })
+    expect(m.read(0)).toEqual({ state: 'absent', bpm: null, min: null, max: null, steady: null, noise: 0, jitterMs: null, lost: 0, cuts: 0 })
     send(m, 120, 1)
     expect(m.read(490).state).toBe('mesure')
     const t = send(m, 120, 4, 500)
@@ -23,7 +23,7 @@ describe('MIDI clock meter', () => {
     expect(r.state).toBe('ok')
     expect(r.bpm).toBeCloseTo(120, 6)
     expect(r.jitterMs).toBeCloseTo(0, 6)
-    expect(r.holes).toBe(0)
+    expect(r).toMatchObject({ lost: 0, cuts: 0 })
   })
 
   it('stays steady with the uneven timing of a USB cable, and shows it', () => {
@@ -53,7 +53,7 @@ describe('MIDI clock meter', () => {
     expect(r.bpm).toBeCloseTo(90, 1)
     expect(r.min!).toBeGreaterThan(89.5)
     expect(r.max!).toBeLessThan(120.5)
-    expect(r.holes).toBe(0)
+    expect(r).toMatchObject({ lost: 0, cuts: 0 })
   })
 
   it('a stop keeps the last tempo, and the pause counts for nothing afterwards', () => {
@@ -68,31 +68,76 @@ describe('MIDI clock meter', () => {
     expect(r.bpm).toBeCloseTo(100, 6)
     expect(r.min).toBeCloseTo(100, 6)
     expect(r.max).toBeCloseTo(120, 6)
-    expect(r.holes).toBe(0)
+    expect(r).toMatchObject({ lost: 0, cuts: 1 })
   })
 
-  it('counts a missing signal once, and a much slower tempo not at all', () => {
-    const m = createClockMeter()
-    const step = 60000 / 120 / 24
-    for (let i = 0; i < 480; i++) if (i !== 200) m.tick(i * step)
-    const r = m.read(480 * step)
-    expect(r.holes).toBe(1)
-    // The missing one does not pass for a slower tempo.
-    expect(r.min).toBeCloseTo(120, 6)
-    expect(r.max).toBeCloseTo(120, 6)
-    const slow = createClockMeter()
-    const t = send(slow, 200, 8)
-    expect(slow.read(send(slow, 80, 8, t)).holes).toBe(0)
+  it('an unsteady clock never passes for another tempo', () => {
+    // Uniform noise, in ms; nothing is lost.
+    for (const [bpm, ms] of [[120, 7], [120, 8], [140, 8], [160, 5], [180, 5]]) {
+      const m = createClockMeter()
+      const t = send(m, bpm, bpm * 2, 0, (i) => ms * rnd(i))
+      const r = m.read(t)
+      expect(r.min!, `${bpm} ±${ms}`).toBeGreaterThan(bpm - 2.5)
+      expect(r.max!, `${bpm} ±${ms}`).toBeLessThan(bpm + 2.5)
+      expect(r.jitterMs!, `${bpm} ±${ms}`).toBeGreaterThan(ms / 3)
+      expect(r.lost, `${bpm} ±${ms}`).toBe(0)
+    }
   })
 
-  it('a late signal followed by its neighbour does not change the tempo either', () => {
-    const m = createClockMeter()
+  it('a clock sent on a coarse timer shows its true tempo and its unevenness', () => {
+    for (const [bpm, timer] of [[120, 20], [150, 15]]) {
+      const m = createClockMeter()
+      const step = 60000 / bpm / 24
+      for (let i = 0; i < 24 * 200; i++) m.tick(Math.ceil((i * step) / timer) * timer)
+      const r = m.read(24 * 200 * step)
+      expect(Math.abs(r.min! - bpm), `${bpm}`).toBeLessThan(2)
+      expect(Math.abs(r.max! - bpm), `${bpm}`).toBeLessThan(2)
+      expect(r.jitterMs!).toBeGreaterThan(1)
+      expect(r.lost).toBe(0)
+    }
+  })
+
+  it('counts lost signals, not late or paired ones, and keeps them out of the extremes', () => {
     const step = 60000 / 120 / 24
-    for (let i = 0; i < 480; i++) m.tick(i * step + (i === 200 ? 0.9 * step : 0))
-    const r = m.read(480 * step)
-    expect(r.holes).toBe(1)
-    expect(r.min!).toBeGreaterThan(119.7)
-    expect(r.max!).toBeLessThan(120.3)
+    const without = (...gone: number[]): ReturnType<Meter['read']> => {
+      const m = createClockMeter()
+      for (let i = 0; i < 480; i++) if (!gone.includes(i)) m.tick(i * step)
+      return m.read(480 * step)
+    }
+    for (const [gone, lost] of [[[200], 1], [[200, 201], 2], [[200, 202], 2], [[200, 203], 2]] as const) {
+      const r = without(...gone)
+      expect(r.lost, `${gone}`).toBe(lost)
+      expect(r.min!, `${gone}`).toBeCloseTo(120, 3)
+      expect(r.max!, `${gone}`).toBeCloseTo(120, 3)
+    }
+    expect(without(12).min).toBeCloseTo(120, 3)
+    const late = createClockMeter()
+    for (let i = 0; i < 480; i++) late.tick(i * step + (i === 200 ? 0.9 * step : 0))
+    expect(late.read(480 * step)).toMatchObject({ lost: 0, cuts: 0 })
+    const pairs = createClockMeter()
+    for (let i = 0; i < 2880; i++) pairs.tick(Math.floor(i / 2) * 2 * step)
+    expect(pairs.read(2879 * step)).toMatchObject({ lost: 0, cuts: 0 })
+  })
+
+  it('a short pause is a cut: it does not pass for a slow tempo', () => {
+    for (const [from, pause, to] of [[140, 450, 85], [120, 300, 70], [60, 450, 120]]) {
+      const m = createClockMeter()
+      const t = send(m, from, 8)
+      const r = m.read(send(m, to, 8, t + pause))
+      expect(r.cuts).toBe(1)
+      expect(r.min).toBeCloseTo(Math.min(from, to), 3)
+      expect(r.max).toBeCloseTo(Math.max(from, to), 3)
+    }
+  })
+
+  it('a tapped change is not an unevenness', () => {
+    const m = createClockMeter()
+    let t = send(m, 120, 8)
+    for (let beat = 0; beat < 8; beat++) {
+      t = send(m, 90, 1, t)
+      expect(m.read(t).jitterMs!, `${beat}`).toBeLessThan(0.5)
+    }
+    expect(m.read(t).steady).toBeCloseTo(90, 3)
   })
 
   it('starts again from nothing after a reset', () => {

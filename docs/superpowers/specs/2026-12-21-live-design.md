@@ -28,8 +28,8 @@ On ne sait pas encore ce que le Quad Cortex envoie vraiment : son horloge suit-e
 
 L'onglet et l'étape « Live » s'ouvrent, avec ou sans morceau. À gauche, la marche à suivre et les appareils ; à droite, les messages.
 
-- **Appareils** : chaque entrée MIDI, branchée ou débranchée, écoutée d'office. Un appareil déjà pris par un autre logiciel est signalé.
-- **Tempo reçu**, par appareil : BPM (mesuré sur les deux derniers temps), plus bas et plus haut depuis le début, irrégularité en millisecondes, trous. Sans signal depuis une demi-seconde : « Signal coupé », le dernier tempo reste affiché.
+- **Appareils** : chaque entrée MIDI, branchée ou débranchée, écoutée d'office. Windows ne montre pas un appareil verrouillé par un autre logiciel : l'écran dit quoi faire s'il manque.
+- **Tempo reçu**, par appareil : BPM (mesuré sur les deux derniers temps), tempos tenus le plus bas et le plus haut, irrégularité en millisecondes, signaux perdus, coupures. Un signal irrégulier s'affiche comme irrégulier : les temps reçus ne sont jamais corrigés. Sans signal depuis une demi-seconde : « Signal coupé », le dernier tempo reste affiché.
 - **Messages** : heure, appareil, phrase lisible (« Changement de preset 12, canal 1 », « Commande 43 = 127, canal 1 »), octets bruts. Les signaux d'horloge ne sont pas listés, mais un changement de tempo installé l'est. Une pédale d'expression balayée tient sur une ligne. 500 lignes au plus.
 - **Copier le relevé** : tout en texte, à coller dans la conversation. **Effacer** : repart de zéro.
 - Le relevé survit à un changement d'onglet ; l'écoute s'arrête quand on quitte l'onglet.

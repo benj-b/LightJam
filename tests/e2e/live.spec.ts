@@ -31,12 +31,14 @@ test('the app may listen to MIDI devices, without being asked', async () => {
 test('MIDI test: a device sends its tempo, a preset and a switch; the report is copied', async () => {
   // A stand-in device, plugged before the tab opens.
   await page.evaluate(() => {
+    const listeners = new Set<(e: unknown) => void>()
     const input = {
       id: 'qc',
       name: 'Quad Cortex MIDI',
       manufacturer: 'Neural DSP',
       state: 'connected',
-      onmidimessage: null as null | ((e: unknown) => void),
+      addEventListener: (_type: string, l: (e: unknown) => void) => void listeners.add(l),
+      removeEventListener: (_type: string, l: (e: unknown) => void) => void listeners.delete(l),
       open: async () => input,
       close: async () => input
     }
@@ -48,7 +50,7 @@ test('MIDI test: a device sends its tempo, a preset and a switch; the report is 
     })
     Object.assign(window, {
       sendMidi: (bytes: number[], timeStamp: number) =>
-        input.onmidimessage?.({ data: Uint8Array.from(bytes), timeStamp })
+        listeners.forEach((l) => l({ data: Uint8Array.from(bytes), timeStamp }))
     })
   })
   await page.getByRole('tab', { name: 'Live' }).click()

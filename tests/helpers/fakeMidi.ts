@@ -1,9 +1,14 @@
+type Listener = (e: { data: Uint8Array; timeStamp: number }) => void
+
 export interface FakeInput {
   id: string
   name: string
   manufacturer: string
   state: 'connected' | 'disconnected'
-  onmidimessage: ((e: { data: Uint8Array; timeStamp: number }) => void) | null
+  opened: boolean
+  listeners: Set<Listener>
+  addEventListener(type: string, listener: Listener): void
+  removeEventListener(type: string, listener: Listener): void
   open(): Promise<unknown>
   close(): Promise<unknown>
   /** A message arriving from the device. */
@@ -16,10 +21,14 @@ export function fakeInput(id: string, name: string, manufacturer = ''): FakeInpu
     name,
     manufacturer,
     state: 'connected',
-    onmidimessage: null,
-    open: async () => input,
-    close: async () => input,
-    send: (bytes, timeStamp) => input.onmidimessage?.({ data: Uint8Array.from(bytes), timeStamp })
+    opened: false,
+    listeners: new Set(),
+    addEventListener: (_type, l) => void input.listeners.add(l),
+    removeEventListener: (_type, l) => void input.listeners.delete(l),
+    open: async () => void (input.opened = true),
+    close: async () => void (input.opened = false),
+    send: (bytes, timeStamp) =>
+      input.listeners.forEach((l) => l({ data: Uint8Array.from(bytes), timeStamp }))
   }
   return input
 }
