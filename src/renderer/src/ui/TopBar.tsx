@@ -185,7 +185,7 @@ function Tabs(): React.JSX.Element {
               exporting
                 ? 'Export vidéo en cours'
                 : NEEDS_SONG.includes(id) && !hasSong
-                  ? 'Importe un morceau d’abord'
+                  ? "Importe un morceau d'abord"
                   : undefined
             }
             onClick={() => uiStore.getState().setTab(id)}

@@ -1,5 +1,6 @@
 import type { Project } from '@core/model/types'
 import { useProjectStore } from '../../store/projectStore'
+import { uiStore } from '../../store/uiStore'
 import type { LibraryTab } from './Library'
 import './panels.css'
 
@@ -11,6 +12,8 @@ interface Step {
   done(p: Project): boolean
   /** Phase 1: not available yet. */
   soon?: boolean
+  /** Not available until the project has a song. */
+  needsSong?: boolean
 }
 
 const STEPS: Step[] = [
@@ -23,7 +26,7 @@ const STEPS: Step[] = [
     label: 'Programmation',
     done: (p) => p.program.tracks.some((t) => t.lanes.some((l) => l.clips.length > 0))
   },
-  { id: 'rendu', label: 'Rendu', done: () => false, soon: true },
+  { id: 'rendu', label: 'Rendu', done: () => false, needsSong: true },
   { id: 'live', label: 'Live', done: () => false, soon: true }
 ]
 
@@ -57,6 +60,7 @@ export function StepRail({
     if (tab) onOpenLibrary(tab)
     else if (id === 'morceau') onImportSong()
     else if (id === 'programmation') onShowProgram()
+    else if (id === 'rendu') uiStore.getState().setTab('rendu')
   }
 
   return (
@@ -64,6 +68,7 @@ export function StepRail({
       <ol>
         {STEPS.map((step, i) => {
           const done = step.done(project)
+          const noSong = step.needsSong === true && project.song === null
           return (
             <li key={step.id}>
               <button
@@ -71,8 +76,16 @@ export function StepRail({
                 className="pn-step"
                 data-step={step.id}
                 data-done={done}
-                disabled={step.soon}
-                title={step.soon ? 'Bientôt disponible' : done ? 'Étape faite' : undefined}
+                disabled={step.soon || noSong}
+                title={
+                  step.soon
+                    ? 'Bientôt disponible'
+                    : noSong
+                      ? "Importe un morceau d'abord"
+                      : done
+                        ? 'Étape faite'
+                        : undefined
+                }
                 onClick={() => open(step.id)}
               >
                 <span className="pn-step-mark" aria-hidden="true">

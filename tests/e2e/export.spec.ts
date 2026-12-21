@@ -26,6 +26,15 @@ const tab = (name: string): Locator =>
   page.getByRole('tablist', { name: 'Espaces de travail' }).getByRole('tab', { name })
 const panel = (): Locator => page.getByRole('complementary', { name: 'Réglages de la vidéo' })
 
+/** What the export must give back: the playhead (top bar readout), the play state, the quality. */
+async function editorState(): Promise<{ position: string; play: string; quality: string }> {
+  return {
+    position: (await page.getByTitle('Position (mesure.temps)', { exact: true }).textContent())!,
+    play: (await page.locator('.tb-play').getAttribute('aria-label'))!,
+    quality: await page.getByLabel('Qualité').inputValue()
+  }
+}
+
 test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
@@ -83,6 +92,13 @@ test('exports a 2 s loop at 720p30 as an MP4 with its sound', async () => {
     'aria-pressed',
     'true'
   )
+  // The playhead away from the loop (bar 6), and a quality other than the export's « haute ».
+  const bar6 = (await page.locator('.tl-ruler-bar[data-bar="6"]').boundingBox())!
+  await page.mouse.click(bar6.x + 1, y)
+  await page.getByLabel('Qualité').selectOption('basse')
+  const timeBefore = await page.locator('.tl-position').textContent()
+  const before = await editorState()
+  expect(before).toEqual({ position: '6.1', play: 'Lecture', quality: 'basse' })
 
   await tab('Rendu').click()
   await panel().getByLabel('Résolution').selectOption('720')
@@ -99,6 +115,10 @@ test('exports a 2 s loop at 720p30 as an MP4 with its sound', async () => {
   })
   await expect(panel().getByRole('button', { name: 'Afficher dans le dossier' })).toBeVisible()
   await expect(tab('Scène')).toBeEnabled()
+  // The editor is as before: playhead, playback stopped, quality.
+  expect(await editorState()).toEqual(before)
+  await tab('Scène').click()
+  await expect(page.locator('.tl-position')).toHaveText(timeBefore!)
 
   expect(fs.existsSync(`${out}.partial`)).toBe(false)
   const bytes = fs.readFileSync(out)
@@ -120,6 +140,9 @@ test('« Annuler » stops an export of the whole song and leaves no file', async
   await panel().getByLabel('Durée').selectOption('song')
   await panel().getByLabel('Résolution').selectOption('720')
 
+  const before = await editorState()
+  expect(before.play).toBe('Lecture')
+
   const out = path.join(tmpDir, 'morceau.mp4')
   await stubSave(out)
   await panel().getByRole('button', { name: 'Exporter la vidéo…' }).click()
@@ -133,6 +156,7 @@ test('« Annuler » stops an export of the whole song and leaves no file', async
   expect(fs.existsSync(out)).toBe(false)
   expect(fs.existsSync(`${out}.partial`)).toBe(false)
   await expect(tab('Scène')).toBeEnabled()
+  expect(await editorState()).toEqual(before)
 })
 
 test('closing the window during an export asks first, then leaves no file', async () => {

@@ -119,12 +119,25 @@ describe('StepRail', () => {
     expect(screen.getAllByText('✓')).toHaveLength(1)
   })
 
-  it('with members, fixtures, a song and clips five steps are done; Rendu and Live are disabled', () => {
+  it('with members, fixtures, a song and clips five steps are done; Live is disabled', () => {
     projectStore.getState().loadFrom(fullProject(), null, null)
     render(<StepRail onOpenLibrary={noop} onImportSong={noop} onShowProgram={noop} />)
     expect(screen.getAllByText('✓')).toHaveLength(5)
-    expect((screen.getByRole('button', { name: /Rendu/ }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: /Live/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('the Rendu step is disabled without a song, and opens the Rendu tab with one', () => {
+    uiStore.setState({ activeTab: 'scene' })
+    render(<StepRail onOpenLibrary={noop} onImportSong={noop} onShowProgram={noop} />)
+    const rendu = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: /Rendu/ }) as HTMLButtonElement
+    expect(rendu().disabled).toBe(true)
+    expect(rendu().title).not.toMatch(/Bientôt/)
+    act(() => projectStore.getState().loadFrom(fullProject(), null, null))
+    expect(rendu().disabled).toBe(false)
+    expect(rendu().title).not.toMatch(/Bientôt/)
+    fireEvent.click(rendu())
+    expect(uiStore.getState().activeTab).toBe('rendu')
   })
 
   it('routes clicks: Groupe opens its library tab, Morceau starts the import', () => {

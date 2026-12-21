@@ -45,14 +45,15 @@ const PREVIEW_MARGIN = 24
 /** The preview shows the frame being exported at most this often, in milliseconds. */
 const EXPORT_PREVIEW_MS = 100
 
-/** Range of the song to export, in seconds: the loop when chosen and present, else the song. */
-function exportRange(song: Song, settings: ExportSettings, loop: UiState['loop']): TimeRange {
-  if (settings.range === 'loop' && loop) {
-    const start = Math.max(0, beatToSeconds(song.grid, loop.start))
-    const end = Math.min(song.durationSec, beatToSeconds(song.grid, loop.end))
-    if (end > start) return { start, end }
-  }
-  return { start: 0, end: song.durationSec }
+/**
+ * The loop clipped to the song, in seconds; null without a loop or when it lies wholly outside
+ * the song (it then counts as no loop).
+ */
+function loopRange(song: Song, loop: UiState['loop']): TimeRange | null {
+  if (!loop) return null
+  const start = Math.max(0, beatToSeconds(song.grid, loop.start))
+  const end = Math.min(song.durationSec, beatToSeconds(song.grid, loop.end))
+  return end > start ? { start, end } : null
 }
 
 type Phase =
@@ -60,7 +61,8 @@ type Phase =
   /** Checking the size, then the save dialog. */
   | { kind: 'preparing' }
   | { kind: 'exporting'; progress: RenderProgress | null }
-  | { kind: 'done'; fileName: string; id: number }
+  /** `revealFailed`: « Afficher dans le dossier » could not open the folder. */
+  | { kind: 'done'; fileName: string; id: number; revealFailed?: boolean }
   | { kind: 'cancelled' }
   | { kind: 'error'; message: string }
   /** The size cannot be encoded on this machine (no file was created). */
@@ -130,8 +132,10 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
   const lastCopy = useRef(0)
 
   const { width, height } = videoSize(settings.format, settings.resolution)
-  const range = exportRange(song, settings, loop)
-  const rangeKind = settings.range === 'loop' && loop ? 'loop' : 'song'
+  const clippedLoop = loopRange(song, loop)
+  const rangeKind = settings.range === 'loop' && clippedLoop ? 'loop' : 'song'
+  const range =
+    rangeKind === 'loop' && clippedLoop ? clippedLoop : { start: 0, end: song.durationSec }
   const frames = Math.round((range.end - range.start) * settings.fps)
   const busy = exporting || phase.kind === 'preparing' || phase.kind === 'exporting'
 
@@ -251,7 +255,7 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
             label="Durée"
             value={rangeKind}
             options={RANGES}
-            disabledOptions={loop ? [] : ['loop']}
+            disabledOptions={clippedLoop ? [] : ['loop']}
             disabled={busy}
             onChange={(r) => set({ range: r })}
           />
@@ -282,17 +286,23 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
             {phase.kind === 'done' && (
               <>
                 <p>{`Vidéo enregistrée : ${phase.fileName}`}</p>
-                <button
-                  type="button"
-                  className="pn-button"
-                  onClick={() => {
-                    window.api.exportReveal(phase.id).catch((e: unknown) => {
-                      setPhase({ kind: 'error', message: errorMessage(e) })
-                    })
-                  }}
-                >
-                  Afficher dans le dossier
-                </button>
+                <div className="render-reveal">
+                  <button
+                    type="button"
+                    className="pn-button"
+                    onClick={() => {
+                      const done = phase
+                      window.api.exportReveal(done.id).catch(() => {
+                        setPhase((p) => (p === done ? { ...done, revealFailed: true } : p))
+                      })
+                    }}
+                  >
+                    Afficher dans le dossier
+                  </button>
+                  {phase.revealFailed && (
+                    <span className="pn-hint">{"Impossible d'ouvrir le dossier."}</span>
+                  )}
+                </div>
               </>
             )}
             {phase.kind === 'cancelled' && <p>Export annulé</p>}
@@ -332,7 +342,7 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
 }
 
 function progressLine(p: RenderProgress | null): string {
-  if (!p) return 'Préparation de l’export…'
+  if (!p) return "Préparation de l'export…"
   const percent = Math.floor((p.frame / p.total) * 100)
   return `Image ${p.frame} / ${p.total} — ${percent} % — écoulé ${formatClock(p.elapsedSec)} — reste environ ${formatClock(p.remainingSec)}`
 }

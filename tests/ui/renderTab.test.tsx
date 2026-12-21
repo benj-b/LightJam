@@ -72,6 +72,7 @@ const api = {
   onCloseRequested: vi.fn(() => () => {}),
   confirmClose: vi.fn(),
   askSaveChanges: vi.fn(),
+  openDroppedShow: vi.fn(),
   exportChooseFile: vi.fn(
     async () => ({ id: 7, fileName: 'Mon morceau.mp4' }) as { id: number; fileName: string } | null
   ),
@@ -183,6 +184,36 @@ describe('Rendu tab', () => {
     expect(uiStore.getState().activeTab).toBe('scene')
   })
 
+  it('leaves the Rendu tab when an undo removes the song', () => {
+    render(<App />)
+    act(() => projectStore.getState().setSong(songProject().song, null))
+    fireEvent.click(tab('Rendu'))
+    expect(uiStore.getState().activeTab).toBe('rendu')
+    act(() => projectStore.getState().undo())
+    expect(projectStore.getState().project.song).toBeNull()
+    expect(uiStore.getState().activeTab).toBe('scene')
+    expect(tab('Rendu').disabled).toBe(true)
+  })
+
+  it('a loop past the song end counts as no loop; one across the end is clipped', () => {
+    openRenderTab()
+    const loopOption = (): HTMLOptionElement =>
+      within(select('Durée')).getByRole('option', {
+        name: 'Boucle sélectionnée'
+      }) as HTMLOptionElement
+    // The song lasts 120 beats (60 s).
+    act(() => uiStore.getState().setLoop({ start: 130, end: 140 }))
+    fireEvent.change(select('Durée'), { target: { value: 'loop' } })
+    expect(loopOption().disabled).toBe(true)
+    expect(select('Durée').value).toBe('song')
+    expect(screen.getByText('Vidéo de 1:00, 1920×1080, 30 images/s')).toBeTruthy()
+    // 116..124 beats is 58..62 s: clipped to 58..60 s.
+    act(() => uiStore.getState().setLoop({ start: 116, end: 124 }))
+    expect(loopOption().disabled).toBe(false)
+    expect(select('Durée').value).toBe('loop')
+    expect(screen.getByText('Vidéo de 0:02, 1920×1080, 30 images/s')).toBeTruthy()
+  })
+
   it('« Boucle sélectionnée » is disabled without a loop', () => {
     openRenderTab()
     const loopOption = (): HTMLOptionElement =>
@@ -267,6 +298,43 @@ describe('Rendu tab', () => {
     expect(tab('Scène').disabled).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Afficher dans le dossier' }))
     expect(api.exportReveal).toHaveBeenCalledWith(7)
+  })
+
+  it('Ctrl+O, Ctrl+N, Ctrl+S and a dropped file do nothing during an export', async () => {
+    openRenderTab()
+    act(() => projectStore.getState().setStage({ haze: 0.3 }))
+    await startExport()
+    const generation = projectStore.getState().loadGeneration
+    fireEvent.keyDown(window, { key: 'o', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true })
+    const file = new File([new Uint8Array([1, 2, 3])], 'autre.show')
+    fireEvent.drop(window, { dataTransfer: { files: [file], types: ['Files'] } })
+    // Let any started command run.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(api.askSaveChanges).not.toHaveBeenCalled()
+    expect(api.openShow).not.toHaveBeenCalled()
+    expect(api.saveShow).not.toHaveBeenCalled()
+    expect(api.openDroppedShow).not.toHaveBeenCalled()
+    expect(projectStore.getState().loadGeneration).toBe(generation)
+    expect(uiStore.getState().exporting).toBe(true)
+  })
+
+  it('a failed « Afficher dans le dossier » keeps the done state and shows a hint', async () => {
+    api.exportReveal.mockImplementationOnce(async () => {
+      throw new Error("Error invoking remote method 'export:reveal': Error: introuvable")
+    })
+    openRenderTab()
+    const run = await startExport()
+    await act(async () => run.resolve('done'))
+    fireEvent.click(screen.getByRole('button', { name: 'Afficher dans le dossier' }))
+    await screen.findByText("Impossible d'ouvrir le dossier.")
+    expect(screen.getByText('Vidéo enregistrée : Mon morceau.mp4')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Afficher dans le dossier' })).toBeTruthy()
+    expect(screen.queryByText(/L'export a échoué/)).toBeNull()
   })
 
   it('« Annuler » aborts the export and shows « Export annulé »', async () => {

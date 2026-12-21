@@ -4,14 +4,19 @@
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 320px minmax(0, 1fr);
 }
 .render-panel {
   min-height: 0;
   border-right: 1px solid var(--pn-line);
 }
+.render-panel .pn-label {
+  white-space: nowrap;
+}
+/* Each select fits its longest option (« Boucle sélectionnée »). */
 .render-panel .pn-field select {
-  width: 150px;
+  width: auto;
+  min-width: 150px;
 }
 .render-panel .pn-hint {
   margin: 2px 0 4px;
@@ -34,6 +39,12 @@
 .render-progress p,
 .render-status p {
   margin: 0;
+}
+.render-reveal {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .render-status {
   display: flex;
