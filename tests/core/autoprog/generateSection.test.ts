@@ -265,3 +265,53 @@ describe('generateSection', () => {
     expect(on[0].role).toBe('mobile-spot')
   })
 })
+
+describe('generateSection and the special effects (Review Focus 5)', () => {
+  /** SPEC with both refrains high (flames in metal) and the other sections low. */
+  function pyroProject(): Project {
+    const p = project(SPEC)
+    p.song!.energyPerBeat = p.song!.energyPerBeat.map((_, b) =>
+      b >= 48 && b < 80 ? 0.9 : b >= 112 && b < 144 ? 0.95 : 0.5
+    )
+    return p
+  }
+  const tir = (param: ParamId): boolean => param === 'tir'
+
+  /** « Tir » clips of the confetti cannon's tracks. */
+  function salvos(p: Project, prog: Program): Clip[] {
+    const cannon = p.fixtures.find((f) => f.typeId === 'confettis')!.id
+    return prog.tracks
+      .filter((t) =>
+        t.target.kind === 'fixture'
+          ? t.target.id === cannon
+          : p.groups.find((g) => g.id === t.target.id)!.fixtureIds.includes(cannon)
+      )
+      .flatMap((t) => t.lanes.filter((l) => l.param === 'tir').flatMap((l) => l.clips))
+  }
+
+  it('regenerating the last refrain gives it the shots of the full generation', () => {
+    const p = pyroProject()
+    const full = generateProgram(p)
+    const shots = clipsIn(full, 112, 144, tir)
+    // Flames (start + alternance), sparks, confettis.
+    expect(Object.values(shots).flat()).toHaveLength(4)
+    for (const program of [{ tracks: [] }, handProgram(p), full]) {
+      p.program = program
+      expect(clipsIn(generateSection(p, 's5'), 112, 144, tir)).toEqual(shots)
+    }
+  })
+
+  it('regenerating another refrain never adds a confetti salvo', () => {
+    const p = pyroProject()
+    const full = generateProgram(p)
+    expect(salvos(p, full).map((c) => c.start)).toEqual([112])
+    p.program = { tracks: [] }
+    expect(salvos(p, generateSection(p, 's2'))).toEqual([])
+    p.program = full
+    const out = generateSection(p, 's2')
+    expect(salvos(p, out).map((c) => c.start)).toEqual([112])
+    // The first refrain still gets its own shots (flames at its start).
+    expect(clipsIn(out, 48, 80, tir)).toEqual(clipsIn(full, 48, 80, tir))
+    expect(Object.values(clipsIn(full, 48, 80, tir)).flat()).toHaveLength(1)
+  })
+})
