@@ -103,11 +103,16 @@ export function barCount(grid: BeatGrid): number {
   return count
 }
 
-export function snapBeat(grid: BeatGrid, beat: Beat, mode: 'off' | 'beat' | 'bar' | 'half'): Beat {
+/** Timeline snap: none, the nearest bar line, or the nearest beat, ½, ¼ or ⅛ beat. */
+export type SnapMode = 'off' | 'bar' | 'beat' | 'half' | 'quarter' | 'eighth'
+
+export function snapBeat(grid: BeatGrid, beat: Beat, mode: SnapMode): Beat {
   switch (mode) {
     case 'off': return beat
     case 'beat': return Math.round(beat)
     case 'half': return Math.round(beat * 2) / 2
+    case 'quarter': return Math.round(beat * 4) / 4
+    case 'eighth': return Math.round(beat * 8) / 8
     case 'bar': {
       const bar = barAt(grid, beat).bar
       const a = barStartBeat(grid, bar)

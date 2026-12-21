@@ -139,7 +139,8 @@ beforeEach(() => {
     loop: null,
     snap: 'beat',
     timelineZoom: 24,
-    audioStatus: 'none'
+    audioStatus: 'none',
+    clipClipboard: []
   })
 })
 afterEach(() => {
@@ -324,6 +325,49 @@ describe('top bar', () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     expect(projectStore.getState().past).toHaveLength(0)
     expect(projectStore.getState().project.stage.haze).not.toBe(0.7)
+  })
+
+  it('Ctrl+C / Ctrl+V / Ctrl+D copy, paste at the snapped playhead and duplicate clips', () => {
+    render(<App />)
+    act(() => projectStore.getState().loadFrom(fullProject(), null, null))
+    const starts = (): number[] =>
+      projectStore.getState().project.program.tracks[0].lanes[0].clips.map((c) => c.start)
+    // Nothing selected: the keys are left to the page (not prevented).
+    expect(fireEvent.keyDown(window, { key: 'c', ctrlKey: true })).toBe(true)
+    expect(fireEvent.keyDown(window, { key: 'v', ctrlKey: true })).toBe(true)
+    expect(fireEvent.keyDown(window, { key: 'd', ctrlKey: true })).toBe(true)
+    expect(projectStore.getState().past).toHaveLength(0)
+
+    act(() => uiStore.getState().select([{ kind: 'clip', id: 'C1' }]))
+    expect(fireEvent.keyDown(window, { key: 'c', ctrlKey: true })).toBe(false)
+    act(() => uiStore.getState().setPlayhead(9.4))
+    expect(fireEvent.keyDown(window, { key: 'v', ctrlKey: true })).toBe(false)
+    expect(starts()).toEqual([0, 9])
+    expect(fireEvent.keyDown(window, { key: 'd', ctrlKey: true })).toBe(false)
+    expect(starts()).toEqual([0, 9, 13])
+    expect(projectStore.getState().past).toHaveLength(2)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(starts()).toEqual([0])
+  })
+
+  it('Ctrl+C / Ctrl+V / Ctrl+D in a field act on the text, not on the clips', () => {
+    render(<App />)
+    act(() => projectStore.getState().loadFrom(fullProject(), null, null))
+    fireEvent.click(tab('Studio'))
+    act(() => {
+      uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
+      uiStore.getState().setClipClipboard([
+        { trackId: 'T1', param: 'intensity', clip: { id: 'X', effectId: 'flash', start: 2, length: 1, params: {} } }
+      ])
+    })
+    const input = document.querySelector('.studio-library input') as HTMLInputElement
+    for (const key of ['c', 'v', 'd']) {
+      expect(fireEvent.keyDown(input, { key, ctrlKey: true })).toBe(true)
+    }
+    expect(uiStore.getState().clipClipboard.map((c) => c.clip.id)).toEqual(['X'])
+    expect(projectStore.getState().project.program.tracks[0].lanes[0].clips).toHaveLength(1)
+    expect(projectStore.getState().past).toHaveLength(0)
   })
 
   it('history shortcuts are ignored while typing in a field', () => {

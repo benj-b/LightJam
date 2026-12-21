@@ -6,6 +6,7 @@ import { uiStore, useUiStore } from '../store/uiStore'
 import { getTransport } from '../audio/transport'
 import { toggleSectionLoop } from './timeline/actions'
 import { TAB_LABELS } from './tabs/tabLabels'
+import { fileLabel } from './windowTitle'
 import './shell.css'
 
 export interface FileCommands {
@@ -43,6 +44,7 @@ export function TopBar({ busy, ...commands }: Props): React.JSX.Element {
       <span className="tb-logo">
         Light<b>Jam</b>
       </span>
+      <FileName />
       <FileMenu busy={busy} {...commands} />
       <Tabs />
       <span className="tb-spacer" />
@@ -51,6 +53,18 @@ export function TopBar({ busy, ...commands }: Props): React.JSX.Element {
       <QualitySelect />
       <History />
     </header>
+  )
+}
+
+/** The open file's name, « • » while there are unsaved changes; the full path as tooltip. */
+function FileName(): React.JSX.Element {
+  const filePath = useProjectStore((s) => s.filePath)
+  const dirty = useProjectStore((s) => s.dirty)
+  return (
+    <span className="tb-file" title={filePath ?? undefined}>
+      {fileLabel(filePath)}
+      {dirty && ' •'}
+    </span>
   )
 }
 

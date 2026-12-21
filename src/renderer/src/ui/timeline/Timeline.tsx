@@ -50,9 +50,11 @@ const DEFAULT_WIDTH = 1000
 
 const SNAP_OPTIONS: [SnapMode, string][] = [
   ['off', 'Off'],
+  ['bar', 'Mesure'],
   ['beat', 'Temps'],
   ['half', '½ temps'],
-  ['bar', 'Mesure']
+  ['quarter', '¼ temps'],
+  ['eighth', '⅛ temps']
 ]
 
 /** DAW-like timeline: ruler, sections, tempo/meter, waveform and tracks. */

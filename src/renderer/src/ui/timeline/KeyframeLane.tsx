@@ -5,6 +5,7 @@ import { startDrag, useTimeline } from './context'
 import { PARAM_RANGES } from './params'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
+import { sameColor } from '../colorKeys'
 
 const PAD = 4
 const CURVE_LABELS: [Keyframe['curve'], string][] = [
@@ -127,6 +128,26 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
               e.preventDefault()
               e.stopPropagation()
               const st = projectStore.getState()
+              const clipboard = uiStore.getState().colorClipboard
+              const value = k.value
+              // A colour keyframe: copy its colour, or paste one (one `updateKeyframe`).
+              const colorItems = isRGB(value)
+                ? [
+                    'separator' as const,
+                    {
+                      label: 'Copier la couleur',
+                      onSelect: () => uiStore.getState().setColorClipboard(value)
+                    },
+                    {
+                      label: 'Coller la couleur',
+                      disabled: clipboard === null,
+                      onSelect: () => {
+                        if (clipboard && !sameColor(value, clipboard))
+                          st.updateKeyframe(k.id, { value: { ...clipboard } })
+                      }
+                    }
+                  ]
+                : []
               openMenu(e, [
                 ...CURVE_LABELS.map(([curve, label]) => ({
                   label,
@@ -135,6 +156,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
                     if (k.curve !== curve) st.updateKeyframe(k.id, { curve })
                   }
                 })),
+                ...colorItems,
                 'separator' as const,
                 { label: 'Supprimer', onSelect: () => st.removeKeyframe(k.id) }
               ])

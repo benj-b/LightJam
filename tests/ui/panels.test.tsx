@@ -11,7 +11,7 @@ import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { constantGrid } from '@core/time/beatGrid'
-import type { Clip, Fixture, Project, Song } from '@core/model/types'
+import type { Clip, Fixture, Keyframe, Project, Song } from '@core/model/types'
 import { lookFromId } from '@core/model/memberLook'
 
 function fixture(id: string, x: number): Fixture {
@@ -768,5 +768,57 @@ describe('PlanView (fix round 1)', () => {
     fireEvent.pointerMove(m1, { clientX: -2000, clientY: -2000, pointerId: 1 })
     fireEvent.pointerUp(m1, { clientX: -2000, clientY: -2000, pointerId: 1 })
     expect(spyM.mock.calls[0][1].position).toEqual({ x: -5, y: 0, z: -7 })
+  })
+})
+
+describe('Inspector: keyframe « Couleur » (final review M5)', () => {
+  /** A colour keyframe KC (red) on T1, selected, and a red « Couleur fixe » clip for the swatches. */
+  function load(): void {
+    const p = fullProject()
+    p.program.tracks[0].lanes.push({
+      param: 'color',
+      clips: [{ id: 'P1', effectId: 'couleur-fixe', start: 0, length: 4, params: { color: { r: 0, g: 1, b: 0 } } }],
+      keyframes: [{ id: 'KC', beat: 8, value: { r: 1, g: 0, b: 0 }, curve: 'linear' }]
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'keyframe', id: 'KC' }])
+  }
+  const kc = (): Keyframe =>
+    projectStore.getState().project.program.tracks[0].lanes.find((l) => l.param === 'color')!.keyframes[0]
+
+  it('commits the picked colour on close, one undo step', () => {
+    load()
+    render(<Inspector />)
+    const field = screen.getByLabelText('Couleur') as HTMLInputElement
+    expect(field.value).toBe('#ff0000')
+    fireEvent.change(field, { target: { value: '#0000ff' } })
+    // A move in the picker is a draft: nothing is stored until it closes.
+    expect(kc().value).toEqual({ r: 1, g: 0, b: 0 })
+    fireEvent.blur(field)
+    expect(kc()).toMatchObject({ id: 'KC', beat: 8, value: { r: 0, g: 0, b: 1 } })
+    expect(projectStore.getState().past).toHaveLength(1)
+    projectStore.getState().undo()
+    expect(kc().value).toEqual({ r: 1, g: 0, b: 0 })
+  })
+
+  it('a song colour swatch is committed at once', () => {
+    load()
+    render(<Inspector />)
+    const row = screen.getByRole('group', { name: 'Couleurs du morceau' })
+    fireEvent.click(within(row).getByRole('button', { name: '#00ff00' }))
+    expect(kc().value).toEqual({ r: 0, g: 1, b: 0 })
+    expect(projectStore.getState().past).toHaveLength(1)
+  })
+
+  it('an intensity keyframe has no « Couleur » field', () => {
+    const p = fullProject()
+    p.program.tracks[0].lanes.push({
+      param: 'intensity', clips: [], keyframes: [{ id: 'KI', beat: 8, value: 0.5, curve: 'linear' }]
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'keyframe', id: 'KI' }])
+    render(<Inspector />)
+    expect(screen.getByText('Point de contrôle')).toBeTruthy()
+    expect(screen.queryByLabelText('Couleur')).toBeNull()
   })
 })

@@ -61,6 +61,7 @@ function clipValue(
   const ctx: EffectCtx = {
     t: felt(beat) - clipStart,
     length: felt(clip.start + clip.length) - clipStart,
+    gridLength: clip.length,
     beatsPerBar: song ? beatsPerBarAt(song.grid, clip.start) : 4,
     index,
     count,

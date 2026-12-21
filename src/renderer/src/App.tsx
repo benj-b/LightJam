@@ -4,6 +4,7 @@ import { suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { createEmptyProject } from '@core/model/defaults'
 import { newSongProjectFromRig } from '@core/project/reuseRig'
+import { snapBeat } from '@core/time/beatGrid'
 import { importSong, baseName, stripExtension, type AudioFile } from './audio/importSong'
 import { isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
@@ -14,6 +15,7 @@ import { bindTabToProject } from './store/tabSync'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
 import { KitProposal } from './ui/dialogs/KitProposal'
 import { TopBar } from './ui/TopBar'
+import { windowTitle } from './ui/windowTitle'
 import { TAB_LABELS } from './ui/tabs/tabLabels'
 import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
@@ -26,6 +28,7 @@ import {
   type OpenResult
 } from './ui/fileActions'
 import { isEditableTarget, isModalOpen } from './ui/timeline/actions'
+import { copySelectedClips, duplicateSelectedClips, pasteClips } from './ui/timeline/clipboard'
 import { ConfirmDialog } from './ui/panels/fields'
 import { StageHost } from './ui/tabs/StageSlot'
 import { SceneTab } from './ui/tabs/SceneTab'
@@ -59,6 +62,17 @@ function App(): React.JSX.Element {
     window.api.setDirty(projectStore.getState().dirty)
     return projectStore.subscribe((s, prev) => {
       if (s.dirty !== prev.dirty) window.api.setDirty(s.dirty)
+    })
+  }, [])
+
+  // Window title: the file name, marked while dirty (Electron shows `document.title`).
+  useEffect(() => {
+    const show = (s: { filePath: string | null; dirty: boolean }): void => {
+      document.title = windowTitle(s.filePath, s.dirty)
+    }
+    show(projectStore.getState())
+    return projectStore.subscribe((s, prev) => {
+      if (s.filePath !== prev.filePath || s.dirty !== prev.dirty) show(s)
     })
   }, [])
 
@@ -181,7 +195,7 @@ function App(): React.JSX.Element {
     await handleImportClick()
   }
 
-  // File and history shortcuts (ignored while typing or while a modal is open).
+  // File, history and clip clipboard shortcuts (ignored while typing or while a modal is open).
   // The only handler for them: they work on every tab, with or without a song.
   const shortcuts = useRef({ handleNew, handleOpen })
   useEffect(() => {
@@ -209,6 +223,16 @@ function App(): React.JSX.Element {
       } else if (key === 'n' && !e.shiftKey) {
         e.preventDefault()
         void shortcuts.current.handleNew()
+      } else if (key === 'c' && !e.shiftKey) {
+        if (copySelectedClips(projectStore, uiStore)) e.preventDefault()
+      } else if (key === 'v' && !e.shiftKey) {
+        // At the snapped playhead (the playhead itself without a song).
+        const { playheadBeat, snap } = uiStore.getState()
+        const grid = history.project.song?.grid
+        const at = grid ? snapBeat(grid, playheadBeat, snap) : playheadBeat
+        if (pasteClips(projectStore, uiStore, at)) e.preventDefault()
+      } else if (key === 'd' && !e.shiftKey) {
+        if (duplicateSelectedClips(projectStore, uiStore)) e.preventDefault()
       }
     }
     window.addEventListener('keydown', onKey)

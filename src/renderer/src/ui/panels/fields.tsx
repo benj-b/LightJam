@@ -244,9 +244,17 @@ interface ColorFieldProps {
   value: RGB
   onCommit(value: RGB): void
   param?: string
+  /** Colours offered under the field, « Couleurs du morceau » (none: no row). */
+  swatches?: RGB[]
 }
 
-export function ColorField({ label, value, onCommit, param }: ColorFieldProps): React.JSX.Element {
+export function ColorField({
+  label,
+  value,
+  onCommit,
+  param,
+  swatches
+}: ColorFieldProps): React.JSX.Element {
   const current = rgbToHex(value)
   const pending = useRef<Draft<string> | null>(null)
   const [draft, setDraft] = useState<Draft<string> | null>(null)
@@ -263,22 +271,52 @@ export function ColorField({ label, value, onCommit, param }: ColorFieldProps): 
   // React's onChange follows every move in the picker; the native change event fires when it closes.
   const inputRef = useNativeChange(commit)
   useCommitOnUnmount(commit)
+  // Same root with or without swatches: the input (and its native listener) is never remounted.
   return (
-    <label className="pn-field">
-      <span className="pn-label">{label}</span>
-      <input
-        ref={inputRef}
-        type="color"
-        data-param={param}
-        value={live ?? current}
-        onChange={(e) => {
-          const d = { value: e.target.value, base: current }
-          pending.current = d
-          setDraft(d)
-        }}
-        onBlur={commit}
-      />
-    </label>
+    <div className="pn-color">
+      <label className="pn-field">
+        <span className="pn-label">{label}</span>
+        <input
+          ref={inputRef}
+          type="color"
+          data-param={param}
+          value={live ?? current}
+          onChange={(e) => {
+            const d = { value: e.target.value, base: current }
+            pending.current = d
+            setDraft(d)
+          }}
+          onBlur={commit}
+        />
+      </label>
+      {swatches && swatches.length > 0 && (
+        <div className="pn-color-row" role="group" aria-label="Couleurs du morceau">
+          <span className="pn-caption">Couleurs du morceau</span>
+          <div className="pn-swatches">
+            {swatches.map((c, i) => {
+              const hex = rgbToHex(c)
+              return (
+                <button
+                  key={`${i}${hex}`}
+                  type="button"
+                  className="pn-swatch pn-swatch-small"
+                  aria-label={hex}
+                  aria-pressed={hex === current}
+                  title={hex}
+                  style={{ background: hex }}
+                  onClick={() => {
+                    // A picked swatch replaces any colour still being chosen in the picker.
+                    pending.current = null
+                    setDraft(null)
+                    if (hex !== current) onCommit({ ...c })
+                  }}
+                />
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 

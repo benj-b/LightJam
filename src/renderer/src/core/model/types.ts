@@ -38,7 +38,7 @@ export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string
 export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe' | 'tir'
 export type ParamValue = number | RGB | PanTilt
 export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' }
-export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage' | 'tir'
+export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage' | 'tir' | 'descente' | 'vague' | 'scintillement' | 'pair-impair' | 'respiration' | 'arc-en-ciel' | 'chenillard-couleurs' | 'alternance-couleurs' | 'huit' | 'ballyhoo' | 'eventail' | 'vague-tilt'
 export interface Clip { id: Id; effectId: EffectId; start: Beat; length: Beat; params: Record<string, number | string | RGB> }
 export interface Lane { param: ParamId; clips: Clip[]; keyframes: Keyframe[] }
 export interface Track { id: Id; target: { kind: 'fixture' | 'group'; id: Id }; lanes: Lane[]; expanded: boolean }

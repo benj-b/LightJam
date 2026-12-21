@@ -222,7 +222,7 @@ describe('EFFECTS', () => {
   function ev(id: EffectId, over: Partial<Parameters<typeof EFFECTS.niveau.evaluate>[0]> = {}) {
     const def = EFFECTS[id]
     return def.evaluate({
-      t: 0, length: 8, beatsPerBar: 4, index: 0, count: 4, kicksInClip: [],
+      t: 0, length: 8, gridLength: over.length ?? 8, beatsPerBar: 4, index: 0, count: 4, kicksInClip: [],
       ...over, params: { ...def.defaults, ...(over.params ?? {}) }
     })
   }
@@ -257,6 +257,29 @@ describe('EFFECTS', () => {
     expect(ev('flash', { t: 0.5 })).toBeCloseTo(0.5)
     expect(ev('flash', { t: 1 })).toBe(0)
     expect(ev('flash', { t: 3 })).toBe(0)
+  })
+
+  it('a flash shorter than a beat decays over its own length', () => {
+    expect(ev('flash', { t: 0, length: 0.25 })).toBe(1)
+    expect(ev('flash', { t: 1 / 8, length: 0.25 })).toBeCloseTo(0.5)
+    expect(ev('flash', { t: 0.25, length: 0.25 })).toBe(0)
+  })
+
+  it('a flash of 2 beats still decays over one beat', () => {
+    expect(ev('flash', { t: 0.5, length: 2 })).toBeCloseTo(0.5)
+    expect(ev('flash', { t: 1, length: 2 })).toBe(0)
+  })
+
+  it('a flash of at least 1 grid beat decays over 1 felt beat, whatever its felt length (M2)', () => {
+    // Half-time: 1 grid beat is 0.5 felt beat; the flash still decays over 1 felt beat.
+    expect(ev('flash', { t: 0.25, length: 0.5, gridLength: 1 })).toBeCloseTo(0.75)
+    expect(ev('flash', { t: 0.49, length: 0.5, gridLength: 1 })).toBeCloseTo(0.51)
+    // Shorter than 1 grid beat: decays over its own felt length.
+    expect(ev('flash', { t: 0.125, length: 0.25, gridLength: 0.5 })).toBeCloseTo(0.5)
+  })
+
+  it('a flash of zero length stays at 1', () => {
+    expect(ev('flash', { t: 0, length: 0 })).toBe(1)
   })
 
   it('cercle follows a circle with a per-index phase shift', () => {
@@ -346,6 +369,42 @@ describe('felt tempo', () => {
     expect(at(12)).toBeCloseTo(1)
     expect(at(9.99)).toBeLessThan(0.5)
     expect(at(9)).toBeLessThan(at(8.5)) // decaying across the second grid beat, no pulse on it
+  })
+
+  it('a 1-grid-beat flash in a half-time section decays over 1 felt beat, as before (M2)', () => {
+    const { p, f } = felt()
+    p.program.tracks = [track('fixture', f, [lane('intensity', [clip('flash', 8, 1)])])]
+    const at = (b: number): number => evaluateFixtureState(p, f, b).intensity
+    // 1 grid beat = 0.5 felt beat: half of the decay is left when the clip ends.
+    expect(at(8)).toBeCloseTo(1)
+    expect(at(8.5)).toBeCloseTo(0.75)
+    expect(at(8.99)).toBeCloseTo(0.505)
+    expect(at(9)).toBe(0)
+  })
+
+  it('a flash shorter than 1 grid beat in a half-time section decays over its own felt length (M2)', () => {
+    const { p, f } = felt()
+    p.program.tracks = [track('fixture', f, [lane('intensity', [clip('flash', 8, 0.5)])])]
+    const at = (b: number): number => evaluateFixtureState(p, f, b).intensity
+    expect(at(8)).toBeCloseTo(1)
+    expect(at(8.25)).toBeCloseTo(0.5)
+  })
+
+  it('a flash in normal time: 1 beat decays over it, ½ beat over its own length, 4 beats over one (M2)', () => {
+    const p = makeProject()
+    const f = p.fixtures[0].id
+    p.song = {
+      kind: 'compo', title: 's', artist: null, mood: 'energique', audioFileName: 'a.wav', durationSec: 60,
+      grid: constantGrid(120, 60), sections: [], energyPerBeat: [], kicks: [], mode: 'majeur'
+    } as never
+    const at = (length: number, b: number): number => {
+      p.program.tracks = [track('fixture', f, [lane('intensity', [clip('flash', 4, length)])])]
+      return evaluateFixtureState(p, f, b).intensity
+    }
+    expect(at(1, 4.5)).toBeCloseTo(0.5)
+    expect(at(0.5, 4.25)).toBeCloseTo(0.5)
+    expect(at(4, 4.5)).toBeCloseTo(0.5)
+    expect(at(4, 5.5)).toBe(0)
   })
 
   it('a non rhythmic effect keeps the grid beat', () => {

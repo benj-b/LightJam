@@ -71,6 +71,11 @@ describe('beatGrid', () => {
     expect(snapBeat(g, -3, 'bar')).toBe(-4)
   })
 
+  it('snapBeat quarter and eighth', () => {
+    expect(snapBeat(g, 1.13, 'quarter')).toBe(1.25)
+    expect(snapBeat(g, 1.13, 'eighth')).toBe(1.125)
+  })
+
   it('bpmAt', () => {
     expect(bpmAt(g, 10)).toBeCloseTo(120, 9)
     expect(bpmAt(g, -3)).toBeCloseTo(120, 9)

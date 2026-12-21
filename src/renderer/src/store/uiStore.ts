@@ -1,13 +1,20 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
-import type { Beat, Id, TabId } from '@core/model/types'
+import type { Beat, Clip, Id, ParamId, RGB, TabId } from '@core/model/types'
+import type { SnapMode } from '@core/time/beatGrid'
 
 export type SelectionKind = 'fixture' | 'group' | 'member' | 'clip' | 'keyframe' | 'section' | 'tempoMarker'
 export interface SelectionItem {
   kind: SelectionKind
   id: Id
 }
-export type SnapMode = 'off' | 'beat' | 'bar' | 'half'
+export type { SnapMode }
+/** A copied clip, with the lane it was copied from. */
+export interface ClipboardClip {
+  trackId: Id
+  param: ParamId
+  clip: Clip
+}
 /** State of the song audio in the player: none loaded, decoding, playable, undecodable. */
 export type AudioStatus = 'none' | 'loading' | 'ready' | 'error'
 /** Timeline drawer of the Scène tab. */
@@ -34,6 +41,10 @@ export interface UiState {
   programmingTimelineShare: number
   /** True while a tempo re-tracking runs: tempo markers can neither be dragged nor edited. */
   retracking: boolean
+  /** Clips copied with Ctrl+C or « Copier » (in-app clipboard). */
+  clipClipboard: ClipboardClip[]
+  /** Colour copied with « Copier la couleur » (clips and keyframes). */
+  colorClipboard: RGB | null
   setTab(tab: TabId): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -47,6 +58,8 @@ export interface UiState {
   setStudioTimelineShare(share: number): void
   setProgrammingTimelineShare(share: number): void
   setRetracking(retracking: boolean): void
+  setClipClipboard(clips: ClipboardClip[]): void
+  setColorClipboard(c: RGB | null): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -65,6 +78,8 @@ export function createUiStore(): UiStore {
     studioTimelineShare: 0.4,
     programmingTimelineShare: 0.7,
     retracking: false,
+    clipClipboard: [],
+    colorClipboard: null,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -85,7 +100,9 @@ export function createUiStore(): UiStore {
     setTimelineDrawer: (patch) => set((s) => ({ timelineDrawer: { ...s.timelineDrawer, ...patch } })),
     setStudioTimelineShare: (studioTimelineShare) => set({ studioTimelineShare }),
     setProgrammingTimelineShare: (programmingTimelineShare) => set({ programmingTimelineShare }),
-    setRetracking: (retracking) => set({ retracking })
+    setRetracking: (retracking) => set({ retracking }),
+    setClipClipboard: (clipClipboard) => set({ clipClipboard }),
+    setColorClipboard: (c) => set({ colorClipboard: c ? { ...c } : null })
   }))
 }
 
