@@ -10,12 +10,16 @@ import { BeamRegistry } from './lightPool'
 import type { CameraPreset } from './cameraPresets'
 import { StageScene } from './StageScene'
 import { exportTicks } from './exportClock'
+import { throwIfContextLost } from '../export/contextLoss'
 
 /** Handle on the export canvas, given by `onReady` once the scene is mounted. */
 export interface ExportStageApi {
   /** The canvas holding the last frame rendered (its drawing buffer is preserved). */
   canvas: HTMLCanvasElement
-  /** Renders the show at song time `t` (seconds), synchronously. */
+  /**
+   * Renders the show at song time `t` (seconds), synchronously. Throws `GPU_RESET_ERROR` when
+   * the WebGL context is lost (three would skip the render without a word).
+   */
   renderAt(t: number): void
 }
 
@@ -73,6 +77,7 @@ function ExportDriver(props: DriverProps): null {
         if (!alive) return
         const { width, height, fps, camera } = latest.current
         const s = get()
+        throwIfContextLost(s.gl)
         // The image size never follows the element's layout (it may be shown scaled down).
         if (s.size.width !== width || s.size.height !== height) s.setSize(width, height)
         if (s.viewport.dpr !== 1) s.setDpr(1)

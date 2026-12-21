@@ -107,12 +107,31 @@ test('exports a 2 s loop at 720p30 as an MP4 with its sound', async () => {
   await panel().getByLabel('Durée').selectOption('loop')
   await expect(panel().getByText('Vidéo de 0:02, 1280×720, 30 images/s')).toBeVisible()
 
+  // The computer is kept awake during the export, and only then.
+  await app.evaluate(({ powerSaveBlocker }) => {
+    const g = globalThis as unknown as { __blocker: string[] }
+    g.__blocker = []
+    const start = powerSaveBlocker.start.bind(powerSaveBlocker)
+    const stop = powerSaveBlocker.stop.bind(powerSaveBlocker)
+    powerSaveBlocker.start = ((type: Parameters<typeof start>[0]) => {
+      g.__blocker.push(`start ${type}`)
+      return start(type)
+    }) as typeof powerSaveBlocker.start
+    powerSaveBlocker.stop = ((id: number) => {
+      g.__blocker.push('stop')
+      stop(id)
+    }) as typeof powerSaveBlocker.stop
+  })
+  const blocker = (): Promise<string[]> =>
+    app.evaluate(() => (globalThis as unknown as { __blocker: string[] }).__blocker)
+
   const out = path.join(tmpDir, 'boucle.mp4')
   await stubSave(out)
   await panel().getByRole('button', { name: 'Exporter la vidéo…' }).click()
   await expect(panel().getByText('Vidéo enregistrée : boucle.mp4')).toBeVisible({
     timeout: 150_000
   })
+  await expect.poll(blocker).toEqual(['start prevent-app-suspension', 'stop'])
   await expect(panel().getByRole('button', { name: 'Afficher dans le dossier' })).toBeVisible()
   await expect(tab('Scène')).toBeEnabled()
   // The editor is as before: playhead, playback stopped, quality.
@@ -159,21 +178,41 @@ test('« Annuler » stops an export of the whole song and leaves no file', async
   expect(await editorState()).toEqual(before)
 })
 
-test('closing the window during an export asks first, then leaves no file', async () => {
+test('closing the window during an export asks first; « Fermer » stops it, then the usual question', async () => {
   test.setTimeout(120_000)
+  // Each question is answered by its first button: « Fermer » (export), « Enregistrer » (dirty).
   await app.evaluate(({ dialog }) => {
-    const g = globalThis as unknown as { __closeDialogs: string[][]; __closeAnswer: number }
+    const g = globalThis as unknown as {
+      __closeDialogs: string[][]
+      __answers: Record<string, number>
+    }
     g.__closeDialogs = []
-    g.__closeAnswer = 2 // « Annuler »
+    g.__answers = { Fermer: 1, Enregistrer: 2 } // « Continuer l'export », « Annuler »
     dialog.showMessageBox = (async (_win: unknown, options: Electron.MessageBoxOptions) => {
-      g.__closeDialogs.push(options.buttons ?? [])
-      return { response: g.__closeAnswer, checkboxChecked: false }
+      const buttons = options.buttons ?? []
+      g.__closeDialogs.push([options.message, ...buttons])
+      return { response: g.__answers[buttons[0]] ?? 0, checkboxChecked: false }
     }) as never
   })
-  const dialogs = (): Promise<number> =>
-    app.evaluate(
-      () => (globalThis as unknown as { __closeDialogs: string[][] }).__closeDialogs.length
-    )
+  const answer = (answers: Record<string, number>): Promise<void> =>
+    app.evaluate((_e, a) => {
+      ;(globalThis as unknown as { __answers: Record<string, number> }).__answers = a
+    }, answers)
+  const dialogs = (): Promise<string[][]> =>
+    app.evaluate(() => (globalThis as unknown as { __closeDialogs: string[][] }).__closeDialogs)
+  const closeWindow = (): Promise<void> =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
+  const exportQuestion = [
+    'Un export vidéo est en cours. Fermer quand même ?',
+    'Fermer',
+    "Continuer l'export"
+  ]
+  const dirtyQuestion = [
+    'Enregistrer les modifications ?',
+    'Enregistrer',
+    'Ne pas enregistrer',
+    'Annuler'
+  ]
 
   const out = path.join(tmpDir, 'fermeture.mp4')
   await stubSave(out)
@@ -181,18 +220,28 @@ test('closing the window during an export asks first, then leaves no file', asyn
   await expect(panel().getByText(/^Image \d+ \/ \d+ — /)).toBeVisible({ timeout: 60_000 })
   expect(fs.existsSync(`${out}.partial`)).toBe(true)
 
-  // The project has unsaved changes: closing asks. « Annuler » keeps the window and the export.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-  await expect.poll(dialogs).toBe(1)
+  // « Continuer l'export »: the window and the export stay.
+  await closeWindow()
+  await expect.poll(dialogs).toEqual([exportQuestion])
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
   await expect(panel().getByRole('button', { name: 'Annuler' })).toBeVisible()
+  expect(fs.existsSync(`${out}.partial`)).toBe(true)
 
-  // « Ne pas enregistrer »: the window closes and main deletes the unfinished file.
-  await app.evaluate(() => {
-    ;(globalThis as unknown as { __closeAnswer: number }).__closeAnswer = 1
-  })
+  // « Fermer »: the export stops and its file goes, then the usual question of a dirty project;
+  // « Annuler » there keeps the window.
+  await answer({ Fermer: 0, Enregistrer: 2 })
+  await closeWindow()
+  await expect.poll(dialogs).toEqual([exportQuestion, exportQuestion, dirtyQuestion])
+  await expect(panel().getByText('Export annulé')).toBeVisible({ timeout: 30_000 })
+  await expect(tab('Scène')).toBeEnabled()
+  expect(fs.existsSync(`${out}.partial`)).toBe(false)
+  expect(fs.existsSync(out)).toBe(false)
+
+  // No export anymore: only the usual question. « Ne pas enregistrer » closes the window (were
+  // the export question asked, « Continuer l'export » would keep it open).
+  await answer({ Fermer: 1, Enregistrer: 1 })
   const closed = app.waitForEvent('close')
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  await closeWindow()
   await closed
   expect(fs.existsSync(`${out}.partial`)).toBe(false)
   expect(fs.existsSync(out)).toBe(false)

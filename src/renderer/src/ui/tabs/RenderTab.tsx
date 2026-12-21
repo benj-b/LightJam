@@ -144,6 +144,8 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
 
   // Leaving the tab (it cannot happen during an export) stops an export all the same.
   useEffect(() => () => abortRef.current?.abort(), [])
+  // Main stops the export when the window closes (« Fermer » in its question).
+  useEffect(() => window.api.onAbortExport(() => abortRef.current?.abort()), [])
 
   const set = (patch: Partial<ExportSettings>): void => uiStore.getState().setExportSettings(patch)
 
@@ -161,33 +163,44 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
 
   const startExport = async (): Promise<void> => {
     if (busy) return
+    // The rest of the app is blocked from the click on (tabs, undo, file menu): the panel cannot
+    // go away while the size is checked or the dialog is open, so the export never runs hidden.
+    const controller = new AbortController()
+    abortRef.current = controller
+    uiStore.getState().setExporting(true)
     setPhase({ kind: 'preparing' })
     const { fps, camera } = settings
     const { start, end } = range
-    const problem = await checkEncodable(width, height, fps)
-    if (problem) {
-      setPhase({ kind: 'unsupported', message: problem })
-      return
-    }
-    const project = projectStore.getState().project
-    let file: { id: number; fileName: string } | null
     try {
-      file = await window.api.exportChooseFile(song.title.trim() || project.name)
-    } catch (e) {
-      setPhase({ kind: 'error', message: errorMessage(e) })
-      return
-    }
-    if (!file) {
-      setPhase({ kind: 'idle' })
-      return
-    }
+      const problem = await checkEncodable(width, height, fps)
+      if (controller.signal.aborted) {
+        setPhase({ kind: 'cancelled' })
+        return
+      }
+      if (problem) {
+        setPhase({ kind: 'unsupported', message: problem })
+        return
+      }
+      const project = projectStore.getState().project
+      let file: { id: number; fileName: string } | null
+      try {
+        file = await window.api.exportChooseFile(song.title.trim() || project.name)
+      } catch (e) {
+        setPhase({ kind: 'error', message: errorMessage(e) })
+        return
+      }
+      if (!file) {
+        setPhase({ kind: 'idle' })
+        return
+      }
+      if (controller.signal.aborted) {
+        await window.api.exportAbort(file.id).catch(() => undefined)
+        setPhase({ kind: 'cancelled' })
+        return
+      }
 
-    const controller = new AbortController()
-    abortRef.current = controller
-    lastCopy.current = 0
-    uiStore.getState().setExporting(true)
-    setPhase({ kind: 'exporting', progress: null })
-    try {
+      lastCopy.current = 0
+      setPhase({ kind: 'exporting', progress: null })
       const result = await renderVideo({
         width,
         height,
@@ -204,13 +217,15 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
         }
       })
       setPhase(
-        result === 'done'
-          ? { kind: 'done', fileName: file.fileName, id: file.id }
+        result.status === 'done'
+          ? { kind: 'done', fileName: result.fileName, id: file.id }
           : { kind: 'cancelled' }
       )
     } catch (e) {
-      // A cancel that reached the encoder while it was finishing.
-      if (e instanceof Error && e.message === EXPORT_CANCELLED) setPhase({ kind: 'cancelled' })
+      // A cancel that reached the encoder while it was finishing, or an error caused by the
+      // cancel (main deleted the file when the window began to close).
+      if (controller.signal.aborted || (e instanceof Error && e.message === EXPORT_CANCELLED))
+        setPhase({ kind: 'cancelled' })
       else setPhase({ kind: 'error', message: errorMessage(e) })
     } finally {
       abortRef.current = null
@@ -315,7 +330,7 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
       </aside>
 
       <div ref={previewBox} className="render-preview" aria-label="Aperçu">
-        {exporting || phase.kind === 'exporting' ? (
+        {phase.kind === 'exporting' ? (
           <canvas
             ref={exportPreview}
             className="render-frame"

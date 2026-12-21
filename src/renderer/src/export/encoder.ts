@@ -61,10 +61,11 @@ export interface ExportEncoder {
   /** Encodes the canvas as it is now, as frame `i` (time `i / fps`). */
   addFrame(i: number): Promise<void>
   /**
-   * Writes the end of the file and closes it. Rejects with `EXPORT_CANCELLED` (file deleted)
-   * when `cancel` is called while it runs.
+   * Writes the end of the file and closes it, then resolves the base name main saved it under
+   * (another one than chosen when that file stayed locked). Rejects with `EXPORT_CANCELLED`
+   * (file deleted) when `cancel` is called while it runs.
    */
-  finish(): Promise<void>
+  finish(): Promise<string>
   /**
    * Stops and deletes the file. During `finish` it waits for the end of the encoding and the
    * file is deleted instead of kept, unless main was already closing it (the video is then
@@ -107,7 +108,7 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
 
   let state: 'running' | 'finishing' | 'finished' | 'cancelled' = 'running'
   /** The `finish` in progress, which a `cancel` waits for. */
-  let finishing: Promise<void> | null = null
+  let finishing: Promise<string> | null = null
   /** A cancel arrived during `finish`: the file is deleted instead of closed. */
   let cancelRequested = false
   /** Audio frames already given to the encoder. */
@@ -142,9 +143,9 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
   }
 
   /** Runs a step; on failure the file is deleted, then the error is passed on. */
-  async function step(run: () => Promise<void>): Promise<void> {
+  async function step<T>(run: () => Promise<T>): Promise<T> {
     try {
-      await run()
+      return await run()
     } catch (e) {
       await abort()
       throw e
@@ -174,8 +175,9 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
         audio?.close()
         await output.finalize()
         if (cancelRequested) throw new Error(EXPORT_CANCELLED)
-        await api.exportClose(o.sinkId)
+        const fileName = await api.exportClose(o.sinkId)
         state = 'finished'
+        return fileName
       })
       return finishing
     },

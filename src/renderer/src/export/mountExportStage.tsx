@@ -1,13 +1,15 @@
 import { createRoot } from 'react-dom/client'
 import { ExportStage, type ExportStageApi } from '../three/ExportStage'
 import type { MountedStage, MountStageOptions } from './renderVideo'
+import { GPU_RESET_ERROR } from './contextLoss'
 
 /**
  * Mounts an `ExportStage` in its own React root, in `container` or else in a hidden element off
- * screen, and resolves once its scene is ready. An error of the scene before that rejects; an
- * error after it (a lost WebGL context, a crash in a component) is kept, and the next `renderAt`
- * or `check` throws it, so a broken scene never makes a finished video. `unmount` removes the
- * root and frees its WebGL context.
+ * screen, and resolves once its scene is ready. An error of the scene before that rejects; after
+ * it, a crash in a component (reported by React) or a lost WebGL context (the canvas's
+ * `webglcontextlost` event, as `GPU_RESET_ERROR`) is kept, and the next `renderAt` or `check`
+ * throws it, so a broken scene never makes a finished video. `ExportStage`'s own `renderAt` also
+ * checks the context before each frame. `unmount` removes the root and frees its WebGL context.
  */
 export function mountExportStage(o: MountStageOptions): Promise<MountedStage> {
   const el = document.createElement('div')
@@ -27,9 +29,13 @@ export function mountExportStage(o: MountStageOptions): Promise<MountedStage> {
     let mounted = true
     /** The first scene error after it was ready. */
     let failure: { error: unknown } | null = null
+    /** The canvas watched for a lost context, once the scene is ready. */
+    let watched: HTMLCanvasElement | null = null
+    const onContextLost = (): void => fail(new Error(GPU_RESET_ERROR))
     const unmount = (): void => {
       if (!mounted) return
       mounted = false
+      watched?.removeEventListener('webglcontextlost', onContextLost)
       root.unmount()
       el.remove()
     }
@@ -64,6 +70,8 @@ export function mountExportStage(o: MountStageOptions): Promise<MountedStage> {
           if (settled) return
           settled = true
           o.signal.removeEventListener('abort', onAbort)
+          watched = scene.canvas
+          watched.addEventListener('webglcontextlost', onContextLost)
           const api: ExportStageApi = {
             canvas: scene.canvas,
             renderAt: (t) => {

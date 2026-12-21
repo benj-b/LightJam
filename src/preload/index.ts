@@ -9,6 +9,14 @@ const api: LightJamApi = {
   saveShow: (bytes, path, defaultName) => ipcRenderer.invoke('show:save', bytes, path, defaultName),
   pickAudio: () => ipcRenderer.invoke('audio:pick'),
   setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),
+  setExporting: (exporting) => ipcRenderer.send('app:set-exporting', exporting),
+  onAbortExport: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('app:abort-export', listener)
+    return () => {
+      ipcRenderer.removeListener('app:abort-export', listener)
+    }
+  },
   onCloseRequested: (cb) => {
     const listener = (): void => {
       // Tells main the renderer handles the close: otherwise main asks by itself.

@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   crash: null as null | ((message: string) => void),
   crashOnMount: null as string | null,
-  rendered: [] as number[]
+  rendered: [] as number[],
+  canvas: null as HTMLCanvasElement | null
 }))
 
 vi.mock('../../src/renderer/src/three/ExportStage', async () => {
@@ -18,8 +19,9 @@ vi.mock('../../src/renderer/src/three/ExportStage', async () => {
       if (error) throw new Error(error)
       React.useEffect(() => {
         h.crash = (message) => setError(message)
+        h.canvas = document.createElement('canvas')
         props.onReady({
-          canvas: document.createElement('canvas'),
+          canvas: h.canvas,
           renderAt: (t) => {
             h.rendered.push(t)
           }
@@ -32,6 +34,7 @@ vi.mock('../../src/renderer/src/three/ExportStage', async () => {
 })
 
 import { mountExportStage } from '../../src/renderer/src/export/mountExportStage'
+import { GPU_RESET_ERROR } from '../../src/renderer/src/export/contextLoss'
 
 // React runs as in the app (its own scheduler, errors to the root's handlers), not under act().
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false
@@ -50,6 +53,7 @@ afterEach(() => {
   h.crash = null
   h.crashOnMount = null
   h.rendered = []
+  h.canvas = null
   document.body.innerHTML = ''
 })
 
@@ -80,5 +84,27 @@ describe('mountExportStage', () => {
     // The broken scene is not drawn again.
     expect(h.rendered).toEqual([1])
     stage.unmount()
+  })
+
+  it('a lost WebGL context makes the next renderAt and check throw the French message', async () => {
+    const stage = await mountExportStage(options())
+    stage.api.renderAt(1)
+    // What the browser sends on a GPU reset (Windows TDR, driver update, resume from sleep).
+    h.canvas!.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+    expect(() => stage.api.renderAt(2)).toThrow(GPU_RESET_ERROR)
+    expect(() => stage.check()).toThrow(GPU_RESET_ERROR)
+    expect(GPU_RESET_ERROR).toBe(
+      "La carte graphique a été réinitialisée pendant l'export. Relance l'export."
+    )
+    expect(h.rendered).toEqual([1])
+    stage.unmount()
+  })
+
+  it('a context lost after unmount is not listened to anymore', async () => {
+    const stage = await mountExportStage(options())
+    const canvas = h.canvas!
+    const remove = vi.spyOn(canvas, 'removeEventListener')
+    stage.unmount()
+    expect(remove).toHaveBeenCalledWith('webglcontextlost', expect.any(Function))
   })
 })

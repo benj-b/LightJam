@@ -1,8 +1,18 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } from 'electron'
-import { open, readFile, rename, unlink, writeFile } from 'fs/promises'
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  dialog,
+  ipcMain,
+  powerSaveBlocker,
+  screen,
+  shell
+} from 'electron'
+import { access, open, readFile, rename, unlink, writeFile } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
+import { createExportActivity } from './exportActivity'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
@@ -11,7 +21,9 @@ const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opu
 
 const knownPaths = createPathGuard()
 /** Video files being exported: the renderer only holds their ids. */
-const exportSink = createExportSink({ open, unlink, rename })
+const exportSink = createExportSink({ open, unlink, rename, access })
+/** The renderer's « export running » flag: keeps the computer awake, and closing asks first. */
+const exportActivity = createExportActivity(powerSaveBlocker)
 let dirty = false
 let closeConfirmed = false
 
@@ -52,10 +64,26 @@ async function askCloseWithoutRenderer(win: BrowserWindow): Promise<void> {
   }
 }
 
+/** « Un export vidéo est en cours. Fermer quand même ? »: true for « Fermer ». */
+async function askCloseDuringExport(win: BrowserWindow): Promise<boolean> {
+  if (win.isDestroyed()) return false
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Export vidéo en cours',
+    message: 'Un export vidéo est en cours. Fermer quand même ?',
+    detail: "La vidéo en cours d'export ne sera pas enregistrée.",
+    buttons: ['Fermer', "Continuer l'export"],
+    defaultId: 1,
+    cancelId: 1
+  })
+  return response === 0
+}
+
 function registerIpc(): void {
   ipcMain.on('app:set-dirty', (_e, value: boolean) => {
     dirty = value
   })
+  ipcMain.on('app:set-exporting', (_e, value: unknown) => exportActivity.setExporting(value))
   ipcMain.on('app:close-ack', () => {
     if (closeAckTimer) clearTimeout(closeAckTimer)
     closeAckTimer = null
@@ -157,6 +185,7 @@ function registerExportIpc(): void {
   ipcMain.handle('export:write', (_e, id: unknown, position: unknown, bytes: unknown) =>
     exportSink.write(id, position, bytes)
   )
+  // Resolves the base name actually used (another one when the target stayed locked).
   ipcMain.handle('export:close', (_e, id: unknown) => exportSink.close(id))
   ipcMain.handle('export:abort', (_e, id: unknown) => exportSink.abort(id))
   ipcMain.handle('export:reveal', (_e, id: unknown) => {
@@ -181,9 +210,25 @@ function createWindow(): void {
     }
   })
 
+  // During an export main asks first, whatever the project's state; « Fermer » stops the export
+  // and deletes its file, then the close goes on as below.
   // While the project is dirty the renderer asks (and may save); if it does not acknowledge
   // the request in time (render crash, hung page), main asks by itself.
   mainWindow.on('close', (e) => {
+    const intercepted = exportActivity.interceptClose({
+      ask: () => askCloseDuringExport(mainWindow),
+      stop: async () => {
+        if (!mainWindow.isDestroyed()) mainWindow.webContents.send('app:abort-export')
+        await exportSink.abortAll()
+      },
+      closeAgain: () => {
+        if (!mainWindow.isDestroyed()) mainWindow.close()
+      }
+    })
+    if (intercepted) {
+      e.preventDefault()
+      return
+    }
     if (!dirty || closeConfirmed) return
     e.preventDefault()
     if (closeAckTimer) return
@@ -195,8 +240,14 @@ function createWindow(): void {
   })
 
   // An export still running when the window goes away leaves no file behind.
-  mainWindow.on('closed', () => void exportSink.abortAll())
-  mainWindow.webContents.on('render-process-gone', () => void exportSink.abortAll())
+  mainWindow.on('closed', () => {
+    exportActivity.windowGone()
+    void exportSink.abortAll()
+  })
+  mainWindow.webContents.on('render-process-gone', () => {
+    exportActivity.windowGone()
+    void exportSink.abortAll()
+  })
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()

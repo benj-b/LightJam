@@ -85,10 +85,16 @@ const defaultDeps: RenderVideoDeps = {
   now: () => performance.now()
 }
 
+/** How an export ended: `fileName` is the base name the video was saved under. */
+export type RenderResult = { status: 'done'; fileName: string } | { status: 'cancelled' }
+
+const CANCELLED: RenderResult = { status: 'cancelled' }
+
 /**
  * Renders `[start, end)` of the song into the file `sinkId`, frame by frame: frame `i` shows
  * song time `start + i / fps`, and the audio covers exactly the frames rendered. Resolves
- * 'cancelled' when `signal` aborts (the file is deleted), 'done' once the file is written.
+ * `cancelled` when `signal` aborts (the file is deleted), `done` with the base name the video was
+ * saved under once the file is written.
  * On error the file is deleted and the error passed on. Playback is stopped first; the playhead
  * comes back where it was, and playback stays stopped. The editor's quality and camera are not
  * touched: the export renders at « haute » on its own canvas, with its own camera.
@@ -96,7 +102,7 @@ const defaultDeps: RenderVideoDeps = {
 export async function renderVideo(
   opts: RenderVideoOptions,
   deps: RenderVideoDeps = defaultDeps
-): Promise<'done' | 'cancelled'> {
+): Promise<RenderResult> {
   const { width, height, fps, start, sinkId, signal } = opts
   deps.pause()
   const savedPlayhead = uiStore.getState().playheadBeat
@@ -129,7 +135,7 @@ export async function renderVideo(
     const sound = audio ? await deps.loadAudio(audio.bytes, start, end) : null
     if (signal.aborted) {
       await discard()
-      return 'cancelled'
+      return CANCELLED
     }
     const shots = exportShots(opts.camera, song, project.stage, { start, end })
     try {
@@ -146,7 +152,7 @@ export async function renderVideo(
     }
     if (!stage || signal.aborted) {
       await discard()
-      return 'cancelled'
+      return CANCELLED
     }
     encoder = deps.createEncoder({
       canvas: stage.api.canvas,
@@ -161,7 +167,7 @@ export async function renderVideo(
     for (let i = 0; i < total; i++) {
       if (signal.aborted) {
         await discard()
-        return 'cancelled'
+        return CANCELLED
       }
       stage.api.renderAt(start + i / fps)
       await encoder.addFrame(i)
@@ -176,7 +182,7 @@ export async function renderVideo(
     }
     if (signal.aborted) {
       await discard()
-      return 'cancelled'
+      return CANCELLED
     }
     // A scene error reported after the last frame was drawn.
     stage.check()
@@ -185,15 +191,16 @@ export async function renderVideo(
     const enc: ExportEncoder = encoder
     const onAbort = (): void => void enc.cancel()
     signal.addEventListener('abort', onAbort)
+    let fileName: string
     try {
-      await enc.finish()
+      fileName = await enc.finish()
     } catch (e) {
-      if (signal.aborted && e instanceof Error && e.message === EXPORT_CANCELLED) return 'cancelled'
+      if (signal.aborted && e instanceof Error && e.message === EXPORT_CANCELLED) return CANCELLED
       throw e
     } finally {
       signal.removeEventListener('abort', onAbort)
     }
-    return 'done'
+    return { status: 'done', fileName }
   } catch (e) {
     await discard()
     throw e

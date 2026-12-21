@@ -66,6 +66,15 @@ function App(): React.JSX.Element {
     })
   }, [])
 
+  // Forward the export flag to the main process (it keeps the computer awake, and closing the
+  // window asks first).
+  useEffect(() => {
+    window.api.setExporting(uiStore.getState().exporting)
+    return uiStore.subscribe((s, prev) => {
+      if (s.exporting !== prev.exporting) window.api.setExporting(s.exporting)
+    })
+  }, [])
+
   // Window title: the file name, marked while dirty (Electron shows `document.title`).
   useEffect(() => {
     const show = (s: { filePath: string | null; dirty: boolean }): void => {

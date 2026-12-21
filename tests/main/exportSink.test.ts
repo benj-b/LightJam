@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
-import { open, rename, rm, unlink } from 'fs/promises'
+import { access, open, rename, rm, unlink } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import {
   EXPORT_CREATE_ERROR,
   EXPORT_SAVE_ERROR,
   EXPORT_WRITE_ERROR,
+  MAX_EXPORT_BYTES,
   createExportSink
 } from '../../src/main/exportSink'
 
 let dir: string
-const realFs = { open, unlink, rename }
+const realFs = { open, unlink, rename, access }
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-sink-'))
@@ -143,13 +144,88 @@ describe('createExportSink', () => {
     await expect(sink.abort(id)).resolves.toBeUndefined()
   })
 
-  it('a rename failure removes the .partial, keeps the old target and rejects', async () => {
-    const sink = createExportSink({
-      ...realFs,
-      rename: async (from: string) => {
-        throw new Error(`EPERM: operation not permitted, rename '${from}'`)
-      }
-    })
+  it('close returns the base name of the saved file', async () => {
+    const sink = createExportSink(realFs)
+    const id = await sink.open(path.join(dir, 'nom.mp4'))
+    await sink.write(id, 0, bytes(1))
+    await expect(sink.close(id)).resolves.toBe('nom.mp4')
+  })
+
+  it('a target locked for a moment (EPERM, then EBUSY) is replaced on a later try', async () => {
+    const sleeps: number[] = []
+    let failures = 0
+    const sink = createExportSink(
+      {
+        ...realFs,
+        rename: async (from: string, to: string) => {
+          if (failures < 2) {
+            const code = failures++ === 0 ? 'EPERM' : 'EBUSY'
+            throw Object.assign(new Error(`${code}: rename '${from}'`), { code })
+          }
+          await rename(from, to)
+        }
+      },
+      { sleep: async (ms) => void sleeps.push(ms) }
+    )
+    const file = path.join(dir, 'lu.mp4')
+    fs.writeFileSync(file, 'old video')
+    const id = await sink.open(file)
+    await sink.write(id, 0, bytes(1, 2))
+    await expect(sink.close(id)).resolves.toBe('lu.mp4')
+    expect(sleeps).toEqual([200, 200])
+    expect(Array.from(fs.readFileSync(file))).toEqual([1, 2])
+    expect(listing()).toEqual(['lu.mp4'])
+  })
+
+  it('a target locked for good keeps the video under « <nom> (2).mp4 », which reveal shows', async () => {
+    const sleeps: number[] = []
+    const tries: string[] = []
+    const file = path.join(dir, 'locked.mp4')
+    const sink = createExportSink(
+      {
+        ...realFs,
+        rename: async (from: string, to: string) => {
+          tries.push(path.basename(to))
+          if (to === file) {
+            throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}'`), {
+              code: 'EPERM'
+            })
+          }
+          await rename(from, to)
+        }
+      },
+      { sleep: async (ms) => void sleeps.push(ms) }
+    )
+    fs.writeFileSync(file, 'old video')
+    // « (2) » is taken already: the first free name is « (3) ».
+    fs.writeFileSync(path.join(dir, 'locked (2).mp4'), 'other video')
+    const id = await sink.open(file)
+    await sink.write(id, 0, bytes(1, 2))
+    await expect(sink.close(id)).resolves.toBe('locked (3).mp4')
+    // 5 tries on the target, 200 ms apart, then the free sibling name.
+    expect(tries).toEqual([...Array(5).fill('locked.mp4'), 'locked (3).mp4'])
+    expect(sleeps).toEqual([200, 200, 200, 200])
+    expect(listing()).toEqual(['locked (2).mp4', 'locked (3).mp4', 'locked.mp4'])
+    expect(fs.readFileSync(file, 'utf8')).toBe('old video')
+    expect(fs.readFileSync(path.join(dir, 'locked (2).mp4'), 'utf8')).toBe('other video')
+    expect(Array.from(fs.readFileSync(path.join(dir, 'locked (3).mp4')))).toEqual([1, 2])
+    const show = vi.fn()
+    expect(sink.reveal(id, show)).toBe(true)
+    expect(show).toHaveBeenCalledWith(path.join(dir, 'locked (3).mp4'))
+  })
+
+  it('another rename failure removes the .partial, keeps the old target and rejects', async () => {
+    const sink = createExportSink(
+      {
+        ...realFs,
+        rename: async (from: string) => {
+          throw Object.assign(new Error(`EXDEV: cross-device link, rename '${from}'`), {
+            code: 'EXDEV'
+          })
+        }
+      },
+      { sleep: async () => undefined }
+    )
     const file = path.join(dir, 'locked.mp4')
     fs.writeFileSync(file, 'old video')
     const id = await sink.open(file)
@@ -160,6 +236,49 @@ describe('createExportSink', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe('old video')
     const show = vi.fn()
     expect(sink.reveal(id, show)).toBe(false)
+  })
+
+  it('rejects a write ending past 64 GiB', async () => {
+    const sink = createExportSink(realFs)
+    const id = await sink.open(path.join(dir, 'big.mp4'))
+    await expect(sink.write(id, MAX_EXPORT_BYTES - 1, bytes(1, 2))).rejects.toThrow()
+    await expect(sink.write(id, 2 ** 52, bytes(1))).rejects.toThrow()
+    expect(MAX_EXPORT_BYTES).toBe(64 * 2 ** 30)
+    await sink.abort(id)
+    expect(listing()).toEqual([])
+  })
+
+  it("never touches a user's own <path>.partial: the temporary file is <path>.<n>.partial", async () => {
+    const opened: string[] = []
+    const sink = createExportSink({
+      ...realFs,
+      open: (p: string, flags: string) => {
+        opened.push(`${path.basename(p)} ${flags}`)
+        return open(p, flags)
+      }
+    })
+    const file = path.join(dir, 'x.mp4')
+    fs.writeFileSync(`${file}.partial`, 'mine')
+    fs.writeFileSync(`${file}.1.partial`, 'mine too')
+    const a = await sink.open(file)
+    await sink.write(a, 0, bytes(1))
+    expect(listing()).toEqual(['x.mp4.1.partial', 'x.mp4.2.partial', 'x.mp4.partial'])
+    await sink.abort(a)
+    const b = await sink.open(file)
+    await sink.write(b, 0, bytes(2))
+    await sink.close(b)
+    expect(opened).toEqual([
+      'x.mp4.partial wx',
+      'x.mp4.1.partial wx',
+      'x.mp4.2.partial wx',
+      'x.mp4.partial wx',
+      'x.mp4.1.partial wx',
+      'x.mp4.2.partial wx'
+    ])
+    expect(listing()).toEqual(['x.mp4', 'x.mp4.1.partial', 'x.mp4.partial'])
+    expect(fs.readFileSync(`${file}.partial`, 'utf8')).toBe('mine')
+    expect(fs.readFileSync(`${file}.1.partial`, 'utf8')).toBe('mine too')
+    expect(Array.from(fs.readFileSync(file))).toEqual([2])
   })
 
   it('abortAll deletes every partial file, not the closed ones', async () => {

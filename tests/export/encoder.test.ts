@@ -61,6 +61,7 @@ const api = {
   exportWrite: vi.fn(async () => undefined),
   exportClose: vi.fn(async () => {
     h.calls.push('exportClose')
+    return 'Mon morceau (2).mp4'
   }),
   exportAbort: vi.fn(async () => {
     h.calls.push('exportAbort')
@@ -92,7 +93,8 @@ describe('createVideoEncoder', () => {
     const enc = make()
     await enc.addFrame(0)
     await enc.addFrame(1)
-    await enc.finish()
+    // Resolves the name main saved the video under.
+    await expect(enc.finish()).resolves.toBe('Mon morceau (2).mp4')
     await enc.cancel()
     expect(h.calls).toEqual(['start', 'add 0', `add ${1 / 30}`, 'finalize', 'exportClose'])
     expect(api.exportClose).toHaveBeenCalledWith(7)

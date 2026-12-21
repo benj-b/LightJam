@@ -6,7 +6,11 @@ import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Project } from '@core/model/types'
-import type { RenderProgress, RenderVideoOptions } from '../../src/renderer/src/export/renderVideo'
+import type {
+  RenderProgress,
+  RenderResult,
+  RenderVideoOptions
+} from '../../src/renderer/src/export/renderVideo'
 
 vi.mock('../../src/renderer/src/three/StageView', () => ({
   StageView: () => <div data-testid="stage-view" />
@@ -16,10 +20,12 @@ vi.mock('../../src/renderer/src/three/StageView', () => ({
 const h = vi.hoisted(() => ({
   previewRendered: [] as number[],
   checkResult: null as string | null,
+  /** Main's « stop the export » request (window closing), as the panel subscribed it. */
+  abortExport: null as null | (() => void),
   /** The export in progress: its options, and how to end it. */
   run: null as null | {
     opts: RenderVideoOptions
-    resolve(r: 'done' | 'cancelled'): void
+    resolve(r: RenderResult): void
     reject(e: unknown): void
   }
 }))
@@ -54,7 +60,7 @@ vi.mock('../../src/renderer/src/export/encoder', () => ({
 vi.mock('../../src/renderer/src/export/renderVideo', () => ({
   renderVideo: vi.fn(
     (opts: RenderVideoOptions) =>
-      new Promise<'done' | 'cancelled'>((resolve, reject) => {
+      new Promise<RenderResult>((resolve, reject) => {
         h.run = { opts, resolve, reject }
       })
   )
@@ -69,6 +75,13 @@ const api = {
   saveShow: vi.fn(),
   pickAudio: vi.fn(),
   setDirty: vi.fn(),
+  setExporting: vi.fn(),
+  onAbortExport: vi.fn((cb: () => void) => {
+    h.abortExport = cb
+    return () => {
+      if (h.abortExport === cb) h.abortExport = null
+    }
+  }),
   onCloseRequested: vi.fn(() => () => {}),
   confirmClose: vi.fn(),
   askSaveChanges: vi.fn(),
@@ -129,6 +142,15 @@ async function startExport(): Promise<NonNullable<typeof h.run>> {
   return h.run!
 }
 
+const DONE: RenderResult = { status: 'done', fileName: 'Mon morceau.mp4' }
+
+/** A promise with its resolve function. */
+function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
 const progress = (p: Partial<RenderProgress>): RenderProgress => ({
   frame: 1,
   total: 60,
@@ -141,12 +163,20 @@ beforeEach(() => {
   ;(window as unknown as { api: typeof api }).api = api
   Object.values(api).forEach((f) => f.mockClear())
   api.onCloseRequested.mockImplementation(() => () => {})
+  api.onAbortExport.mockImplementation((cb: () => void) => {
+    h.abortExport = cb
+    return () => {
+      if (h.abortExport === cb) h.abortExport = null
+    }
+  })
   api.exportChooseFile.mockImplementation(async () => ({ id: 7, fileName: 'Mon morceau.mp4' }))
   vi.mocked(renderVideo).mockClear()
   vi.mocked(checkEncodable).mockClear()
+  vi.mocked(checkEncodable).mockImplementation(async () => h.checkResult)
   h.previewRendered = []
   h.checkResult = null
   h.run = null
+  h.abortExport = null
   projectStore.getState().loadFrom(createEmptyProject('Sans titre'), null, null)
   uiStore.setState({
     activeTab: 'scene',
@@ -291,7 +321,7 @@ describe('Rendu tab', () => {
     )
     expect(screen.getByText('Image 30 / 60 — 50 % — écoulé 0:05 — reste environ 1:05')).toBeTruthy()
 
-    await act(async () => run.resolve('done'))
+    await act(async () => run.resolve(DONE))
     expect(screen.getByText('Vidéo enregistrée : Mon morceau.mp4')).toBeTruthy()
     expect(uiStore.getState().exporting).toBe(false)
     expect(exportButton().disabled).toBe(false)
@@ -329,7 +359,7 @@ describe('Rendu tab', () => {
     })
     openRenderTab()
     const run = await startExport()
-    await act(async () => run.resolve('done'))
+    await act(async () => run.resolve(DONE))
     fireEvent.click(screen.getByRole('button', { name: 'Afficher dans le dossier' }))
     await screen.findByText("Impossible d'ouvrir le dossier.")
     expect(screen.getByText('Vidéo enregistrée : Mon morceau.mp4')).toBeTruthy()
@@ -343,7 +373,7 @@ describe('Rendu tab', () => {
     const panel = screen.getByRole('complementary', { name: 'Réglages de la vidéo' })
     fireEvent.click(within(panel).getByRole('button', { name: 'Annuler' }))
     expect(run.opts.signal.aborted).toBe(true)
-    await act(async () => run.resolve('cancelled'))
+    await act(async () => run.resolve({ status: 'cancelled' }))
     expect(screen.getByText('Export annulé')).toBeTruthy()
     expect(uiStore.getState().exporting).toBe(false)
   })
@@ -375,6 +405,8 @@ describe('Rendu tab', () => {
     await screen.findByText('Cette machine ne sait pas encoder une vidéo de cette taille.')
     expect(api.exportChooseFile).not.toHaveBeenCalled()
     expect(renderVideo).not.toHaveBeenCalled()
+    expect(uiStore.getState().exporting).toBe(false)
+    expect(tab('Scène').disabled).toBe(false)
   })
 
   it('cancelling the save dialog does nothing', async () => {
@@ -395,5 +427,95 @@ describe('Rendu tab', () => {
     fireEvent.change(select('Résolution'), { target: { value: '720' } })
     const run = await startExport()
     expect(run.opts).toMatchObject({ width: 1280, height: 720, start: 4, end: 6, camera: 'face' })
+  })
+
+  it('shows the name main saved the video under, and reveals that file', async () => {
+    openRenderTab()
+    const run = await startExport()
+    await act(async () => run.resolve({ status: 'done', fileName: 'Mon morceau (2).mp4' }))
+    expect(screen.getByText('Vidéo enregistrée : Mon morceau (2).mp4')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Afficher dans le dossier' }))
+    expect(api.exportReveal).toHaveBeenCalledWith(7)
+  })
+
+  it('the app is blocked from the click on: while the size is checked and the dialog is open', async () => {
+    const check = deferred<string | null>()
+    vi.mocked(checkEncodable).mockImplementationOnce(() => check.promise)
+    const dialog = deferred<{ id: number; fileName: string } | null>()
+    api.exportChooseFile.mockImplementationOnce(() => dialog.promise)
+    openRenderTab()
+    act(() => projectStore.getState().setStage({ haze: 0.3 }))
+    fireEvent.click(exportButton())
+    expect(uiStore.getState().exporting).toBe(true)
+    expect(tab('Scène').disabled).toBe(true)
+    fireEvent.click(tab('Scène'))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(uiStore.getState().activeTab).toBe('rendu')
+    expect(projectStore.getState().project.stage.haze).toBe(0.3)
+
+    await act(async () => check.resolve(null))
+    await waitFor(() => expect(api.exportChooseFile).toHaveBeenCalled())
+    // The save dialog is open (it is modal in the app, the store still blocks everything).
+    expect(uiStore.getState().exporting).toBe(true)
+    expect(tab('Scène').disabled).toBe(true)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(projectStore.getState().project.stage.haze).toBe(0.3)
+    expect(screen.getByRole('button', { name: 'Fichier' })).toHaveProperty('disabled', true)
+
+    await act(async () => dialog.resolve({ id: 7, fileName: 'Mon morceau.mp4' }))
+    await waitFor(() => expect(h.run).not.toBeNull())
+    // The export runs on screen, with its « Annuler ».
+    const panel = screen.getByRole('complementary', { name: 'Réglages de la vidéo' })
+    expect(within(panel).getByRole('button', { name: 'Annuler' })).toBeTruthy()
+    await act(async () => h.run!.resolve(DONE))
+    expect(uiStore.getState().exporting).toBe(false)
+  })
+
+  it('a failed save dialog unblocks the app', async () => {
+    api.exportChooseFile.mockImplementationOnce(async () => {
+      throw new Error("Error invoking remote method 'export:choose-file': Error: Impossible")
+    })
+    openRenderTab()
+    fireEvent.click(exportButton())
+    await screen.findByText("L'export a échoué : Impossible")
+    expect(uiStore.getState().exporting).toBe(false)
+    expect(tab('Scène').disabled).toBe(false)
+  })
+
+  it('tells main when an export runs, from the click to its end', async () => {
+    openRenderTab()
+    await waitFor(() => expect(api.setExporting).toHaveBeenCalledWith(false))
+    api.setExporting.mockClear()
+    const run = await startExport()
+    expect(api.setExporting.mock.calls).toEqual([[true]])
+    await act(async () => run.resolve(DONE))
+    expect(api.setExporting.mock.calls).toEqual([[true], [false]])
+  })
+
+  it("main's request (the window closing) cancels the export", async () => {
+    openRenderTab()
+    const run = await startExport()
+    act(() => h.abortExport!())
+    expect(run.opts.signal.aborted).toBe(true)
+    // A write rejected because main deleted the file meanwhile is part of the cancel.
+    await act(async () =>
+      run.reject(new Error("Error invoking remote method 'export:write': Error: inconnu"))
+    )
+    expect(screen.getByText('Export annulé')).toBeTruthy()
+    expect(screen.queryByText(/L'export a échoué/)).toBeNull()
+    expect(uiStore.getState().exporting).toBe(false)
+  })
+
+  it("main's request while the size is checked cancels before the save dialog", async () => {
+    const check = deferred<string | null>()
+    vi.mocked(checkEncodable).mockImplementationOnce(() => check.promise)
+    openRenderTab()
+    fireEvent.click(exportButton())
+    act(() => h.abortExport!())
+    await act(async () => check.resolve(null))
+    expect(screen.getByText('Export annulé')).toBeTruthy()
+    expect(api.exportChooseFile).not.toHaveBeenCalled()
+    expect(renderVideo).not.toHaveBeenCalled()
+    expect(uiStore.getState().exporting).toBe(false)
   })
 })

@@ -65,6 +65,8 @@ function fakes(
     }),
     finish: vi.fn(async () => {
       calls.push('finish')
+      // The name main saved the video under (here another one: the target was locked).
+      return 'Clics (2).mp4'
     }),
     cancel: vi.fn(async () => {
       calls.push('cancel')
@@ -135,7 +137,10 @@ beforeEach(() => {
 describe('renderVideo', () => {
   it('2 s at 30 fps renders 60 frames at t = start + i/30', async () => {
     const f = fakes()
-    await expect(renderVideo(options(), f.deps)).resolves.toBe('done')
+    await expect(renderVideo(options(), f.deps)).resolves.toEqual({
+      status: 'done',
+      fileName: 'Clics (2).mp4'
+    })
     expect(f.times).toHaveLength(60)
     f.times.forEach((t, i) => expect(t).toBe(3 + i / 30))
     expect(f.frames).toEqual(Array.from({ length: 60 }, (_, i) => i))
@@ -173,7 +178,7 @@ describe('renderVideo', () => {
       }),
       f.deps
     )
-    expect(result).toBe('cancelled')
+    expect(result).toEqual({ status: 'cancelled' })
     expect(f.times).toHaveLength(10)
     expect(f.encoder.cancel).toHaveBeenCalledTimes(1)
     expect(f.encoder.finish).not.toHaveBeenCalled()
@@ -230,7 +235,9 @@ describe('renderVideo', () => {
     const f = fakes()
     const ctrl = new AbortController()
     ctrl.abort()
-    await expect(renderVideo(options({ signal: ctrl.signal }), f.deps)).resolves.toBe('cancelled')
+    await expect(renderVideo(options({ signal: ctrl.signal }), f.deps)).resolves.toEqual({
+      status: 'cancelled'
+    })
     expect(f.deps.abortSink).toHaveBeenCalledWith(7)
     expect(f.times).toHaveLength(0)
   })
@@ -243,7 +250,9 @@ describe('renderVideo', () => {
       await Promise.resolve()
       throw new Error(EXPORT_CANCELLED)
     })
-    await expect(renderVideo(options({ signal: ctrl.signal }), f.deps)).resolves.toBe('cancelled')
+    await expect(renderVideo(options({ signal: ctrl.signal }), f.deps)).resolves.toEqual({
+      status: 'cancelled'
+    })
     expect(f.encoder.cancel).toHaveBeenCalled()
   })
 
@@ -286,7 +295,9 @@ describe('renderVideo', () => {
     ctrl.abort()
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
-      await expect(renderVideo(options({ signal: ctrl.signal }), f.deps)).resolves.toBe('cancelled')
+      await expect(renderVideo(options({ signal: ctrl.signal }), f.deps)).resolves.toEqual({
+        status: 'cancelled'
+      })
       expect(String(log.mock.calls[0])).toContain('fichier verrouillé')
     } finally {
       log.mockRestore()
