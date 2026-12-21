@@ -280,6 +280,24 @@ describe('« Régénérer cette section »', () => {
     expect(JSON.stringify(state().project)).toBe(JSON.stringify(before))
   })
 
+  it('« Foule » shows the automatic choice, and changes only the crowd of the section', () => {
+    state().setSectionKind('S2', 'breakdown')
+    uiStore.getState().select([{ kind: 'section', id: 'S2' }])
+    render(<Inspector />)
+    const field = screen.getByLabelText('Foule') as HTMLSelectElement
+    expect(field.value).toBe('auto')
+    expect([...field.options].map((o) => o.text)).toEqual([
+      'Automatique (Mosh pit)', 'Danse', 'Headbang', 'Mosh pit', 'Circle pit', 'Wall of death', 'Lumières', 'Calme'
+    ])
+    const program = JSON.stringify(state().project.program)
+    fireEvent.change(field, { target: { value: 'lumieres' } })
+    expect(song().sections[1].crowd).toBe('lumieres')
+    expect(field.options[0].text).toBe('Automatique (Mosh pit)')
+    expect(JSON.stringify(state().project.program)).toBe(program)
+    fireEvent.change(field, { target: { value: 'auto' } })
+    expect(song().sections[1].crowd).toBeUndefined()
+  })
+
   it('after a change of « Type de partie », proposes it without regenerating', () => {
     uiStore.getState().select([{ kind: 'section', id: 'S2' }])
     render(<Inspector />)

@@ -14,6 +14,7 @@ import { VENUE_PRESETS, venueWidth } from '../model/defaults'
 import { MOODS } from '../analysis/mood'
 import { sectionEnergyClasses, type EnergyClass } from '../autoprog/energy'
 import { beatsPerBarAt, beatToSeconds } from '../time/beatGrid'
+import { DEFAULT_SCENE, sectionScenes, type SectionScene } from './crowdScenes'
 
 /**
  * Dance poses of the musicians and the crowd, as pure functions of the song position.
@@ -305,6 +306,13 @@ export interface DanceContext {
   beatsPerBar: number
   /** Felt beats since the last kick at or before the playhead (`song.kicks`), Infinity before the first. */
   sinceKick: number
+  /**
+   * What the crowd and the band do here (`DEFAULT_SCENE` outside every section), and in the
+   * sections of `prevSectionId` / `nextSectionId` (null without one).
+   */
+  scene: Readonly<SectionScene>
+  prevScene: Readonly<SectionScene> | null
+  nextScene: Readonly<SectionScene> | null
 }
 
 /**
@@ -319,6 +327,7 @@ export class DanceContextTracker {
   private song: Song | null | undefined = undefined
   private beat = NaN
   private classes: Record<Id, EnergyClass> = {}
+  private scenes: Record<Id, SectionScene> = {}
   private sections: Section[] = []
   private index = -1
   private kickIndex = -1
@@ -347,7 +356,10 @@ export class DanceContextTracker {
     nextEnergy: 'moyenne',
     nextFree: false,
     beatsPerBar: 4,
-    sinceKick: Infinity
+    sinceKick: Infinity,
+    scene: DEFAULT_SCENE,
+    prevScene: null,
+    nextScene: null
   }
 
   /** The returned object is owned by the tracker and overwritten by the next call. */
@@ -356,6 +368,7 @@ export class DanceContextTracker {
     if (song !== this.song) {
       this.song = song
       this.classes = song ? sectionEnergyClasses(song) : {}
+      this.scenes = song ? sectionScenes(song) : {}
       this.sections = song ? [...song.sections].sort((a, b) => a.start - b.start) : []
       this.index = -1
       this.kickIndex = -1
@@ -371,6 +384,7 @@ export class DanceContextTracker {
       c.felt = beat
       c.sectionId = null
       c.sectionKind = null
+      c.scene = DEFAULT_SCENE
       c.sectionFeltStart = 0
       c.sectionFeltEnd = Infinity
       this.setNeighbours(null, null, null)
@@ -389,6 +403,7 @@ export class DanceContextTracker {
     c.felt = this.feltOf(beat)
     c.sectionId = s ? s.id : null
     c.sectionKind = s ? s.kind : null
+    c.scene = s ? (this.scenes[s.id] ?? DEFAULT_SCENE) : DEFAULT_SCENE
     c.sectionFeltStart = s ? this.feltOf(s.start) : 0
     c.sectionFeltEnd = s ? this.feltOf(s.end) : Infinity
     const prev = i > 0 ? this.sections[i - 1] : null
@@ -409,6 +424,7 @@ export class DanceContextTracker {
     const c = this.ctx
     c.prevSectionId = prev ? prev.id : null
     c.prevSectionKind = prev ? prev.kind : null
+    c.prevScene = prev ? (this.scenes[prev.id] ?? DEFAULT_SCENE) : null
     c.prevEnergy = prev ? (this.classes[prev.id] ?? 'moyenne') : 'moyenne'
     c.prevFree = prev ? prev.free : false
     c.prevSectionFeltStart = prev ? this.feltOf(prev.start) : 0
@@ -416,6 +432,7 @@ export class DanceContextTracker {
     c.prevBeatsPerBar = prev && grid ? beatsPerBarAt(grid, Math.max(prev.start, prev.end - 1)) : 4
     c.nextSectionId = next ? next.id : null
     c.nextSectionKind = next ? next.kind : null
+    c.nextScene = next ? (this.scenes[next.id] ?? DEFAULT_SCENE) : null
     c.nextEnergy = next ? (this.classes[next.id] ?? 'moyenne') : 'moyenne'
     c.nextFree = next ? next.free : false
   }
