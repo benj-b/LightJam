@@ -5,6 +5,7 @@ import { estimateBpm } from '../time/beatGrid'
 import { isSectionKind, kindFromName } from '../model/sectionKinds'
 import { isGenreId, suggestedMainColor } from '../autoprog/genres'
 import { MOODS } from '../analysis/mood'
+import { isPyro } from '../effects/pyro'
 import { lookFromId, sanitizeLook, sanitizeSecond } from '../model/memberLook'
 
 export const CURRENT_SCHEMA_VERSION = 3
@@ -236,6 +237,11 @@ function normalize(current: Record<string, unknown>): Project {
   const ui = isRecord(current.ui) ? current.ui : {}
   return {
     ...current,
+    fixtures: current.fixtures.map((f) =>
+      isRecord(f) && typeof f.typeId === 'string' && isPyro(f.typeId as never) && f.mount !== 'sol'
+        ? { ...f, mount: 'sol' }
+        : f
+    ),
     members: records(current.members).map(normalizeMember),
     groups: records(current.groups).map((g) => ({
       ...g,

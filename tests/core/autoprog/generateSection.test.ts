@@ -265,3 +265,127 @@ describe('generateSection', () => {
     expect(on[0].role).toBe('mobile-spot')
   })
 })
+
+describe('generateSection and the special effects (Review Focus 5)', () => {
+  /** SPEC with both refrains high (flames in metal) and the other sections low. */
+  function pyroProject(): Project {
+    const p = project(SPEC)
+    p.song!.energyPerBeat = p.song!.energyPerBeat.map((_, b) =>
+      b >= 48 && b < 80 ? 0.9 : b >= 112 && b < 144 ? 0.95 : 0.5
+    )
+    return p
+  }
+  const tir = (param: ParamId): boolean => param === 'tir'
+
+  /** « Tir » clips of the confetti cannon's tracks. */
+  function salvos(p: Project, prog: Program): Clip[] {
+    const cannon = p.fixtures.find((f) => f.typeId === 'confettis')!.id
+    return prog.tracks
+      .filter((t) =>
+        t.target.kind === 'fixture'
+          ? t.target.id === cannon
+          : p.groups.find((g) => g.id === t.target.id)!.fixtureIds.includes(cannon)
+      )
+      .flatMap((t) => t.lanes.filter((l) => l.param === 'tir').flatMap((l) => l.clips))
+  }
+
+  it('regenerating the last refrain gives it the shots of the full generation', () => {
+    const p = pyroProject()
+    const full = generateProgram(p)
+    const shots = clipsIn(full, 112, 144, tir)
+    // Flames (start + alternance), sparks, confettis.
+    expect(Object.values(shots).flat()).toHaveLength(4)
+    for (const program of [{ tracks: [] }, handProgram(p), full]) {
+      p.program = program
+      expect(clipsIn(generateSection(p, 's5'), 112, 144, tir)).toEqual(shots)
+    }
+  })
+
+  it('regenerating another refrain never adds a confetti salvo', () => {
+    const p = pyroProject()
+    const full = generateProgram(p)
+    expect(salvos(p, full).map((c) => c.start)).toEqual([112])
+    p.program = { tracks: [] }
+    expect(salvos(p, generateSection(p, 's2'))).toEqual([])
+    p.program = full
+    const out = generateSection(p, 's2')
+    expect(salvos(p, out).map((c) => c.start)).toEqual([112])
+    // The first refrain still gets its own shots (flames at its start).
+    expect(clipsIn(out, 48, 80, tir)).toEqual(clipsIn(full, 48, 80, tir))
+    expect(Object.values(clipsIn(full, 48, 80, tir)).flat()).toHaveLength(1)
+  })
+})
+
+describe('generateSection keeps one confetti salvo after a structure change', () => {
+  // couplet 0-32, refrain 32-64, couplet 64-96, pont 96-128.
+  const FOUR: [SectionKind, number][] = [['couplet', 8], ['refrain', 8], ['couplet', 8], ['pont', 8]]
+
+  function cannonTrack(p: Project, prog: Program): Track {
+    const cannon = p.fixtures.find((f) => f.typeId === 'confettis')!.id
+    return prog.tracks.find((t) =>
+      t.target.kind === 'fixture' ? t.target.id === cannon : p.groups.find((g) => g.id === t.target.id)!.fixtureIds.includes(cannon)
+    )!
+  }
+  const salvoStarts = (p: Project, prog: Program): number[] =>
+    cannonTrack(p, prog).lanes.find((l) => l.param === 'tir')!.clips.map((c) => c.start).sort((a, b) => a - b)
+
+  it('a later section turned into the last refrain takes the generated salvo, the old one goes', () => {
+    const p = project(FOUR, 'rock')
+    p.program = generateProgram(p)
+    expect(salvoStarts(p, p.program)).toEqual([32])
+    p.song!.sections[3].kind = 'refrain'
+    expect(salvoStarts(p, generateSection(p, 's3'))).toEqual([96])
+  })
+
+  it('a hand-placed confetti clip survives, and a section without the salvo removes nothing', () => {
+    const p = project(FOUR, 'rock')
+    p.program = generateProgram(p)
+    const lane = cannonTrack(p, p.program).lanes.find((l) => l.param === 'tir')!
+    // In the second couplet, outside the ranges regenerated below.
+    lane.clips.push({ id: 'hand', effectId: 'tir', start: 72, length: 1, params: { hauteur: 3, couleurs: 'multi', mode: 'ensemble' } })
+    // Regenerating a section that gets no salvo leaves the salvo of the last refrain alone.
+    expect(salvoStarts(p, generateSection(p, 's0'))).toEqual([32, 72])
+    p.song!.sections[3].kind = 'refrain'
+    const out = generateSection(p, 's3')
+    expect(salvoStarts(p, out)).toEqual([72, 96])
+    expect(cannonTrack(p, out).lanes.find((l) => l.param === 'tir')!.clips.find((c) => c.id === 'hand')).toEqual(
+      lane.clips.find((c) => c.id === 'hand')
+    )
+  })
+
+  it('generated salvos carry the « auto » marker, the other shots do not', () => {
+    const p = project(FOUR, 'rock')
+    const prog = generateProgram(p)
+    const cannon = cannonTrack(p, prog)
+    expect(cannon.lanes.find((l) => l.param === 'tir')!.clips.map((c) => c.params.auto)).toEqual([1])
+    // The other special effects carry no marker.
+    const others = prog.tracks
+      .filter((t) => t !== cannon)
+      .flatMap((t) => t.lanes.filter((l) => l.param === 'tir').flatMap((l) => l.clips))
+    expect(others.length).toBeGreaterThan(0)
+    for (const c of others) expect(c.params.auto).toBeUndefined()
+  })
+
+  it('regenerating a section never splits a hand-placed confetti clip across its bound', () => {
+    const p = project(FOUR, 'rock')
+    p.program = generateProgram(p)
+    const lane = cannonTrack(p, p.program).lanes.find((l) => l.param === 'tir')!
+    // Starts in the first couplet (0-32) and sticks out into the refrain; one starts before, one inside.
+    lane.clips.push({ id: 'cross', effectId: 'tir', start: 30, length: 4, params: { hauteur: 3, couleurs: 'multi', mode: 'ensemble' } })
+    lane.clips.push({ id: 'inside', effectId: 'tir', start: 10, length: 1, params: { hauteur: 3, couleurs: 'multi', mode: 'ensemble' } })
+    const out = generateSection(p, 's0')
+    const clips = cannonTrack(p, out).lanes.find((l) => l.param === 'tir')!.clips
+    // A clip starting inside the range goes with the range; no new clip starts at the bound.
+    expect(clips.find((c) => c.id === 'inside')).toBeUndefined()
+    expect(clips.find((c) => c.id === 'cross')).toBeUndefined()
+    expect(clips.map((c) => c.start).filter((s) => s >= 32 - 1e-6 && s < 33)).toEqual([32])
+    // A clip starting before the range and ending inside it is kept whole.
+    const q = project(FOUR, 'rock')
+    q.program = generateProgram(q)
+    const l2 = cannonTrack(q, q.program).lanes.find((l) => l.param === 'tir')!
+    l2.clips.push({ id: 'before', effectId: 'tir', start: 31, length: 3, params: { hauteur: 3, couleurs: 'multi', mode: 'ensemble' } })
+    const kept = cannonTrack(q, generateSection(q, 's1')).lanes.find((l) => l.param === 'tir')!.clips
+    expect(kept.find((c) => c.id === 'before')).toEqual(l2.clips.find((c) => c.id === 'before'))
+    expect(kept.filter((c) => c.start > 32 && c.start < 34)).toHaveLength(0)
+  })
+})

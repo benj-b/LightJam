@@ -9,7 +9,8 @@ export const PARAM_ORDER: ParamId[] = [
   'colorTemp',
   'movement',
   'zoom',
-  'strobe'
+  'strobe',
+  'tir'
 ]
 
 export const PARAM_LABELS: Record<ParamId, string> = {
@@ -18,7 +19,8 @@ export const PARAM_LABELS: Record<ParamId, string> = {
   colorTemp: 'Température',
   movement: 'Mouvement',
   zoom: 'Zoom',
-  strobe: 'Strobe'
+  strobe: 'Strobe',
+  tir: 'Tir'
 }
 
 /** Display range of numeric params (keyframe curves are drawn inside it). */
@@ -26,7 +28,8 @@ export const PARAM_RANGES: Partial<Record<ParamId, { min: number; max: number }>
   intensity: { min: 0, max: 1 },
   colorTemp: { min: 2000, max: 9000 },
   zoom: { min: 0, max: 60 },
-  strobe: { min: 0, max: 25 }
+  strobe: { min: 0, max: 25 },
+  tir: { min: 0, max: 1 }
 }
 
 const PARAM_DEFAULTS: Record<ParamId, ParamValue> = {
@@ -35,7 +38,8 @@ const PARAM_DEFAULTS: Record<ParamId, ParamValue> = {
   colorTemp: 4000,
   movement: { pan: 0, tilt: 0 },
   zoom: 20,
-  strobe: 0
+  strobe: 0,
+  tir: 0
 }
 
 /** Fixtures a track drives: the fixture itself or the members of the group. */
@@ -87,6 +91,8 @@ export function evaluatedValue(
       return s.zoom
     case 'strobe':
       return s.strobeHz
+    case 'tir':
+      return s.tir
   }
 }
 

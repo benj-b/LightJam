@@ -5,6 +5,7 @@ import { Outlines } from '@react-three/drei'
 import type { Fixture, FixtureTypeId } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { evaluateFixtureState } from '@core/effects/evaluate'
+import { isPyro, type PyroKind } from '@core/effects/pyro'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import { beamProps, createBeamProps } from './beamProps'
@@ -13,8 +14,10 @@ import { TRUSS_BOTTOM_OFFSET, backWallZ } from './venueLayout'
 import { TYPE_PRIORITY, createBeamSlot, type BeamRegistry } from './lightPool'
 import { sameFixtureLook } from './sceneEquality'
 import { stageObjectName } from './stageDrag'
+import { PyroUnit } from './pyro/PyroUnit'
+import { SELECTION_COLOR, noRaycast } from './selection'
 
-export const SELECTION_COLOR = '#4cc9ff'
+export { SELECTION_COLOR }
 const DEG = Math.PI / 180
 
 type HeadShape = 'can' | 'box'
@@ -35,7 +38,10 @@ interface Look {
   haloSize: number
 }
 
-const LOOKS: Record<FixtureTypeId, Look> = {
+/** Fixtures with a head and a beam (special effects are drawn by `PyroUnit`). */
+type LightTypeId = Exclude<FixtureTypeId, PyroKind>
+
+const LOOKS: Record<LightTypeId, Look> = {
   'par-led': {
     head: 'can',
     size: [0.11, 0.26],
@@ -120,7 +126,6 @@ const bodyMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.45,
   roughness: 0.45
 })
-const noRaycast = (): void => {}
 const LENS_OFF = new THREE.Color('#0d0d0f')
 
 interface Props {
@@ -135,18 +140,54 @@ interface Props {
   onPress?(id: string, e: ThreeEvent<PointerEvent>): void
 }
 
-/** A fixture body (with pan/tilt for moving heads) and its beam, animated every frame. */
-function FixtureModelImpl({
+interface Handlers {
+  onClick(e: ThreeEvent<MouseEvent>): void
+  onPointerDown?(e: ThreeEvent<PointerEvent>): void
+  onPointerOver(e: ThreeEvent<PointerEvent>): void
+  onPointerOut(): void
+}
+
+/** A fixture: a special-effect case on the floor, or a light with its beam. */
+function FixtureModelImpl(props: Props): React.JSX.Element {
+  const { fixture, selected, onSelect, onPress } = props
+  const handlers: Handlers = {
+    onClick: (e) => {
+      e.stopPropagation()
+      onSelect(fixture.id, e.shiftKey)
+    },
+    onPointerDown: onPress
+      ? (e) => {
+          if (e.button !== 0) return
+          e.stopPropagation()
+          onPress(fixture.id, e)
+        }
+      : undefined,
+    onPointerOver: (e) => {
+      e.stopPropagation()
+      document.body.style.cursor = onPress ? 'grab' : 'pointer'
+    },
+    onPointerOut: () => {
+      document.body.style.cursor = ''
+    }
+  }
+  // Special effects never draw a beam nor take a real light, whatever their lanes say.
+  if (isPyro(fixture.typeId))
+    return <PyroUnit fixture={fixture} kind={fixture.typeId} selected={selected} {...handlers} />
+  return <LightFixture {...props} typeId={fixture.typeId} handlers={handlers} />
+}
+
+/** A light body (with pan/tilt for moving heads) and its beam, animated every frame. */
+function LightFixture({
   fixture,
+  typeId,
   selected,
   beamSegments,
   hazeNoise,
   registry,
-  onSelect,
-  onPress
-}: Props): React.JSX.Element {
-  const type = FIXTURE_TYPES[fixture.typeId]
-  const look = LOOKS[fixture.typeId]
+  handlers
+}: Props & { typeId: LightTypeId; handlers: Handlers }): React.JSX.Element {
+  const type = FIXTURE_TYPES[typeId]
+  const look = LOOKS[typeId]
   const hanging = fixture.mount !== 'sol'
   // Direction from the tilt axis toward the base/clamp.
   const up = hanging ? 1 : -1
@@ -205,7 +246,7 @@ function FixtureModelImpl({
     // Offer the beam to the light pool.
     const ls = slot.current
     ls.score = p.visible ? p.opacity : 0
-    ls.priority = TYPE_PRIORITY[fixture.typeId]
+    ls.priority = TYPE_PRIORITY[typeId]
     ls.origin.x = sc.origin.x
     ls.origin.y = sc.origin.y
     ls.origin.z = sc.origin.z
@@ -219,16 +260,6 @@ function FixtureModelImpl({
     ls.angle = Math.min(Math.min(p.angleDeg / 2, 80) * DEG * 1.1, Math.PI / 2 - 0.01)
   })
 
-  const handleClick = (e: ThreeEvent<MouseEvent>): void => {
-    e.stopPropagation()
-    onSelect(fixture.id, e.shiftKey)
-  }
-  const handlePress = (e: ThreeEvent<PointerEvent>): void => {
-    if (e.button !== 0) return
-    e.stopPropagation()
-    onPress?.(fixture.id, e)
-  }
-
   const [w, h, l] =
     look.head === 'can' ? [look.size[0] * 2, look.size[0] * 2, look.size[1]] : look.size
   const outline = selected ? <Outlines thickness={0.025} color={SELECTION_COLOR} /> : null
@@ -241,15 +272,7 @@ function FixtureModelImpl({
     <group
       name={stageObjectName('fixture', fixture.id)}
       position={[fixture.position.x, originY, fixture.position.z]}
-      onClick={handleClick}
-      onPointerDown={onPress ? handlePress : undefined}
-      onPointerOver={(e) => {
-        e.stopPropagation()
-        document.body.style.cursor = onPress ? 'grab' : 'pointer'
-      }}
-      onPointerOut={() => {
-        document.body.style.cursor = ''
-      }}
+      {...handlers}
     >
       {/* Base (moving heads) or clamp (static), fixed. */}
       <mesh position={[0, baseCenter, 0]} material={bodyMaterial}>

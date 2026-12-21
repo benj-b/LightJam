@@ -15,6 +15,7 @@
   --tl-movement: #4f97dc;
   --tl-zoom: #6cb874;
   --tl-strobe: #d9537f;
+  --tl-tir: #e8552b;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -447,6 +448,11 @@
   top: 15%;
   bottom: 70%;
 }
+.tl-mini-tir {
+  background: var(--tl-tir);
+  top: 20%;
+  bottom: 20%;
+}
 .tl-param-head {
   padding-left: 32px;
   font-size: 11px;
@@ -489,6 +495,9 @@
 }
 .tl-lane[data-param='strobe'] .tl-clip {
   background: var(--tl-strobe);
+}
+.tl-lane[data-param='tir'] .tl-clip {
+  background: var(--tl-tir);
 }
 .tl-clip[data-selected='true'] {
   outline: 2px solid var(--tl-select);
@@ -711,6 +720,9 @@
 }
 .tl-block-strobe {
   background: var(--tl-strobe);
+}
+.tl-block-tir {
+  background: var(--tl-tir);
 }
 .tl-block[data-selected='true'] {
   outline: 2px solid var(--tl-select);

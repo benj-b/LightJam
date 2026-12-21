@@ -20,7 +20,12 @@ const FLOOR_PIVOT_HEIGHT: Record<FixtureTypeId, number> = {
   'lyre-beam': 0.4,
   strobe: 0.19,
   blinder: 0.22,
-  'barre-led': 0.13
+  'barre-led': 0.13,
+  // Special effects: no beam; top of their floor box.
+  flammes: 0.15,
+  etincelles: 0.15,
+  co2: 0.15,
+  confettis: 0.15
 }
 
 /** Where the beam of a fixture starts, taking its mount into account. */

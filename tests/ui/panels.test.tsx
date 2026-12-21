@@ -11,7 +11,7 @@ import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { constantGrid } from '@core/time/beatGrid'
-import type { Fixture, Project, Song } from '@core/model/types'
+import type { Clip, Fixture, Project, Song } from '@core/model/types'
 import { lookFromId } from '@core/model/memberLook'
 
 function fixture(id: string, x: number): Fixture {
@@ -206,6 +206,132 @@ describe('Inspector', () => {
     expect(spy).toHaveBeenCalledWith('C1', { params: { barsPerTurn: 1, amplitude: 60, spread: 0.25 } })
   })
 
+  it('a « Tir » clip shows Hauteur, Couleurs and Ensemble / En alternance', () => {
+    const p = fullProject()
+    p.program.tracks[0].lanes.push({
+      param: 'tir', keyframes: [],
+      clips: [{ id: 'CT', effectId: 'tir', start: 0, length: 4, params: { hauteur: 3, couleurs: 'morceau', mode: 'ensemble' } }]
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'clip', id: 'CT' }])
+    render(<Inspector />)
+    expect(screen.getByText('Effet : Tir')).toBeTruthy()
+    expect(screen.getAllByRole('slider').map((s) => s.getAttribute('data-param'))).toEqual(['hauteur'])
+    expect(screen.getByRole('option', { name: 'Multicolore' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'En alternance' })).toBeTruthy()
+  })
+
+  /** A « Tir » clip `CT` on a group track over one pyro unit of each listed kind, selected. */
+  function tirClipOn(
+    kinds: Fixture['typeId'][],
+    params: Clip['params'] = { hauteur: 1.5, couleurs: 'morceau', mode: 'ensemble' }
+  ): void {
+    const p = fullProject()
+    kinds.forEach((typeId, i) => {
+      p.fixtures.push({
+        id: `P${i}`, typeId, name: `${typeId} ${i}`, role: 'pyro', position: { x: i, y: 0.2, z: 0.3 },
+        aim: { pan: 0, tilt: 90 }, mount: 'sol', dmx: { universe: 1, address: 40 + 2 * i, modeId: '1ch' }
+      })
+    })
+    p.groups.push({ id: 'GP', name: 'Pyro', fixtureIds: kinds.map((_, i) => `P${i}`) })
+    p.program.tracks.push({
+      id: 'TP', target: { kind: 'group', id: 'GP' }, expanded: true,
+      lanes: [{
+        param: 'tir', keyframes: [],
+        clips: [{ id: 'CT', effectId: 'tir', start: 0, length: 4, params }]
+      }]
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'clip', id: 'CT' }])
+    render(<Inspector />)
+  }
+  const hauteur = (): HTMLInputElement | null => document.querySelector('input[data-param="hauteur"]')
+  const couleurs = (): Element | null => document.querySelector('select[data-param="couleurs"]')
+  const mode = (): Element | null => document.querySelector('select[data-param="mode"]')
+
+  it('« Tir » on flames: Hauteur from 2 to 4 m (a 1.5 m clip shows the 2 m it fires at), no Couleurs', () => {
+    tirClipOn(['flammes', 'flammes'])
+    expect(hauteur()).not.toBeNull()
+    expect([hauteur()!.min, hauteur()!.max, hauteur()!.value]).toEqual(['2', '4', '2'])
+    expect(couleurs()).toBeNull()
+    expect(mode()).not.toBeNull()
+  })
+
+  it('« Tir » on sparks: Hauteur from 1 to 4 m', () => {
+    tirClipOn(['etincelles'])
+    expect([hauteur()!.min, hauteur()!.max, hauteur()!.value]).toEqual(['1', '4', '1.5'])
+    expect(couleurs()).toBeNull()
+  })
+
+  it('« Tir » on CO₂: only Ensemble / En alternance', () => {
+    tirClipOn(['co2'])
+    expect(hauteur()).toBeNull()
+    expect(couleurs()).toBeNull()
+    expect(mode()).not.toBeNull()
+  })
+
+  it('« Tir » on confettis: Couleurs, no Hauteur', () => {
+    tirClipOn(['confettis'])
+    expect(hauteur()).toBeNull()
+    expect(couleurs()).not.toBeNull()
+    expect(mode()).not.toBeNull()
+  })
+
+  it('a generated salvo: its « auto » marker is not shown and survives an edit', () => {
+    tirClipOn(['confettis'], { hauteur: 3, couleurs: 'morceau', mode: 'ensemble', auto: 1 })
+    expect(document.querySelector('[data-param="auto"]')).toBeNull()
+    expect(screen.queryByText('auto')).toBeNull()
+    expect(screen.getAllByRole('combobox').map((s) => s.getAttribute('data-param'))).toEqual(['couleurs', 'mode'])
+    fireEvent.change(couleurs()!, { target: { value: 'multi' } })
+    const clip = projectStore.getState().project.program.tracks.flatMap((t) => t.lanes.flatMap((l) => l.clips)).find((c) => c.id === 'CT')!
+    expect(clip.params).toEqual({ hauteur: 3, couleurs: 'multi', mode: 'ensemble', auto: 1 })
+  })
+
+  it('« Tir » on a mixed group: the union of the settings, Hauteur covering every kind', () => {
+    tirClipOn(['flammes', 'etincelles', 'confettis'])
+    expect([hauteur()!.min, hauteur()!.max]).toEqual(['1', '4'])
+    expect(couleurs()).not.toBeNull()
+    expect(mode()).not.toBeNull()
+  })
+
+  it('« Rôle »: a light fixture is not offered « Effet spécial »; a special effect has its role fixed', () => {
+    uiStore.getState().select([{ kind: 'fixture', id: 'F1' }])
+    const { unmount } = render(<Inspector />)
+    const role = screen.getByLabelText('Rôle')
+    expect(within(role).queryByRole('option', { name: 'Effet spécial' })).toBeNull()
+    expect(within(role).getByRole('option', { name: 'Mobile (wash)' })).toBeTruthy()
+    unmount()
+
+    const p = fullProject()
+    p.fixtures.push({
+      id: 'P1', typeId: 'flammes', name: 'Flammes 1', role: 'pyro', position: { x: 0, y: 0.2, z: 0.3 },
+      aim: { pan: 0, tilt: 90 }, mount: 'sol', dmx: { universe: 1, address: 40, modeId: '2ch' }
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'fixture', id: 'P1' }])
+    render(<Inspector />)
+    expect(screen.queryByLabelText('Rôle')).toBeNull()
+    expect(screen.getByText('Effet spécial')).toBeTruthy()
+  })
+
+  it('« Accroche »: a light fixture can choose it; a special effect is read-only « Au sol »', () => {
+    uiStore.getState().select([{ kind: 'fixture', id: 'F1' }])
+    const { unmount } = render(<Inspector />)
+    expect(screen.getByLabelText('Accroche')).toBeTruthy()
+    unmount()
+
+    const p = fullProject()
+    p.fixtures.push({
+      id: 'P1', typeId: 'flammes', name: 'Flammes 1', role: 'pyro', position: { x: 0, y: 0.2, z: 0.3 },
+      aim: { pan: 0, tilt: 90 }, mount: 'sol', dmx: { universe: 1, address: 40, modeId: '2ch' }
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'fixture', id: 'P1' }])
+    render(<Inspector />)
+    expect(screen.queryByLabelText('Accroche')).toBeNull()
+    expect(screen.getByText('Au sol')).toBeTruthy()
+  })
+
   it('« Régénérer l\'éclairage » asks for confirmation first', () => {
     const spy = spyStore('regenerateProgram')
     render(<Inspector />)
@@ -309,6 +435,21 @@ describe('Inspector', () => {
     expect(projectStore.getState().past.length).toBe(before + 1)
   })
 
+  it('a special effect has no « Orientation » fields', () => {
+    const p = fullProject()
+    p.fixtures.push({
+      id: 'P1', typeId: 'co2', name: 'CO₂ 1', role: 'pyro', position: { x: 0, y: 0.2, z: 0.3 },
+      aim: { pan: 0, tilt: 90 }, mount: 'sol', dmx: { universe: 1, address: 40, modeId: '1ch' }
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'fixture', id: 'P1' }])
+    render(<Inspector />)
+    expect(screen.getByText('CO₂')).toBeTruthy()
+    expect(screen.queryByText('Orientation')).toBeNull()
+    expect(screen.queryByLabelText('Rotation (°)')).toBeNull()
+    expect(screen.queryByLabelText('Inclinaison (°)')).toBeNull()
+  })
+
   it('a fixture name commits on Enter, Escape reverts', () => {
     uiStore.getState().select([{ kind: 'fixture', id: 'F1' }])
     render(<Inspector />)
@@ -336,6 +477,23 @@ describe('Library', () => {
     expect(within(dialog).getByText('Remplacer les appareils actuels ?')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remplacer' }))
     expect(projectStore.getState().project.fixtures.length).toBeGreaterThan(1)
+  })
+
+  it('Appareils: the special effects have their own « Effets spéciaux » list; « Flammes » goes on the floor', () => {
+    render(<Library tab="appareils" onTabChange={noop} />)
+    expect(screen.getByRole('heading', { name: 'Effets spéciaux' })).toBeTruthy()
+    const pyro = screen.getByRole('list', { name: 'Effets spéciaux' })
+    const labels = ['Flammes', 'Étincelles froides', 'CO₂', 'Canon à confettis']
+    for (const label of labels) expect(within(pyro).getByRole('button', { name: new RegExp(`^${label}`) })).toBeTruthy()
+    const plain = screen.getByRole('list', { name: 'Appareils' })
+    for (const label of labels) expect(within(plain).queryByRole('button', { name: new RegExp(`^${label}`) })).toBeNull()
+    expect(within(plain).getByRole('button', { name: /^Lyre spot/ })).toBeTruthy()
+
+    fireEvent.click(within(pyro).getByRole('button', { name: /^Flammes/ }))
+    const added = projectStore.getState().project.fixtures
+    expect(added).toHaveLength(1)
+    expect(added[0]).toMatchObject({ typeId: 'flammes', mount: 'sol', role: 'pyro' })
+    expect(added[0].position.y).toBeLessThan(1)
   })
 
   it('Groupe: adds members on distinct spots', () => {

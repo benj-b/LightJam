@@ -12,7 +12,12 @@ export const TYPE_PRIORITY: Record<FixtureTypeId, number> = {
   'par-led': 1,
   'barre-led': 2,
   strobe: 3,
-  blinder: 3
+  blinder: 3,
+  // Special effects have no beam (a flame light comes with their 3D rendering).
+  flammes: 4,
+  etincelles: 4,
+  co2: 4,
+  confettis: 4
 }
 
 /** What one fixture's beam asks of the light pool this frame (mutated in place). */
@@ -121,4 +126,45 @@ export function rigLevel(registry: BeamRegistry): number {
  */
 export function houseLightLevel(rig: number): number {
   return 1 - (1 - HOUSE_LIGHT.minLevel) * Math.min(1, Math.max(0, rig) / 3)
+}
+
+/**
+ * Flame lights: writes into `out` the indices of the (at most) `n` lit flames (level > 0)
+ * nearest to (`cx`, `cz`), nearest first; ties go to the lower index. Returns how many were
+ * written. Allocates nothing.
+ */
+export function pickNearestLit(
+  levels: ArrayLike<number>,
+  xs: ArrayLike<number>,
+  zs: ArrayLike<number>,
+  cx: number,
+  cz: number,
+  n: number,
+  out: Int32Array
+): number {
+  const limit = Math.min(n, out.length)
+  let count = 0
+  while (count < limit) {
+    let best = -1
+    let bestD = Infinity
+    for (let i = 0; i < levels.length; i++) {
+      if (!(levels[i] > 0)) continue
+      let taken = false
+      for (let k = 0; k < count; k++) {
+        if (out[k] === i) {
+          taken = true
+          break
+        }
+      }
+      if (taken) continue
+      const d = (xs[i] - cx) * (xs[i] - cx) + (zs[i] - cz) * (zs[i] - cz)
+      if (d < bestD) {
+        best = i
+        bestD = d
+      }
+    }
+    if (best < 0) break
+    out[count++] = best
+  }
+  return count
 }

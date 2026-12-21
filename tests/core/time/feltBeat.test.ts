@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bpmAt, constantGrid, feltBeat, feltRatioAt } from '@core/time/beatGrid'
+import { beatAtFelt, bpmAt, constantGrid, feltBeat, feltRatioAt } from '@core/time/beatGrid'
 import type { BeatGrid, TempoMarker } from '@core/model/types'
 
 function feel(id: string, atBeat: number, ratio: number): TempoMarker {
@@ -53,5 +53,15 @@ describe('bpmAt with felt tempo', () => {
     expect(bpmAt(g, 20)).toBeCloseTo(120, 3)
     expect(bpmAt(g, 40)).toBeCloseTo(60, 3)
     expect(bpmAt(g, 70)).toBeCloseTo(120, 3)
+  })
+})
+
+describe('beatAtFelt', () => {
+  it('inverts feltBeat, before, between and after feel markers (unsorted)', () => {
+    const g = withMarkers([feel('b', 40, 2), feel('a', 16, 0.5), feel('c', 60, 1)])
+    for (const b of [-3, 0, 10, 16, 20.5, 39, 40, 47.25, 60, 75]) {
+      expect(beatAtFelt(g, feltBeat(g, b))).toBeCloseTo(b, 9)
+    }
+    expect(beatAtFelt(withMarkers([]), 12.5)).toBe(12.5)
   })
 })

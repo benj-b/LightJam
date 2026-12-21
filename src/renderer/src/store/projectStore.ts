@@ -7,6 +7,7 @@ import type {
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
+import { isPyro } from '@core/effects/pyro'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { barAt, barStartBeat, feltRatioAt, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
 import { retimeProject } from '@core/time/retime'
@@ -365,14 +366,15 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           const type = FIXTURE_TYPES[typeId]
           const count = p.fixtures.filter((f) => f.typeId === typeId).length
-          const mount = position.y > 1 ? 'pont' : 'sol'
+          const mount = position.y > 1 && !isPyro(typeId) ? 'pont' : 'sol'
           p.fixtures.push({
             id,
             typeId,
             name: `${type.label} ${count + 1}`,
             role: type.defaultRole,
             position: { ...position },
-            aim: mount === 'pont' ? { pan: 0, tilt: -90 } : { pan: 0, tilt: -45 },
+            // Special effects shoot straight up (their aim is not editable).
+            aim: isPyro(typeId) ? { pan: 0, tilt: 90 } : mount === 'pont' ? { pan: 0, tilt: -90 } : { pan: 0, tilt: -45 },
             mount,
             dmx: { universe: 1, address: nextFreeAddress(p), modeId: type.dmxModes[0].id }
           })
@@ -384,6 +386,8 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const f = p.fixtures.find((x) => x.id === id)
           if (!f) return cancel()
           Object.assign(f, structuredClone(patch))
+          // Special effects stand on the floor.
+          if (isPyro(f.typeId)) f.mount = 'sol'
         })
       },
       removeFixture: (id) => {

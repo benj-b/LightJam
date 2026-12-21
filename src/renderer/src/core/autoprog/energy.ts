@@ -16,9 +16,9 @@ function meanEnergy(song: Song, start: number, end: number): number {
 /**
  * Classifies each section by its mean energy rank (ascending, ties share the lower rank):
  * class = ['basse','moyenne','haute'][floor(3 * rank / n)]. A single section, or all-equal means,
- * give 'moyenne'. Sections of kind intro / outro are forced to 'basse'.
+ * give 'moyenne'. Every kind is ranked alike (the special effects use these classes as they are).
  */
-export function sectionEnergyClasses(song: Song): Record<Id, EnergyClass> {
+export function rankedEnergyClasses(song: Song): Record<Id, EnergyClass> {
   const sections = song.sections
   const n = sections.length
   const means = sections.map((s) => meanEnergy(song, s.start, s.end))
@@ -30,8 +30,14 @@ export function sectionEnergyClasses(song: Song): Record<Id, EnergyClass> {
       const rank = means.filter((m) => m < means[i]).length
       cls = CLASSES[Math.floor((3 * rank) / n)]
     }
-    if (s.kind === 'intro' || s.kind === 'outro') cls = 'basse'
     result[s.id] = cls
   })
+  return result
+}
+
+/** `rankedEnergyClasses`, with the sections of kind intro / outro forced to 'basse'. */
+export function sectionEnergyClasses(song: Song): Record<Id, EnergyClass> {
+  const result = rankedEnergyClasses(song)
+  for (const s of song.sections) if (s.kind === 'intro' || s.kind === 'outro') result[s.id] = 'basse'
   return result
 }

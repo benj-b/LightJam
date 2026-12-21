@@ -15,10 +15,12 @@ import type {
   Section,
   SectionKind,
   Song,
+  Track,
   Vec3
 } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { EFFECTS } from '@core/effects/registry'
+import { isPyro, pyroClipSettings, type PyroKind } from '@core/effects/pyro'
 import { MOODS } from '@core/analysis/mood'
 import { GENRES } from '@core/autoprog/genres'
 import { SECOND_INSTRUMENTS } from '@core/model/memberLook'
@@ -28,7 +30,7 @@ import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { angleChanged, wrapAngle } from '@core/stage/placement'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
-import { PARAM_LABELS } from '../timeline/params'
+import { PARAM_LABELS, trackFixtureIds } from '../timeline/params'
 import { setSectionTempo, setSectionTempoLikeSong, type SectionTempoDeps } from '../timeline/sectionTempo'
 import { retrackInWorker } from '../../audio/analyzeInWorker'
 import {
@@ -98,7 +100,15 @@ function InspectorBody({
       }
       case 'clip': {
         const hit = findClip(project, item.id)
-        if (hit) return <ClipInspector key={hit.clip.id} clip={hit.clip} param={hit.param} />
+        if (hit)
+          return (
+            <ClipInspector
+              key={hit.clip.id}
+              clip={hit.clip}
+              param={hit.param}
+              pyro={pyroKinds(project, hit.track)}
+            />
+          )
         break
       }
       case 'section': {
@@ -128,13 +138,23 @@ function InspectorBody({
   return <SongInspector song={project.song} />
 }
 
-function findClip(project: Project, id: string): { clip: Clip; param: ParamId } | null {
+function findClip(project: Project, id: string): { clip: Clip; param: ParamId; track: Track } | null {
   for (const t of project.program.tracks)
     for (const lane of t.lanes) {
       const clip = lane.clips.find((c) => c.id === id)
-      if (clip) return { clip, param: lane.param }
+      if (clip) return { clip, param: lane.param, track: t }
     }
   return null
+}
+
+/** Special-effect kinds a track drives (its fixture, or the members of its group). */
+function pyroKinds(project: Project, track: Track): PyroKind[] {
+  const kinds: PyroKind[] = []
+  for (const id of trackFixtureIds(project, track)) {
+    const f = project.fixtures.find((x) => x.id === id)
+    if (f && isPyro(f.typeId) && !kinds.includes(f.typeId)) kinds.push(f.typeId)
+  }
+  return kinds
 }
 
 function PositionFields({
@@ -174,6 +194,9 @@ function PositionFields({
   )
 }
 
+/** Roles a light fixture can take (« Effet spécial » is for special effects only). */
+const LIGHT_ROLES = entries(ROLE_LABELS).filter(([role]) => role !== 'pyro')
+
 function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element {
   const update = (patch: Partial<Fixture>): void =>
     projectStore.getState().updateFixture(fixture.id, patch)
@@ -185,37 +208,58 @@ function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element 
         <span className="pn-label">Type</span>
         <span>{FIXTURE_TYPES[fixture.typeId].label}</span>
       </div>
-      <SelectField<FixtureRole>
-        label="Rôle"
-        value={fixture.role}
-        options={entries(ROLE_LABELS)}
-        onChange={(role) => update({ role })}
-      />
+      {isPyro(fixture.typeId) ? (
+        // A special effect is only ever a special effect.
+        <div className="pn-field">
+          <span className="pn-label">Rôle</span>
+          <span>{ROLE_LABELS.pyro}</span>
+        </div>
+      ) : (
+        <SelectField<FixtureRole>
+          label="Rôle"
+          value={fixture.role}
+          options={LIGHT_ROLES}
+          onChange={(role) => update({ role })}
+        />
+      )}
       <h3 className="pn-heading">Position</h3>
       <PositionFields position={fixture.position} onCommit={(position) => update({ position })} />
-      <h3 className="pn-heading">Orientation</h3>
-      <NumberField
-        label="Rotation (°)"
-        value={fixture.aim.pan}
-        min={-360}
-        max={360}
-        decimals={0}
-        onCommit={(pan) => update({ aim: { ...fixture.aim, pan } })}
-      />
-      <NumberField
-        label="Inclinaison (°)"
-        value={fixture.aim.tilt}
-        min={-90}
-        max={90}
-        decimals={0}
-        onCommit={(tilt) => update({ aim: { ...fixture.aim, tilt } })}
-      />
-      <SelectField
-        label="Accroche"
-        value={fixture.mount}
-        options={entries(MOUNT_LABELS)}
-        onChange={(mount) => update({ mount })}
-      />
+      {/* Special effects shoot straight up: nothing to aim. */}
+      {!isPyro(fixture.typeId) && (
+        <>
+          <h3 className="pn-heading">Orientation</h3>
+          <NumberField
+            label="Rotation (°)"
+            value={fixture.aim.pan}
+            min={-360}
+            max={360}
+            decimals={0}
+            onCommit={(pan) => update({ aim: { ...fixture.aim, pan } })}
+          />
+          <NumberField
+            label="Inclinaison (°)"
+            value={fixture.aim.tilt}
+            min={-90}
+            max={90}
+            decimals={0}
+            onCommit={(tilt) => update({ aim: { ...fixture.aim, tilt } })}
+          />
+        </>
+      )}
+      {isPyro(fixture.typeId) ? (
+        // Special effects stand on the floor, never on a truss.
+        <div className="pn-field">
+          <span className="pn-label">Accroche</span>
+          <span>{MOUNT_LABELS.sol}</span>
+        </div>
+      ) : (
+        <SelectField
+          label="Accroche"
+          value={fixture.mount}
+          options={entries(MOUNT_LABELS)}
+          onChange={(mount) => update({ mount })}
+        />
+      )}
       <h3 className="pn-heading">Adresse DMX</h3>
       <NumberField
         label="Univers"
@@ -408,6 +452,7 @@ const SLIDERS: Record<string, SliderSpec> = {
   barsPerSweep: { label: 'Mesures par balayage', min: 0.25, max: 8, step: 0.25, format: bars },
   bars: { label: 'Mesures par croisement', min: 0.25, max: 8, step: 0.25, format: bars },
   hz: { label: 'Fréquence', min: 0, max: 25, step: 0.5, format: (v) => `${formatNumber(v, 1)} Hz` },
+  hauteur: { label: 'Hauteur', min: 1, max: 4, step: 0.5, format: (v) => `${formatNumber(v, 1)} m` },
   beatsPerStep: {
     label: 'Temps par pas',
     min: 0.25,
@@ -430,6 +475,20 @@ const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
       ['g-d', 'Gauche → droite'],
       ['d-g', 'Droite → gauche']
     ]
+  },
+  couleurs: {
+    label: 'Couleurs',
+    options: [
+      ['morceau', 'Couleur du morceau'],
+      ['multi', 'Multicolore']
+    ]
+  },
+  mode: {
+    label: 'Tir',
+    options: [
+      ['ensemble', 'Ensemble'],
+      ['alternance', 'En alternance']
+    ]
   }
 }
 
@@ -437,7 +496,16 @@ function isRGB(v: unknown): v is RGB {
   return typeof v === 'object' && v !== null && 'r' in v && 'g' in v && 'b' in v
 }
 
-function ClipInspector({ clip, param }: { clip: Clip; param: ParamId }): React.JSX.Element {
+/** `pyro`: special-effect kinds driven by the clip's track (they choose the « Tir » settings). */
+function ClipInspector({
+  clip,
+  param,
+  pyro
+}: {
+  clip: Clip
+  param: ParamId
+  pyro: PyroKind[]
+}): React.JSX.Element {
   const fx = Object.prototype.hasOwnProperty.call(EFFECTS, clip.effectId)
     ? EFFECTS[clip.effectId]
     : undefined
@@ -449,7 +517,9 @@ function ClipInspector({ clip, param }: { clip: Clip; param: ParamId }): React.J
       </div>
     )
   }
-  const keys = Object.keys(fx.defaults)
+  // « Tir »: only the settings of the targeted kinds, the height within their range.
+  const tir = clip.effectId === 'tir' ? pyroClipSettings(pyro) : null
+  const keys = tir ? tir.keys.filter((k) => k in fx.defaults) : Object.keys(fx.defaults)
   const set = (key: string, value: Clip['params'][string]): void =>
     projectStore.getState().updateClip(clip.id, { params: { ...clip.params, [key]: value } })
 
@@ -462,8 +532,13 @@ function ClipInspector({ clip, param }: { clip: Clip; param: ParamId }): React.J
         const def = fx.defaults[key]
         const value = clip.params[key] ?? def
         if (typeof def === 'number') {
-          const n = typeof value === 'number' ? value : def
-          const spec = SLIDERS[key]
+          let n = typeof value === 'number' ? value : def
+          let spec: SliderSpec | undefined = SLIDERS[key]
+          if (spec && key === 'hauteur' && tir?.height) {
+            // Show the height the shot fires at (clamped to the kinds' range).
+            spec = { ...spec, ...tir.height }
+            n = Math.min(spec.max, Math.max(spec.min, n))
+          }
           if (spec)
             return (
               <SliderField

@@ -1,3 +1,4 @@
+import { isPyro, type PyroKind } from '../effects/pyro'
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
 import { newId } from '../model/ids'
@@ -21,6 +22,7 @@ import { barAt, barStartBeat, beatsPerBarAt, feltBeat } from '../time/beatGrid'
 import { aimAt, DOUCHE_AIM_HEIGHT, SEATED_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
 import { sectionEnergyClasses, type EnergyClass } from './energy'
 import { paletteFor, type Palette } from './palette'
+import { pyroClips } from './pyro'
 import { hashString, mixSeeds, seeded } from './random'
 import {
   accentBefore,
@@ -96,7 +98,9 @@ export const RULES: Record<FixtureRole, Record<EnergyClass, RuleCell>> = {
       clips: [{ effectId: 'pulsation-temps', params: () => ({}) }, color('peak')],
       freeLevel: 0.8
     }
-  }
+  },
+  // Special effects: never by these rules (their shots are added separately).
+  pyro: { basse: NONE, moyenne: NONE, haute: NONE }
 }
 
 function mobileBeam(): Record<EnergyClass, RuleCell> {
@@ -187,13 +191,19 @@ function lastBarStart(grid: BeatGrid, section: Section): Beat | null {
 // ---------------------------------------------------------------------------------------------
 // Tracks.
 
-const LANE_ORDER: ParamId[] = ['intensity', 'color', 'colorTemp', 'movement', 'zoom', 'strobe']
+const LANE_ORDER: ParamId[] = ['intensity', 'color', 'colorTemp', 'movement', 'zoom', 'strobe', 'tir']
 
 interface Plan {
   track: Track
   role: FixtureRole
-  /** Gets the rules of its role (group tracks and fixtures outside any group). */
+  /**
+   * Gets the rules of its role (group tracks and fixtures outside any group), and one random draw
+   * per phrase. Never a special effect's track: adding special effects leaves the other lights as
+   * they are.
+   */
   regular: boolean
+  /** Set on the track of special effects (keyed on its first fixture's type): gets their shots. */
+  pyro?: PyroKind
   /** Set on a fixture's own track. */
   fixture?: Fixture
 }
@@ -346,7 +356,8 @@ export function generateProgram(project: Project): Program {
     plans.push({
       track: { id: newId(), target: { kind: 'group', id: group.id }, lanes: makeLanes(members), expanded: false },
       role: members[0].role,
-      regular: true
+      regular: !isPyro(members[0].typeId),
+      pyro: pyroKind(members[0])
     })
   }
   for (const f of project.fixtures) {
@@ -355,7 +366,8 @@ export function generateProgram(project: Project): Program {
     plans.push({
       track: { id: newId(), target: { kind: 'fixture', id: f.id }, lanes: makeLanes([f]), expanded: false },
       role: f.role,
-      regular: orphan,
+      regular: orphan && !isPyro(f.typeId),
+      pyro: orphan ? pyroKind(f) : undefined,
       fixture: f
     })
   }
@@ -462,5 +474,28 @@ export function generateProgram(project: Project): Program {
 
   const sectionStarts = new Set(sections.map((s) => s.start))
   for (const plan of plans) for (const lane of plan.track.lanes) mergeLane(lane, sectionStarts)
+
+  // Special effects, after the regular rules: the shots of each track's kind on its « Tir » lane.
+  if (plans.some((p) => p.pyro)) {
+    const shots = pyroClips(song)
+    for (const plan of plans) {
+      const lane = plan.track.lanes.find((l) => l.param === 'tir')
+      if (!plan.pyro || !lane) continue
+      for (const c of shots) {
+        if (c.kind !== plan.pyro) continue
+        lane.clips.push({
+          id: newId(),
+          effectId: 'tir',
+          start: c.start,
+          length: c.length,
+          params: { ...c.params }
+        })
+      }
+    }
+  }
   return { tracks: plans.map((p) => p.track) }
+}
+
+function pyroKind(f: Fixture): PyroKind | undefined {
+  return isPyro(f.typeId) ? f.typeId : undefined
 }

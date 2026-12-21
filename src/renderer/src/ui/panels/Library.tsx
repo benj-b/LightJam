@@ -4,6 +4,7 @@ import { VENUE_PRESETS } from '@core/model/defaults'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
 import { EFFECTS } from '@core/effects/registry'
+import { isPyro } from '@core/effects/pyro'
 import { newId } from '@core/model/ids'
 import { randomLook } from '@core/model/memberLook'
 import { mulberry32 } from '@core/anim/dance'
@@ -210,6 +211,8 @@ function BandTab(): React.JSX.Element {
 
 const KIT_LEVELS: KitLevel[] = ['debutant', 'intermediaire', 'pro']
 const TYPE_IDS = Object.keys(FIXTURE_TYPES) as FixtureTypeId[]
+const LIGHT_TYPE_IDS = TYPE_IDS.filter((id) => !isPyro(id))
+const PYRO_TYPE_IDS = TYPE_IDS.filter(isPyro)
 
 /** « 4 PAR LED · 2 Wash LED » */
 function kitSummary(level: KitLevel, stage: Stage): string {
@@ -259,16 +262,9 @@ function FixturesTab(): React.JSX.Element {
       ))}
       <h3 className="pn-heading">Appareils</h3>
       <p className="pn-hint">Clique sur un appareil pour l&apos;ajouter au centre de la scène.</p>
-      <ul className="pn-list">
-        {TYPE_IDS.map((id) => (
-          <li key={id}>
-            <button type="button" className="pn-list-main" onClick={() => addType(id)}>
-              <span>{FIXTURE_TYPES[id].label}</span>
-              <span className="pn-dim"> · {hangs(id) ? 'au pont' : 'au sol'}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <TypeList label="Appareils" ids={LIGHT_TYPE_IDS} onAdd={addType} />
+      <h3 className="pn-heading">Effets spéciaux</h3>
+      <TypeList label="Effets spéciaux" ids={PYRO_TYPE_IDS} onAdd={addType} />
       {confirmKit && (
         <ConfirmDialog
           message="Remplacer les appareils actuels ?"
@@ -282,6 +278,29 @@ function FixturesTab(): React.JSX.Element {
         />
       )}
     </div>
+  )
+}
+
+function TypeList({
+  label,
+  ids,
+  onAdd
+}: {
+  label: string
+  ids: FixtureTypeId[]
+  onAdd(id: FixtureTypeId): void
+}): React.JSX.Element {
+  return (
+    <ul className="pn-list" aria-label={label}>
+      {ids.map((id) => (
+        <li key={id}>
+          <button type="button" className="pn-list-main" onClick={() => onAdd(id)}>
+            <span>{FIXTURE_TYPES[id].label}</span>
+            <span className="pn-dim"> · {hangs(id) ? 'au pont' : 'au sol'}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 

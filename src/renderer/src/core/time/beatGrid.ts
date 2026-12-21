@@ -117,8 +117,8 @@ export function snapBeat(grid: BeatGrid, beat: Beat, mode: 'off' | 'beat' | 'bar
   }
 }
 
-/** Feel markers (half-time / double-time) sorted by position; `tempo` markers do not count. */
-function feelMarkers(grid: BeatGrid): TempoMarker[] {
+/** Feel markers (half-time / double-time) sorted by position (a new array); `tempo` markers do not count. */
+export function feelMarkers(grid: BeatGrid): TempoMarker[] {
   return grid.tempoMarkers.filter((m) => m.kind === 'feel').sort((a, b) => a.atBeat - b.atBeat)
 }
 
@@ -138,12 +138,39 @@ export function feltRatioAt(grid: BeatGrid, beat: Beat): number {
  * included). The grid itself is untouched.
  */
 export function feltBeat(grid: BeatGrid, beat: Beat): number {
-  const markers = feelMarkers(grid)
+  return feltBeatWith(feelMarkers(grid), beat)
+}
+
+/** `feltBeat` given the grid's sorted feel markers (`feelMarkers`); allocates nothing. */
+export function feltBeatWith(markers: readonly TempoMarker[], beat: Beat): number {
   let felt = beat
   for (let i = 0; i < markers.length && markers[i].atBeat < beat; i++) {
     const to = i + 1 < markers.length ? Math.min(beat, markers[i + 1].atBeat) : beat
     felt += (to - markers[i].atBeat) * (markers[i].ratio - 1)
   }
+  return felt
+}
+
+/** Inverse of `feltBeat`: the grid beat whose felt position is `felt` (feel ratios are positive). */
+export function beatAtFelt(grid: BeatGrid, felt: number): Beat {
+  return beatAtFeltWith(feelMarkers(grid), felt)
+}
+
+/** `beatAtFelt` given the grid's sorted feel markers (`feelMarkers`); allocates nothing. */
+export function beatAtFeltWith(markers: readonly TempoMarker[], felt: number): Beat {
+  if (markers.length === 0 || felt <= markers[0].atBeat) return felt
+  // Felt position of each marker, walking the segments in order.
+  let at = markers[0].atBeat
+  let f = at
+  for (let i = 0; i < markers.length; i++) {
+    const ratio = markers[i].ratio
+    const next = i + 1 < markers.length ? markers[i + 1].atBeat : Infinity
+    const fNext = f + (next - at) * ratio
+    if (felt <= fNext) return at + (felt - f) / ratio
+    at = next
+    f = fNext
+  }
+  /* unreachable: the last segment is infinite */
   return felt
 }
 

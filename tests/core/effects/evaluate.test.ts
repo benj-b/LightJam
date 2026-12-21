@@ -354,3 +354,55 @@ describe('felt tempo', () => {
     expect(evaluateFixtureState(p, f, 12).intensity).toBeCloseTo(0.5)
   })
 })
+
+describe('tir (special effects)', () => {
+  /** `n` flame units in group `G`; the first one also has its own track `own`. */
+  function pyro(n: number): { p: Project; ids: string[] } {
+    const p = createEmptyProject('t')
+    p.fixtures = Array.from({ length: n }, (_, i) => ({
+      id: `P${i}`, typeId: 'flammes' as const, name: `Flammes ${i}`, role: 'pyro' as const,
+      position: { x: i, y: 0.2, z: 0.3 }, aim: { pan: 0, tilt: 90 }, mount: 'sol' as const,
+      dmx: { universe: 1, address: 1 + 2 * i, modeId: '2ch' }
+    }))
+    p.groups = [{ id: 'G', name: 'Flammes', fixtureIds: p.fixtures.map((f) => f.id) }]
+    return { p, ids: p.fixtures.map((f) => f.id) }
+  }
+
+  it('is in the registry, on the « Tir » lane, with its settings', () => {
+    expect(EFFECTS.tir).toMatchObject({ id: 'tir', label: 'Tir', param: 'tir' })
+    expect(EFFECTS.tir.defaults).toEqual({ hauteur: 3, couleurs: 'morceau', mode: 'ensemble' })
+  })
+
+  it('« Ensemble »: 1 inside the clip, 0 outside', () => {
+    const { p, ids } = pyro(1)
+    p.program.tracks = [track('fixture', ids[0], [lane('tir', [clip('tir', 4, 4, { mode: 'ensemble' })])])]
+    expect(evaluateFixtureState(p, ids[0], 3.9).tir).toBe(0)
+    expect(evaluateFixtureState(p, ids[0], 4).tir).toBe(1)
+    expect(evaluateFixtureState(p, ids[0], 7.9).tir).toBe(1)
+    expect(evaluateFixtureState(p, ids[0], 8).tir).toBe(0)
+  })
+
+  it('« En alternance » on a group of 3: fixture 1 fires on [1, 1.5) and [4, 4.5) felt beats from the clip start', () => {
+    const { p, ids } = pyro(3)
+    p.program.tracks = [track('group', 'G', [lane('tir', [clip('tir', 2, 8, { mode: 'alternance' })])])]
+    const at = (id: string, t: number): number => evaluateFixtureState(p, id, 2 + t).tir
+    expect(at(ids[1], 0)).toBe(0)
+    expect(at(ids[1], 0.5)).toBe(0)
+    expect(at(ids[1], 1)).toBe(1)
+    expect(at(ids[1], 1.4)).toBe(1)
+    expect(at(ids[1], 1.5)).toBe(0)
+    expect(at(ids[1], 2.2)).toBe(0)
+    expect(at(ids[1], 4.2)).toBe(1)
+    expect(at(ids[1], 4.6)).toBe(0)
+    expect(at(ids[0], 0.2)).toBe(1)
+    expect(at(ids[2], 2.2)).toBe(1)
+  })
+
+  it('the other fixtures read 0 and a pyro fixture keeps no light', () => {
+    const p = makeProject()
+    expect(evaluateFixtureState(p, p.fixtures[0].id, 1).tir).toBe(0)
+    const { p: q, ids } = pyro(1)
+    q.program.tracks = [track('fixture', ids[0], [lane('tir', [clip('tir', 0, 4)])])]
+    expect(evaluateFixtureState(q, ids[0], 1)).toMatchObject({ tir: 1, intensity: 0 })
+  })
+})

@@ -119,7 +119,8 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
     pan: aim.pan,
     tilt: aim.tilt,
     zoom: (beam.min + beam.max) / 2,
-    strobeHz: 0
+    strobeHz: 0,
+    tir: 0
   }
   if (!fixture) return state
 
@@ -151,5 +152,7 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
   if (typeof zoom === 'number') state.zoom = zoom
   const strobe = resolve(project, sources, 'strobe', beat, null)
   if (typeof strobe === 'number') state.strobeHz = strobe
+  const tir = resolve(project, sources, 'tir', beat, null)
+  if (typeof tir === 'number') state.tir = tir
   return state
 }
