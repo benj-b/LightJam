@@ -31,6 +31,42 @@ export const PYRO_HEIGHT_RANGE: Record<PyroKind, { min: number; max: number }> =
   confettis: { min: 1, max: 4 }
 }
 
+/** Clip settings that apply to each kind (« Ensemble / En alternance » applies to all). */
+const PYRO_SETTINGS: Record<PyroKind, ('hauteur' | 'couleurs')[]> = {
+  flammes: ['hauteur'],
+  etincelles: ['hauteur'],
+  co2: [],
+  confettis: ['couleurs']
+}
+const ALL_KINDS: PyroKind[] = ['flammes', 'etincelles', 'co2', 'confettis']
+
+/**
+ * Settings of a `tir` clip whose track drives `kinds`: the union of their settings (in the
+ * order hauteur, couleurs, mode) and a « Hauteur » range covering every kind that has one
+ * (null without). A track without any special effect gets every setting.
+ */
+export function pyroClipSettings(kinds: PyroKind[]): {
+  keys: string[]
+  height: { min: number; max: number } | null
+} {
+  const used = kinds.length > 0 ? kinds : ALL_KINDS
+  let height: { min: number; max: number } | null = null
+  let couleurs = false
+  for (const kind of used) {
+    if (PYRO_SETTINGS[kind].includes('couleurs')) couleurs = true
+    if (!PYRO_SETTINGS[kind].includes('hauteur')) continue
+    const r = PYRO_HEIGHT_RANGE[kind]
+    height = height
+      ? { min: Math.min(height.min, r.min), max: Math.max(height.max, r.max) }
+      : { min: r.min, max: r.max }
+  }
+  const keys: string[] = []
+  if (height) keys.push('hauteur')
+  if (couleurs) keys.push('couleurs')
+  keys.push('mode')
+  return { keys, height }
+}
+
 export interface PyroShot {
   /** Seconds since the shot started (≥ 0), song time. */
   since: number

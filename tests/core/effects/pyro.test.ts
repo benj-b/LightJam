@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPyro, PYRO_TAIL_SEC, pyroShotsAt, type PyroShot } from '@core/effects/pyro'
+import { isPyro, pyroClipSettings, PYRO_TAIL_SEC, pyroShotsAt, type PyroShot } from '@core/effects/pyro'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Clip, Fixture, FixtureTypeId, Project, Song, TempoMarker } from '@core/model/types'
@@ -101,6 +101,36 @@ describe('pyroShotsAt', () => {
     expect(shots(single('confettis', [tir('C', 0, 1, { couleurs: 'multi' })]), 'F', 0.5)[0].colors).toBe('multi')
   })
 
+  it('clamps `hauteur` to the range of the kind (flammes 2–4 m, étincelles 1–4 m)', () => {
+    const height = (typeId: FixtureTypeId, hauteur: number): number =>
+      shots(single(typeId, [tir('C', 0, 4, { hauteur })]), 'F', 1)[0].height
+    expect(height('flammes', 1)).toBe(2)
+    expect(height('flammes', 1.5)).toBe(2)
+    expect(height('flammes', 9)).toBe(4)
+    expect(height('etincelles', 0.5)).toBe(1)
+    expect(height('etincelles', 1.5)).toBe(1.5)
+    expect(height('etincelles', 9)).toBe(4)
+  })
+
+  it('confettis « En alternance »: one salvo per cannon, at its first slot, never a second one', () => {
+    const p = grouped('confettis', 3, [tir('C', 0, 12, { mode: 'alternance' })])
+    expect(shots(p, 'F1', 0.5)).toEqual([])
+    const first = shots(p, 'F1', 1.5)
+    expect(first).toHaveLength(1)
+    expect(first[0].since).toBeCloseTo(0.25)
+    expect(first[0].length).toBe(0)
+    // Its next slot (felt beat 4) brings no second salvo: still the first one, falling.
+    const later = shots(p, 'F1', 4.5)
+    expect(later).toHaveLength(1)
+    expect(later[0].since).toBeCloseTo(1.75)
+    expect(later[0].seed).toBe(first[0].seed)
+    expect(shots(p, 'F0', 0.25)).toHaveLength(1)
+    expect(shots(p, 'F2', 2.25)[0].since).toBeCloseTo(0.125)
+    // 8 s after its salvo the cannon shows nothing, though the clip still has slots for it.
+    expect(shots(p, 'F1', 16.9)).toHaveLength(1)
+    expect(shots(p, 'F1', 17)).toEqual([])
+  })
+
   it('is deterministic and reuses `out` (same array, cleared first)', () => {
     const p = single('co2', [tir('C', 8, 2)])
     expect(shots(p, 'F', 9)).toEqual(shots(p, 'F', 9))
@@ -167,5 +197,27 @@ describe('pyroShotsAt', () => {
     q.fixtures[0].typeId = 'par-led'
     expect(shots(q, 'F', 9)).toEqual([])
     expect(shots(q, 'absent', 9)).toEqual([])
+  })
+})
+
+describe('pyroClipSettings', () => {
+  it('per kind: flammes Hauteur 2–4 m, étincelles Hauteur 1–4 m, CO₂ the mode only, confettis Couleurs', () => {
+    expect(pyroClipSettings(['flammes'])).toEqual({ keys: ['hauteur', 'mode'], height: { min: 2, max: 4 } })
+    expect(pyroClipSettings(['etincelles'])).toEqual({ keys: ['hauteur', 'mode'], height: { min: 1, max: 4 } })
+    expect(pyroClipSettings(['co2'])).toEqual({ keys: ['mode'], height: null })
+    expect(pyroClipSettings(['confettis'])).toEqual({ keys: ['couleurs', 'mode'], height: null })
+  })
+
+  it('a group of several kinds gets the union, with a Hauteur range covering them all', () => {
+    expect(pyroClipSettings(['flammes', 'etincelles', 'flammes'])).toEqual({
+      keys: ['hauteur', 'mode'], height: { min: 1, max: 4 }
+    })
+    expect(pyroClipSettings(['co2', 'confettis', 'flammes'])).toEqual({
+      keys: ['hauteur', 'couleurs', 'mode'], height: { min: 2, max: 4 }
+    })
+  })
+
+  it('without any special effect on the track, every setting is shown', () => {
+    expect(pyroClipSettings([])).toEqual({ keys: ['hauteur', 'couleurs', 'mode'], height: { min: 1, max: 4 } })
   })
 })
