@@ -44,7 +44,7 @@ describe('migration v1 → v2', () => {
     const raw = v1()
     const p = migrate(structuredClone(raw))
     const song = p.song!
-    expect(p.schemaVersion).toBe(2)
+    expect(p.schemaVersion).toBe(3)
     expect(song.genre).toBe('autre')
     expect(song.mainColor).toEqual(suggestedMainColor('autre', 'sombre'))
     expect(song.mainColorCustom).toBe(false)

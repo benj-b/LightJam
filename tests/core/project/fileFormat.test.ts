@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { lookFromId } from '@core/model/memberLook'
 import { zipSync, strToU8 } from 'fflate'
 import { createEmptyProject } from '@core/model/defaults'
 import type { Project } from '@core/model/types'
@@ -13,7 +14,7 @@ import { newSongProjectFromRig } from '@core/project/reuseRig'
 
 function sampleProject(): Project {
   const p = createEmptyProject('Démo')
-  p.members = [{ id: 'm1', name: 'Chanteuse' } as never]
+  p.members = [{ id: 'm1', name: 'Chanteuse', sings: false, second: null, look: lookFromId('m1') } as never]
   p.fixtures = [{ id: 'f1', name: 'Par 1' } as never]
   p.groups = [{ id: 'g1', name: 'Face', fixtureIds: ['f1'] } as never]
   return p
@@ -69,8 +70,8 @@ describe('fileFormat', () => {
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8('{"a":1}') })), 'corrompu')
   })
 
-  it('rejects schemaVersion 3 as version-future', () => {
-    const raw = { ...sampleProject(), schemaVersion: 3 }
+  it('rejects schemaVersion 4 as version-future', () => {
+    const raw = { ...sampleProject(), schemaVersion: 4 }
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(raw)) })), 'version-future')
   })
 
@@ -212,7 +213,7 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
   })
 
   it('reports a newer version before a missing audio', () => {
-    const r = { ...raw(), schemaVersion: 3, song: song() }
+    const r = { ...raw(), schemaVersion: 4, song: song() }
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(r)) })), 'version-future')
   })
 })

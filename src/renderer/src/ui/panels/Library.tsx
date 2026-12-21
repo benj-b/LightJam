@@ -5,13 +5,15 @@ import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, suggestKitLevel, type KitLevel } from '@core/fixtures/kits'
 import { EFFECTS } from '@core/effects/registry'
 import { newId } from '@core/model/ids'
+import { randomLook } from '@core/model/memberLook'
+import { mulberry32 } from '@core/anim/dance'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
 import { KIT_LABELS } from '../dialogs/KitProposal'
 import { PARAM_LABELS, PARAM_ORDER } from '../timeline/params'
 import { writeEffectDrag } from '../effectDrag'
 import { ConfirmDialog, NumberField, SelectField, SliderField } from './fields'
-import { DECOR_LABELS, INSTRUMENT_LABELS, INSTRUMENT_TAGS, VENUE_LABELS } from './labels'
+import { DECOR_LABELS, INSTRUMENT_LABELS, VENUE_LABELS, memberTag } from './labels'
 import { fixtureDropPosition, hangs, memberSlot } from './placement'
 import './panels.css'
 
@@ -136,7 +138,10 @@ function BandTab(): React.JSX.Element {
       name: name.trim() || INSTRUMENT_LABELS[instrument],
       instrument,
       position: memberSlot(st.project.stage, st.project.members, instrument),
-      rotationY: 0
+      rotationY: 0,
+      sings: false,
+      second: null,
+      look: randomLook(mulberry32(Math.floor(Math.random() * 0x100000000)), st.project.song?.genre ?? null)
     })
     setName('')
     uiStore.getState().select([{ kind: 'member', id }])
@@ -176,8 +181,13 @@ function BandTab(): React.JSX.Element {
                 onClick={() => uiStore.getState().select([{ kind: 'member', id: m.id }])}
               >
                 <span className="pn-tag" aria-hidden="true">
-                  {INSTRUMENT_TAGS[m.instrument]}
+                  {memberTag(m)}
                 </span>
+                {m.sings && m.instrument !== 'chant' && (
+                  <span className="pn-sing" role="img" aria-label="chante">
+                    ♪
+                  </span>
+                )}
                 <span>{m.name}</span>
                 <span className="pn-dim"> · {INSTRUMENT_LABELS[m.instrument]}</span>
               </button>

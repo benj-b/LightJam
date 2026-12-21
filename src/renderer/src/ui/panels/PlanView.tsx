@@ -4,7 +4,7 @@ import { evaluateFixtureState } from '@core/effects/evaluate'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { startDrag } from '../timeline/context'
-import { INSTRUMENT_LABELS, INSTRUMENT_TAGS } from './labels'
+import { INSTRUMENT_LABELS, memberTag } from './labels'
 import { nextGroupName } from './placement'
 import { clampToStage, snap5cm } from '@core/stage/placement'
 import './panels.css'
@@ -212,7 +212,7 @@ export function PlanView(): React.JSX.Element {
               transform={`translate(${m.position.x + o.dx} ${m.position.z + o.dz})`}
               onPointerDown={(e) => press(e, 'member', m)}
             >
-              <title>{`${m.name} (${INSTRUMENT_LABELS[m.instrument]})`}</title>
+              <title>{`${m.name} (${INSTRUMENT_LABELS[m.instrument]}${m.second ? ` + ${INSTRUMENT_LABELS[m.second.instrument]}` : ''}${m.sings && m.instrument !== 'chant' ? ', chante' : ''})`}</title>
               {selected && (
                 <rect
                   className="pn-plan-ring"
@@ -224,9 +224,19 @@ export function PlanView(): React.JSX.Element {
                 />
               )}
               <rect x={-0.35} y={-0.35} width={0.7} height={0.7} rx={0.14} />
-              <text className="pn-plan-tag" y={0.11} textAnchor="middle">
-                {INSTRUMENT_TAGS[m.instrument]}
+              <text
+                className="pn-plan-tag"
+                y={0.11}
+                textAnchor="middle"
+                fontSize={m.second ? 0.22 : undefined}
+              >
+                {memberTag(m)}
               </text>
+              {m.sings && m.instrument !== 'chant' && (
+                <text className="pn-plan-sing" x={0.3} y={-0.2} textAnchor="middle">
+                  ♪
+                </text>
+              )}
               <text className="pn-plan-name" y={0.7} textAnchor="middle">
                 {m.name}
               </text>

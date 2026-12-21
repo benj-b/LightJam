@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Fixture, Member } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
+import { lookFromId } from '@core/model/memberLook'
 import {
   sameFixtureLook,
   sameMemberLook,
@@ -22,7 +23,10 @@ const member: Member = {
   name: 'Ana',
   instrument: 'chant',
   position: { x: 0, y: 0, z: -1 },
-  rotationY: 0
+  rotationY: 0,
+  sings: false,
+  second: null,
+  look: lookFromId('m1')
 }
 
 describe('sameFixtureLook', () => {
@@ -51,6 +55,34 @@ describe('sameMemberLook', () => {
     expect(sameMemberLook(member, { ...member, rotationY: 1 })).toBe(false)
     expect(sameMemberLook(member, { ...member, instrument: 'basse' })).toBe(false)
     expect(sameMemberLook(member, { ...member, position: { x: 0, y: 0, z: -2 } })).toBe(false)
+  })
+
+  it('is true for a structurally equal copy of look, sings and second', () => {
+    const withSecond: Member = {
+      ...member,
+      sings: true,
+      second: { instrument: 'clavier', side: 'gauche' }
+    }
+    expect(sameMemberLook(withSecond, structuredClone(withSecond))).toBe(true)
+  })
+
+  it('detects look, « chante aussi » and second-instrument changes', () => {
+    const base: Member = { ...member, second: { instrument: 'clavier', side: 'gauche' } }
+    expect(sameMemberLook(base, { ...base, look: { ...base.look, hair: 'long' } })).toBe(false)
+    expect(
+      sameMemberLook(base, {
+        ...base,
+        look: { ...base.look, guitar: { ...base.look.guitar, finish: 'noir' } }
+      })
+    ).toBe(false)
+    expect(sameMemberLook(base, { ...base, sings: true })).toBe(false)
+    expect(sameMemberLook(base, { ...base, second: null })).toBe(false)
+    expect(
+      sameMemberLook(base, { ...base, second: { instrument: 'clavier', side: 'droite' } })
+    ).toBe(false)
+    expect(sameMemberLook(base, { ...base, second: { instrument: 'basse', side: 'gauche' } })).toBe(
+      false
+    )
   })
 })
 

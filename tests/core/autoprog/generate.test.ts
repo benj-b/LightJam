@@ -7,6 +7,7 @@ import { evaluateFixtureState } from '@core/effects/evaluate'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { constantGrid, setMeterFrom } from '@core/time/beatGrid'
 import { createEmptyProject } from '@core/model/defaults'
+import { lookFromId } from '@core/model/memberLook'
 import type {
   Clip, Fixture, FixtureRole, GenreId, Instrument, Member, ParamId, Program, Project, RGB, Section,
   SectionKind, Song, Vec3
@@ -71,7 +72,7 @@ function typedSong(spec: [SectionKind, number][], genre: GenreId = 'autre', main
 }
 
 function member(name: string, instrument: Instrument, position: Vec3): Member {
-  return { id: name, name, instrument, position, rotationY: 0 }
+  return { id: name, name, instrument, position, rotationY: 0, sings: false, second: null, look: lookFromId('x') }
 }
 
 const SINGER = member('Chant', 'chant', { x: 0.5, y: 0, z: -2.1 })
@@ -294,6 +295,24 @@ describe('generateProgram — typed sections', () => {
     expect(DOUCHE_AIM_HEIGHT).toBeCloseTo(1.7, 1)
   })
 
+  it('silence: a member who sings also gets the douche when no member is « Chant »', () => {
+    const keys = { ...member('Clavier', 'clavier', { x: 1, y: 0, z: -3 }), sings: true }
+    const p = withProgram(typedProject(typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal'), { members: [GUITARIST, keys] }))
+    const on = lit(p, 24)
+    expect(on).toHaveLength(1)
+    const spot = p.fixtures.find((f) => f.role === 'mobile-spot')!
+    const s = evaluateFixtureState(p, spot.id, 24)
+    expect(aimError(s.pan, s.tilt, spot.position, { x: 1, y: DOUCHE_AIM_HEIGHT, z: -3 })).toBeLessThan(2)
+  })
+
+  it('silence: a seated singer (drummer who sings) is lit at seated head height, about 1.15 m', () => {
+    const drums = { ...member('Batterie', 'batterie', { x: 1, y: 0, z: -3 }), sings: true }
+    const p = withProgram(typedProject(typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal'), { members: [GUITARIST, drums] }))
+    const spot = p.fixtures.find((f) => f.role === 'mobile-spot')!
+    const s = evaluateFixtureState(p, spot.id, 24)
+    expect(aimError(s.pan, s.tilt, spot.position, { x: 1, y: 1.15, z: -3 })).toBeLessThan(2)
+  })
+
   it('silence without a singer, or without a moving head, is a full blackout', () => {
     const song = typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal')
     expect(lit(withProgram(typedProject(song, { members: [GUITARIST] })), 24)).toHaveLength(0)
@@ -321,6 +340,17 @@ describe('generateProgram — typed sections', () => {
         expect(Math.abs(s.pan - a.pan)).toBeLessThan(2)
         expect(Math.abs(s.tilt - a.tilt)).toBeLessThan(2)
       }
+    }
+  })
+
+  it('solo: a bassist whose second instrument is a guitar is the soloist', () => {
+    const bass = { ...member('Basse2', 'basse', { x: 2, y: 0, z: -2.5 }), second: { instrument: 'guitare' as const, side: 'gauche' as const } }
+    const p = withProgram(typedProject(typedSong([['couplet', 4], ['solo', 8]], 'metal'), { members: [SINGER, bass] }))
+    const target = { x: 2, y: SOLO_AIM_HEIGHT, z: -2.5 }
+    for (const f of p.fixtures.filter((x) => x.role === 'mobile-spot')) {
+      const s = evaluateFixtureState(p, f.id, 30)
+      expect(s.intensity).toBeGreaterThan(0)
+      expect(aimError(s.pan, s.tilt, f.position, target)).toBeLessThan(2)
     }
   })
 

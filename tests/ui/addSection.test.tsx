@@ -11,6 +11,7 @@ import { buildKit } from '@core/fixtures/kits'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Program, Project, TempoMarker } from '@core/model/types'
+import { lookFromId } from '@core/model/memberLook'
 
 const retrackInWorker = vi.fn()
 vi.mock('../../src/renderer/src/audio/analyzeInWorker', () => ({
@@ -30,7 +31,7 @@ function testProject(): Project {
   const kit = buildKit('pro', p.stage)
   p.fixtures = kit.fixtures
   p.groups = kit.groups
-  p.members = [{ id: 'M1', name: 'Chant', instrument: 'chant', position: { x: 0, y: 0, z: -2 }, rotationY: 0 }]
+  p.members = [{ id: 'M1', name: 'Chant', instrument: 'chant', position: { x: 0, y: 0, z: -2 }, rotationY: 0, sings: false, second: null, look: lookFromId('x') }]
   p.song = {
     kind: 'compo', title: 't', artist: null, mood: 'energique', audioFileName: 'a.wav',
     durationSec: 49, grid: constantGrid(120, 49),

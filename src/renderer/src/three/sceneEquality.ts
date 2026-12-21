@@ -1,4 +1,4 @@
-import type { Fixture, Member, Stage, Vec3 } from '@core/model/types'
+import type { Fixture, Member, MemberLook, Stage, Vec3 } from '@core/model/types'
 
 /** Field comparisons used to skip re-rendering scene objects after unrelated project edits. */
 
@@ -13,13 +13,37 @@ export function sameFixtureLook(a: Fixture, b: Fixture): boolean {
   )
 }
 
+function sameAppearance(a: MemberLook, b: MemberLook): boolean {
+  return (
+    a.body === b.body &&
+    a.hair === b.hair &&
+    a.hairColor === b.hairColor &&
+    a.beard === b.beard &&
+    a.skin === b.skin &&
+    a.top === b.top &&
+    a.bottom === b.bottom &&
+    a.guitar.shape === b.guitar.shape &&
+    a.guitar.finish === b.guitar.finish &&
+    a.bass.shape === b.bass.shape &&
+    a.bass.finish === b.bass.finish
+  )
+}
+
+function sameSecond(a: Member['second'], b: Member['second']): boolean {
+  if (a === null || b === null) return a === b
+  return a.instrument === b.instrument && a.side === b.side
+}
+
 /** Fields of a member that its figure draws. */
 export function sameMemberLook(a: Member, b: Member): boolean {
   return (
     a.id === b.id &&
     a.instrument === b.instrument &&
     a.rotationY === b.rotationY &&
-    sameVec(a.position, b.position)
+    sameVec(a.position, b.position) &&
+    a.sings === b.sings &&
+    sameSecond(a.second, b.second) &&
+    sameAppearance(a.look, b.look)
   )
 }
 

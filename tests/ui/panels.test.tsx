@@ -12,6 +12,7 @@ import { createEmptyProject } from '@core/model/defaults'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Fixture, Project, Song } from '@core/model/types'
+import { lookFromId } from '@core/model/memberLook'
 
 function fixture(id: string, x: number): Fixture {
   return {
@@ -33,7 +34,7 @@ function song(): Song {
 /** Full project: a member, two fixtures in a group, a song and one `cercle` clip. */
 function fullProject(): Project {
   const p = createEmptyProject('Test')
-  p.members = [{ id: 'M1', name: 'Léa', instrument: 'chant', position: { x: 0, y: 0, z: -1 }, rotationY: 0 }]
+  p.members = [{ id: 'M1', name: 'Léa', instrument: 'chant', position: { x: 0, y: 0, z: -1 }, rotationY: 0, sings: false, second: null, look: lookFromId('x') }]
   p.fixtures = [fixture('F1', 0), fixture('F2', 2)]
   p.groups = [{ id: 'G1', name: 'Lyres', fixtureIds: ['F1', 'F2'] }]
   p.song = song()

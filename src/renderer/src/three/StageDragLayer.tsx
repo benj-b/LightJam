@@ -5,6 +5,7 @@ import type { Vec3 } from '@core/model/types'
 import { angleChanged, rayPlaneHit } from '@core/stage/placement'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
+import { micPlacement, secondInstrumentPlacement } from './figure/memberProps'
 import {
   createDragController,
   rotationKnobName,
@@ -207,6 +208,26 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
         const knob = get().scene.getObjectByName(rotationKnobName(memberId))
         if (!knob) return null
         point.setFromMatrixPosition(knob.matrixWorld)
+        return toClient()
+      },
+      secondInstrumentPosition(memberId) {
+        const m = projectStore.getState().project.members.find((x) => x.id === memberId)
+        const obj = get().scene.getObjectByName(stageObjectName('member', memberId))
+        if (!m?.second || !obj) return null
+        const p = secondInstrumentPlacement(m.second.side, m.instrument)
+        // Keyboard top / middle of a guitar on its stand, in the member's frame.
+        point.set(p.x, m.second.instrument === 'clavier' ? 0.94 : 0.6, p.z)
+        obj.localToWorld(point)
+        return toClient()
+      },
+      micPosition(memberId) {
+        const m = projectStore.getState().project.members.find((x) => x.id === memberId)
+        const obj = get().scene.getObjectByName(stageObjectName('member', memberId))
+        if (!m || !m.sings || m.instrument === 'chant' || !obj) return null
+        const { base } = micPlacement(m.instrument, m.instrument === 'batterie', m.second?.side)
+        // Top of the stand's foot disc, wide enough to hit.
+        point.set(base[0], 0.024, base[2])
+        obj.localToWorld(point)
         return toClient()
       }
     }

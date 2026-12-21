@@ -8,7 +8,18 @@ export type Decor = 'noir' | 'briques' | 'rideau'
 export interface Stage { venue: VenueKind; width: number; depth: number; trussHeight: number; haze: number; decor: Decor; crowdEnabled: boolean }
 export type Instrument = 'chant' | 'guitare' | 'basse' | 'batterie' | 'clavier' | 'autre'
 /** `rotationY`: turn about the vertical axis, in radians (three.js: positive = counter-clockwise seen from above); 0 = facing the audience (+z). */
-export interface Member { id: Id; name: string; instrument: Instrument; position: Vec3; rotationY: number }
+export type BodyShape = 'homme' | 'femme'
+export type HairStyle = 'rase' | 'court' | 'mi-long' | 'long' | 'queue'
+export type HairColor = 'noir' | 'brun' | 'chatain' | 'blond' | 'roux' | 'gris'
+export type Beard = 'aucune' | 'moustache' | 'courte' | 'longue'
+export type SkinTone = 1 | 2 | 3 | 4 | 5
+export type GuitarShape = 'strat' | 'lespaul' | 'sg' | 'explorer'
+export type BassShape = 'precision' | 'thunderbird'
+export type Finish = 'sunburst' | 'noir' | 'blanc' | 'rouge' | 'naturel' | 'bleu'
+export interface MemberLook { body: BodyShape; hair: HairStyle; hairColor: HairColor; beard: Beard; skin: SkinTone; top: string; bottom: string; guitar: { shape: GuitarShape; finish: Finish }; bass: { shape: BassShape; finish: Finish } }
+export type SecondInstrument = 'guitare' | 'basse' | 'clavier'
+/** `sings`: « Chante aussi » (no effect when instrument is 'chant'). `second`: instrument placed beside the member, never equal to `instrument`. */
+export interface Member { id: Id; name: string; instrument: Instrument; position: Vec3; rotationY: number; sings: boolean; second: { instrument: SecondInstrument; side: 'gauche' | 'droite' } | null; look: MemberLook }
 export type FixtureTypeId = 'par-led' | 'wash-led' | 'lyre-wash' | 'lyre-spot' | 'lyre-beam' | 'strobe' | 'blinder' | 'barre-led'
 export type FixtureRole = 'face' | 'contre-jour' | 'mobile-wash' | 'mobile-spot' | 'mobile-beam' | 'strobe' | 'blinder' | 'decor'
 export type Mount = 'sol' | 'pont' | 'perche'
@@ -33,5 +44,5 @@ export interface Track { id: Id; target: { kind: 'fixture' | 'group'; id: Id }; 
 export interface Program { tracks: Track[] }
 export type TabId = 'scene' | 'studio' | 'programmation' | 'live' | 'rendu'
 export type Quality = 'basse' | 'moyenne' | 'haute'
-export interface Project { schemaVersion: 2; id: Id; name: string; stage: Stage; members: Member[]; fixtures: Fixture[]; groups: FixtureGroup[]; song: Song | null; program: Program; ui: { lastTab: TabId; quality: Quality } }
+export interface Project { schemaVersion: 3; id: Id; name: string; stage: Stage; members: Member[]; fixtures: Fixture[]; groups: FixtureGroup[]; song: Song | null; program: Program; ui: { lastTab: TabId; quality: Quality } }
 export interface FixtureState { intensity: number; color: RGB; colorTemp: number | null; pan: number; tilt: number; zoom: number; strobeHz: number }

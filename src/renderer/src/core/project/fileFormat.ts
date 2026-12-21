@@ -5,8 +5,9 @@ import { estimateBpm } from '../time/beatGrid'
 import { isSectionKind, kindFromName } from '../model/sectionKinds'
 import { isGenreId, suggestedMainColor } from '../autoprog/genres'
 import { MOODS } from '../analysis/mood'
+import { lookFromId, sanitizeLook, sanitizeSecond } from '../model/memberLook'
 
-export const CURRENT_SCHEMA_VERSION = 2
+export const CURRENT_SCHEMA_VERSION = 3
 
 const MESSAGES = {
   corrompu: "Ce fichier est endommagé ou n'est pas un projet LightJam.",
@@ -101,9 +102,31 @@ function migrateV1(raw: Record<string, unknown>): Record<string, unknown> {
   }
 }
 
+/** v2 → v3: members get `sings`, `second` and a look derived from their id. */
+function migrateV2(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(raw.members)) return raw
+  return {
+    ...raw,
+    members: raw.members.map((m) =>
+      isRecord(m) ? { ...m, sings: false, second: null, look: lookFromId(typeof m.id === 'string' ? m.id : '') } : m
+    )
+  }
+}
+
+function normalizeMember(m: Record<string, unknown>): Record<string, unknown> {
+  const id = typeof m.id === 'string' ? m.id : ''
+  return {
+    ...m,
+    sings: m.sings === true,
+    second: sanitizeSecond(m.second, m.instrument),
+    look: sanitizeLook(m.look, id)
+  }
+}
+
 // Each step upgrades a raw project from version N to N + 1.
 const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
-  1: migrateV1
+  1: migrateV1,
+  2: migrateV2
 }
 
 const TABS: readonly TabId[] = ['scene', 'studio', 'programmation', 'live', 'rendu']
@@ -213,7 +236,7 @@ function normalize(current: Record<string, unknown>): Project {
   const ui = isRecord(current.ui) ? current.ui : {}
   return {
     ...current,
-    members: records(current.members),
+    members: records(current.members).map(normalizeMember),
     groups: records(current.groups).map((g) => ({
       ...g,
       fixtureIds: Array.isArray(g.fixtureIds) ? g.fixtureIds.filter((x) => typeof x === 'string') : []

@@ -10,6 +10,7 @@ import type {
   Clip, Fixture, GenreId, Instrument, Member, ParamId, Program, Project, Section, SectionKind, Song, Track, Vec3
 } from '@core/model/types'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
+import { lookFromId } from '@core/model/memberLook'
 
 function typedSong(spec: [SectionKind, number][], genre: GenreId = 'metal'): Song {
   const sections: Section[] = []
@@ -29,7 +30,7 @@ function typedSong(spec: [SectionKind, number][], genre: GenreId = 'metal'): Son
 }
 
 function member(name: string, instrument: Instrument, position: Vec3): Member {
-  return { id: name, name, instrument, position, rotationY: 0 }
+  return { id: name, name, instrument, position, rotationY: 0, sings: false, second: null, look: lookFromId('x') }
 }
 
 function project(spec: [SectionKind, number][], genre: GenreId = 'metal'): Project {
