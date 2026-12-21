@@ -15,8 +15,9 @@ import { TYPE_PRIORITY, createBeamSlot, type BeamRegistry } from './lightPool'
 import { sameFixtureLook } from './sceneEquality'
 import { stageObjectName } from './stageDrag'
 import { PyroUnit } from './pyro/PyroUnit'
+import { SELECTION_COLOR } from './selection'
 
-export const SELECTION_COLOR = '#4cc9ff'
+export { SELECTION_COLOR }
 const DEG = Math.PI / 180
 
 type HeadShape = 'can' | 'box'

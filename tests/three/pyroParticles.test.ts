@@ -55,7 +55,7 @@ describe('pyroParticle', () => {
     expect(pyroParticle('co2', shot(0.5, 2), 3, N.co2, ENV, out)).toBe(out)
   })
 
-  it('étincelles reach the set height (±10 %) and are back near the floor by length + 1.5 s', () => {
+  it('étincelles reach the set height (±10 %)', () => {
     for (const height of [1, 3, 4]) {
       const length = 2
       let top = 0
@@ -68,9 +68,26 @@ describe('pyroParticle', () => {
       }
       expect(top).toBeGreaterThanOrEqual(height * 0.9)
       expect(top).toBeLessThanOrEqual(height * 1.1)
-      for (const p of all('etincelles', shot(length + 1.5, length, height))) {
-        if (p.a > 0) expect(p.y).toBeLessThan(0.3)
+    }
+  })
+
+  it('étincelles fall back toward the floor after the shot, then are gone by length + 1.5 s', () => {
+    for (const height of [3, 4]) {
+      const length = 2
+      const visible = (since: number): PyroParticle[] =>
+        all('etincelles', shot(since, length, height)).filter((p) => p.a > 0)
+      // 0.9 s after the last births every spark is past its apex: all falling, under 90 %.
+      const falling = visible(length + 0.9)
+      expect(falling.length).toBeGreaterThan(20)
+      for (const p of falling) {
+        expect(p.vy).toBeLessThan(0)
+        expect(p.y).toBeLessThan(height * 0.9)
       }
+      // Lower and fewer as they land.
+      const later = visible(length + 1.15)
+      expect(later.length).toBeLessThan(falling.length)
+      expect(Math.max(...later.map((p) => p.y))).toBeLessThan(Math.max(...falling.map((p) => p.y)))
+      expect(visible(length + 1.5)).toEqual([])
     }
   })
 
@@ -92,6 +109,44 @@ describe('pyroParticle', () => {
     expect(Math.max(...up.map((p) => p.y))).toBeGreaterThan(3)
     const late = all('confettis', shot(6, 0))
     expect(late.some((p) => p.a > 0)).toBe(true)
+  })
+
+  it('landed confettis lie still and flat where they landed', () => {
+    const n = N.confettis
+    let landedSeen = 0
+    for (let i = 0; i < n; i += 7) {
+      // First sample where it lies on the floor (before the fade-out).
+      let t1 = -1
+      let before: PyroParticle | null = null
+      for (const since of times(0.5, 6.4, 0.02)) {
+        const p = pyroParticle('confettis', shot(since, 0), i, n, ENV, createPyroParticle())
+        if (p.y === 0) {
+          t1 = since
+          break
+        }
+        before = { ...p }
+      }
+      if (t1 < 0) continue
+      landedSeen++
+      const at = (since: number): PyroParticle =>
+        pyroParticle('confettis', shot(since, 0), i, n, ENV, createPyroParticle())
+      const a = at(t1)
+      for (const later of [t1 + 0.3, t1 + 1, 7.5]) {
+        const b = at(later)
+        expect(b.y).toBe(0)
+        expect(b.x).toBeCloseTo(a.x, 9)
+        expect(b.z).toBeCloseTo(a.z, 9)
+        expect(b.rx).toBeCloseTo(a.rx, 9)
+        expect(b.ry).toBeCloseTo(a.ry, 9)
+        expect([b.vx, b.vy, b.vz]).toEqual([0, 0, 0])
+      }
+      // Flat on the floor, and already nearly flat just before landing (no snap).
+      expect(Math.abs(Math.cos(a.rx))).toBeLessThan(1e-9)
+      expect(before).not.toBeNull()
+      expect(Math.abs(Math.cos(before!.rx))).toBeLessThan(0.2)
+      expect(Math.hypot(before!.x - a.x, before!.z - a.z)).toBeLessThan(0.05)
+    }
+    expect(landedSeen).toBeGreaterThan(20)
   })
 
   it('confettis « morceau » use the song colour and white', () => {

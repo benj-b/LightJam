@@ -237,13 +237,13 @@ export function flameGlow(s: PyroShot): number {
 // after the shot.
 
 const CO2_LIFE = PYRO_TAIL_SEC.co2
-const CO2_RADIUS = 1.1
+const CO2_RADIUS = 1.4
 const CO2_JET = 4.2
 /** Braking time of a puff, seconds. */
 const CO2_BRAKE = 0.5
 
 function co2Grow(t: number): number {
-  return 0.12 + 0.88 * (1 - Math.exp(-t / 0.9))
+  return 0.06 + 0.94 * (1 - Math.exp(-t / 0.9))
 }
 
 /** Radius of the CO₂ plume at `since`: grows as the jet builds up and again as the cloud spreads. */
@@ -252,10 +252,15 @@ export function co2PlumeRadius(s: PyroShot): number {
   return CO2_RADIUS * co2Grow(Math.min(t, CO2_LIFE)) * (1 + 0.6 * Math.max(0, t - s.length))
 }
 
+/** Top of the CO₂ jet under this rig, metres above the floor. */
+export function co2JetTop(env: PyroEnv): number {
+  return Math.max(PYRO_NOZZLE_Y.co2 + 0.5, Math.min(CO2_JET, env.ceiling - 0.6))
+}
+
 function co2(s: PyroShot, i: number, count: number, env: PyroEnv, out: PyroParticle): PyroParticle {
   if (s.since >= s.length + CO2_LIFE) return hide(out)
   const n0 = PYRO_NOZZLE_Y.co2
-  const top = Math.max(n0 + 0.5, Math.min(CO2_JET, env.ceiling - 0.6))
+  const top = co2JetTop(env)
   const phase = rnd(s.seed, i, 0) * CO2_LIFE
   const n = cycle(s.since, s.length, phase, CO2_LIFE)
   if (n < 0) return hide(out)
@@ -269,24 +274,29 @@ function co2(s: PyroShot, i: number, count: number, env: PyroEnv, out: PyroParti
   const angle = 2 * Math.PI * rnd(s.seed, i, k + 2)
   out.x = spread * Math.cos(angle)
   out.z = spread * Math.sin(angle)
-  // Shot up fast, braking: a puff reaches the top of the jet at the end of its life.
-  const rise = (top - n0) / (1 - Math.exp(-CO2_LIFE / CO2_BRAKE))
+  // Shot up fast, braking: a puff reaches its own height (70–100 % of the jet) at the end of its
+  // life, so the old puffs spread through a cloud instead of piling up at one point.
+  const reach = (top - n0) * (0.7 + 0.3 * rnd(s.seed, i, k + 4))
+  const rise = reach / (1 - Math.exp(-CO2_LIFE / CO2_BRAKE))
   out.y = n0 + rise * (1 - Math.exp(-age / CO2_BRAKE))
   out.vx = 0
   out.vy = (rise / CO2_BRAKE) * Math.exp(-age / CO2_BRAKE)
   out.vz = 0
   out.size =
-    (0.22 + 1.1 * (1 - Math.exp(-age / 0.8))) * (0.75 + 0.5 * rnd(s.seed, i, k + 3)) + 0.4 * after
+    (0.3 + 1.2 * (1 - Math.exp(-age / 0.7))) * (0.75 + 0.5 * rnd(s.seed, i, k + 3)) + 0.4 * after
   out.r = 1
   out.g = 1
   out.b = 1
   // Under a low rig the same gas is packed into a shorter jet: thin it so it does not blow out.
   const room = Math.max(0.5, (top - n0) / (CO2_JET - n0))
+  // Dense where the jet leaves the nozzle, thin as the puff grows into the cloud (opacity per
+  // puff falls with its size, so the cloud stays soft instead of piling up into a ball).
   out.a =
-    0.2 *
+    0.45 *
     room *
     Math.min(1, age / 0.05) *
-    Math.pow(1 - age / CO2_LIFE, 1.6) *
+    Math.pow(1 - age / CO2_LIFE, 1.4) *
+    Math.pow(Math.min(1, 0.3 / out.size), 0.9) *
     densityGain('co2', count)
   out.rx = 0
   out.ry = 0
@@ -302,6 +312,28 @@ const CONFETTI_APEX = 5.2
 const CONFETTI_TILT = 0.25
 const CONFETTI_FADE_FROM = 6.3
 const CONFETTI_GONE = 7.8
+/** Seconds over which a falling piece turns flat before touching the floor. */
+const CONFETTI_SETTLE = 0.25
+
+/**
+ * Time at which a piece launched up at `v0y` from `n0`, braking toward the terminal fall `vty`
+ * (< 0), reaches the floor: root of y(t) = n0 + vty·t + (v0y − vty)·τ·(1 − e^(−t/τ)). y is concave
+ * and positive at 0, so Newton from a point past the root converges to it from above (fixed
+ * iterations, deterministic).
+ */
+function confettiLanding(n0: number, v0y: number, vty: number): number {
+  const tau = CONFETTI_DRAG
+  // y(t) ≤ n0 + (v0y − vty)·τ + vty·t, which is 0 here: the root is before.
+  let t = (n0 + (v0y - vty) * tau) / -vty
+  for (let k = 0; k < 8; k++) {
+    const e = Math.exp(-t / tau)
+    const y = n0 + vty * t + (v0y - vty) * tau * (1 - e)
+    const dy = vty + (v0y - vty) * e
+    if (y > -1e-9 || dy >= 0) break
+    t -= y / dy
+  }
+  return t
+}
 
 const MULTI: RGB[] = [
   { r: 1, g: 0.15, b: 0.2 },
@@ -336,29 +368,32 @@ function confetti(s: PyroShot, i: number, env: PyroEnv, out: PyroParticle): Pyro
   const vty = -(0.55 + 0.45 * rnd(s.seed, i, 4))
   const vtx = (rnd(s.seed, i, 5) - 0.5) * 0.6
   const vtz = 0.15 + 0.25 * rnd(s.seed, i, 6)
-  const e = Math.exp(-t / CONFETTI_DRAG)
+  // Once on the floor the piece lies still: everything is evaluated at min(t, landing time).
+  const tLand = confettiLanding(n0, v0y, vty)
+  const landed = t >= tLand
+  const tm = landed ? tLand : t
+  const e = Math.exp(-tm / CONFETTI_DRAG)
   const brake = CONFETTI_DRAG * (1 - e)
   // Fluttering grows in once the salvo has slowed down.
   const flutterW = 2 + 3 * rnd(s.seed, i, 7)
   const flutterP = 2 * Math.PI * rnd(s.seed, i, 8)
-  const flutter = 0.14 * Math.min(1, t / 1.5)
-  let y = n0 + vty * t + (v0y - vty) * brake
-  const landed = y <= 0
-  if (landed) y = 0
-  out.x = vtx * t + (v0x - vtx) * brake + flutter * Math.sin(flutterW * t + flutterP)
+  const flutter = 0.14 * Math.min(1, tm / 1.5)
+  out.x = vtx * tm + (v0x - vtx) * brake + flutter * Math.sin(flutterW * tm + flutterP)
   out.z =
-    CONFETTI_MOUTH_Z + vtz * t + (v0z - vtz) * brake + flutter * Math.cos(flutterW * t + flutterP)
-  out.y = y
+    CONFETTI_MOUTH_Z + vtz * tm + (v0z - vtz) * brake + flutter * Math.cos(flutterW * tm + flutterP)
+  out.y = landed ? 0 : Math.max(0, n0 + vty * tm + (v0y - vty) * brake)
   out.vx = landed ? 0 : vtx + (v0x - vtx) * e
   out.vy = landed ? 0 : vty + (v0y - vty) * e
   out.vz = landed ? 0 : vtz + (v0z - vtz) * e
-  const spinX = 2 * Math.PI * rnd(s.seed, i, 9)
-  const spinY = 2 * Math.PI * rnd(s.seed, i, 10)
-  out.rx = landed ? Math.PI / 2 : spinX + (3 + 6 * rnd(s.seed, i, 11)) * t
-  out.ry = landed ? spinY : spinY + (2 + 4 * rnd(s.seed, i, 12)) * t
+  // Tumble, settling flat (the nearest rx = π/2 + kπ) over the last moments of the fall.
+  const tumble = 2 * Math.PI * rnd(s.seed, i, 9) + (3 + 6 * rnd(s.seed, i, 11)) * tm
+  const flat = Math.PI / 2 + Math.PI * Math.round((tumble - Math.PI / 2) / Math.PI)
+  const settle = Math.min(1, (tLand - tm) / CONFETTI_SETTLE)
+  out.rx = flat + (tumble - flat) * settle
+  out.ry = 2 * Math.PI * rnd(s.seed, i, 10) + (2 + 4 * rnd(s.seed, i, 12)) * tm
   out.size = 0.05
   // Paper catches the light when it faces up/forward.
-  const glint = landed ? 0.5 : 0.4 + 0.6 * Math.abs(Math.cos(out.rx))
+  const glint = 0.4 + 0.6 * Math.abs(Math.cos(out.rx))
   let c: RGB
   if (s.colors === 'multi') c = MULTI[Math.floor(rnd(s.seed, i, 13) * MULTI.length)]
   else c = rnd(s.seed, i, 13) < 0.55 ? env.main : WHITE

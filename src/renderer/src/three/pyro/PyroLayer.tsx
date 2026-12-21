@@ -8,6 +8,7 @@ import { uiStore } from '../../store/uiStore'
 import { FLAME_LIGHTS, PYRO_PARTICLES } from '../quality'
 import { pickNearestLit, type BeamRegistry } from '../lightPool'
 import {
+  co2JetTop,
   createPyroParticle,
   flameGlow,
   pyroParticle,
@@ -27,8 +28,8 @@ const FLAME_LIGHT_COLOR = new THREE.Color().setRGB(1, 0.5, 0.16, THREE.SRGBColor
 /** « Couleur du morceau » without a song. */
 const NO_SONG_COLOR: RGB = { r: 1, g: 0.8, b: 0.25 }
 /** CO₂ plume: own whiteness and how much nearby beam colours add. */
-const CO2_WHITE = 0.6
-const CO2_TINT = 0.9
+const CO2_WHITE = 0.72
+const CO2_TINT = 0.5
 
 const noRaycast = (): void => {}
 
@@ -81,7 +82,8 @@ void main() {
 function additive(
   vertexShader: string,
   fragmentShader: string,
-  uniforms: Record<string, THREE.IUniform>
+  uniforms: Record<string, THREE.IUniform>,
+  blending: THREE.Blending = THREE.AdditiveBlending
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader,
@@ -89,7 +91,7 @@ function additive(
     uniforms,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending,
     toneMapped: false,
     fog: false
   })
@@ -105,7 +107,8 @@ class SpriteBuffer {
   count = 0
   private drawn = -1
 
-  constructor(capacity: number, sharp: number) {
+  /** `blending`: additive for light (flames, sparks), normal for smoke (CO₂). */
+  constructor(capacity: number, sharp: number, blending: THREE.Blending = THREE.AdditiveBlending) {
     const g = new THREE.BufferGeometry()
     this.position = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3)
     this.rgba = new THREE.BufferAttribute(new Float32Array(capacity * 4), 4)
@@ -115,10 +118,12 @@ class SpriteBuffer {
     g.setAttribute('rgba', this.rgba)
     g.setAttribute('size', this.size)
     g.setDrawRange(0, 0)
-    this.material = additive(spriteVertex, spriteFragment, {
-      uViewportH: { value: 1 },
-      uSharp: { value: sharp }
-    })
+    this.material = additive(
+      spriteVertex,
+      spriteFragment,
+      { uViewportH: { value: 1 }, uSharp: { value: sharp } },
+      blending
+    )
     this.points = new THREE.Points(g, this.material)
     this.points.frustumCulled = false
     this.points.raycast = noRaycast
@@ -151,12 +156,13 @@ class SpriteBuffer {
     ;(this.size.array as Float32Array)[i] = size
   }
 
-  /** Uploads what was written this frame (nothing when it stays empty). */
+  /** Uploads what was written this frame (nothing when it is empty). */
   commit(viewportH: number): void {
     this.material.uniforms.uViewportH.value = viewportH
     if (this.count === 0 && this.drawn === 0) return
     this.drawn = this.count
     this.points.geometry.setDrawRange(0, this.count)
+    if (this.count === 0) return
     upload(this.position, this.count * 3)
     upload(this.rgba, this.count * 4)
     upload(this.size, this.count)
@@ -227,6 +233,7 @@ class StreakBuffer {
     if (this.count === 0 && this.drawn === 0) return
     this.drawn = this.count
     this.lines.geometry.setDrawRange(0, this.count * 2)
+    if (this.count === 0) return
     upload(this.position, this.count * 6)
     upload(this.rgba, this.count * 8)
   }
@@ -237,9 +244,21 @@ class StreakBuffer {
   }
 }
 
+/** One update range per attribute, reused every frame (`addUpdateRange` would allocate one). */
+const ranges = new WeakMap<THREE.BufferAttribute, { start: number; count: number }>()
+
+/** Uploads the first `length` values of `attr` (> 0) at the next render. */
 function upload(attr: THREE.BufferAttribute, length: number): void {
+  let range = ranges.get(attr)
+  if (!range) {
+    // Once per attribute, never per frame.
+    range = { start: 0, count: 0 }
+    ranges.set(attr, range)
+  }
+  range.start = 0
+  range.count = length
   attr.clearUpdateRanges()
-  if (length > 0) attr.addUpdateRange(0, length)
+  attr.updateRanges.push(range)
   attr.needsUpdate = true
 }
 
@@ -274,7 +293,8 @@ function createBuffers(units: Record<PyroKind, number>, quality: Quality): Buffe
     flames: new SpriteBuffer(cap('flammes'), 2.2),
     sparks: new StreakBuffer(cap('etincelles')),
     sparkHeads: new SpriteBuffer(cap('etincelles'), 3),
-    co2: new SpriteBuffer(cap('co2'), 1.4),
+    // Smoke, not light: normal blending, so overlapping puffs never blow out past white.
+    co2: new SpriteBuffer(cap('co2'), 1.4, THREE.NormalBlending),
     confetti,
     confettiMaterial
   }
@@ -429,10 +449,12 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
 
     // CO₂: white, tinted by the beams that cross the plume.
     const nc = counts.co2
+    const co2Mid = (PYRO_NOZZLE_Y.co2 + co2JetTop(env)) / 2
     for (const f of units.co2) {
       pyroShotsAt(project, f.id, beat, shots)
       if (shots.length === 0) continue
-      beamTint(registry, f.position.x, 2.2, f.position.z, sc.tint)
+      // Sampled halfway up the jet (lower under a low rig).
+      beamTint(registry, f.position.x, co2Mid, f.position.z, sc.tint)
       const r = CO2_WHITE + CO2_TINT * Math.min(1, sc.tint.r)
       const g = CO2_WHITE + CO2_TINT * Math.min(1, sc.tint.g)
       const b = CO2_WHITE + CO2_TINT * Math.min(1, sc.tint.b)
@@ -494,8 +516,8 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     sparks.commit()
     sparkHeads.commit(viewportH)
     co2.commit(viewportH)
-    if (confettiCount > 0 || confetti.count > 0) {
-      confetti.count = confettiCount
+    confetti.count = confettiCount
+    if (confettiCount > 0) {
       upload(confetti.instanceMatrix, confettiCount * 16)
       upload(confetti.instanceColor as THREE.InstancedBufferAttribute, confettiCount * 3)
     }
