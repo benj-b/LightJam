@@ -33,16 +33,16 @@
 
 **Produces:** `matchTempo(received, planned): number | null`; `createLiveShow(song): { start(ms); realign(ms); stop(); advance(ms, received: number | null); state(): LiveState }`; `triggerOf(m: MidiMessage): Trigger | null`, `createTriggerFilter(): (t: Trigger, ms) => boolean`
 
-- [ ] Failing tests (spec behaviour, Review Focus 1–4), implement, commit
+- [x] Failing tests (spec behaviour, Review Focus 1–4), implement, commit
 
 ### Task 2: Runner
 
 **Files:** Create `src/renderer/src/live/liveRunner.ts`, `src/renderer/src/live/triggers.ts`; Modify `midi/midiMonitor.ts` (`subscribe`, `clock`), `store/uiStore.ts` (`live`), `ui/TopBar.tsx`, `App.tsx`; Test `tests/live/liveRunner.test.ts`
 
-- [ ] Failing tests (follows a fake device, learning, locks, song change, close), implement, commit
+- [x] Failing tests (follows a fake device, learning, locks, song change, close), implement, commit
 
 ### Task 3: Screen
 
 **Files:** Create `ui/tabs/LiveConcert.tsx`, `ui/tabs/MidiTest.tsx`; Modify `ui/tabs/LiveTab.tsx`, `live.css`; Test `tests/ui/liveTab.test.tsx`, `tests/ui/liveConcert.test.tsx`, `tests/e2e/live.spec.ts`
 
-- [ ] Failing tests, implement, look at the screen, `npm test`, `npm run build:win`, `npm run test:e2e`, commit
+- [x] Failing tests, implement, look at the screen, `npm test`, `npm run build:win`, `npm run test:e2e`, commit
