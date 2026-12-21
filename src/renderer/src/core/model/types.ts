@@ -20,8 +20,9 @@ export interface MemberLook { body: BodyShape; hair: HairStyle; hairColor: HairC
 export type SecondInstrument = 'guitare' | 'basse' | 'clavier'
 /** `sings`: « Chante aussi » (no effect when instrument is 'chant'). `second`: instrument placed beside the member, never equal to `instrument`; `second.sections`: ids of the sections where the member plays it (the main instrument everywhere else; unknown ids are ignored). */
 export interface Member { id: Id; name: string; instrument: Instrument; position: Vec3; rotationY: number; sings: boolean; second: { instrument: SecondInstrument; side: 'gauche' | 'droite'; sections: Id[] } | null; look: MemberLook }
-export type FixtureTypeId = 'par-led' | 'wash-led' | 'lyre-wash' | 'lyre-spot' | 'lyre-beam' | 'strobe' | 'blinder' | 'barre-led'
-export type FixtureRole = 'face' | 'contre-jour' | 'mobile-wash' | 'mobile-spot' | 'mobile-beam' | 'strobe' | 'blinder' | 'decor'
+/** The last four are special effects (pyrotechnics): floor units fired by « Tir » clips, no beam. */
+export type FixtureTypeId = 'par-led' | 'wash-led' | 'lyre-wash' | 'lyre-spot' | 'lyre-beam' | 'strobe' | 'blinder' | 'barre-led' | 'flammes' | 'etincelles' | 'co2' | 'confettis'
+export type FixtureRole = 'face' | 'contre-jour' | 'mobile-wash' | 'mobile-spot' | 'mobile-beam' | 'strobe' | 'blinder' | 'decor' | 'pyro'
 export type Mount = 'sol' | 'pont' | 'perche'
 export interface Fixture { id: Id; typeId: FixtureTypeId; name: string; role: FixtureRole; position: Vec3; aim: PanTilt; mount: Mount; dmx: { universe: number; address: number; modeId: string } }
 export interface FixtureGroup { id: Id; name: string; fixtureIds: Id[] }
@@ -34,10 +35,10 @@ export interface MeterChange { atBeat: number; beatsPerBar: number; denominator:
 export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }
 export interface BeatGrid { beatTimes: number[]; meters: MeterChange[]; tempoMarkers: TempoMarker[] }
 export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur'; genre: GenreId; mainColor: RGB; mainColorCustom: boolean; programSeed: number; baseBpm: number }
-export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe'
+export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe' | 'tir'
 export type ParamValue = number | RGB | PanTilt
 export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' }
-export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage'
+export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage' | 'tir'
 export interface Clip { id: Id; effectId: EffectId; start: Beat; length: Beat; params: Record<string, number | string | RGB> }
 export interface Lane { param: ParamId; clips: Clip[]; keyframes: Keyframe[] }
 export interface Track { id: Id; target: { kind: 'fixture' | 'group'; id: Id }; lanes: Lane[]; expanded: boolean }
@@ -45,4 +46,5 @@ export interface Program { tracks: Track[] }
 export type TabId = 'scene' | 'studio' | 'programmation' | 'live' | 'rendu'
 export type Quality = 'basse' | 'moyenne' | 'haute'
 export interface Project { schemaVersion: 3; id: Id; name: string; stage: Stage; members: Member[]; fixtures: Fixture[]; groups: FixtureGroup[]; song: Song | null; program: Program; ui: { lastTab: TabId; quality: Quality } }
-export interface FixtureState { intensity: number; color: RGB; colorTemp: number | null; pan: number; tilt: number; zoom: number; strobeHz: number }
+/** `tir`: 1 while a special effect fires, else 0 (always 0 for the other fixtures); its tails come from `pyroShotsAt`. */
+export interface FixtureState { intensity: number; color: RGB; colorTemp: number | null; pan: number; tilt: number; zoom: number; strobeHz: number; tir: number }

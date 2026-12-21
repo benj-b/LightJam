@@ -61,10 +61,28 @@ const PRO: Batch[] = [
   { typeId: 'blinder', count: 2, placement: 'nez-de-scene', plural: 'Blinders', where: 'nez de scène', aim: { pan: 180, tilt: 5 } }
 ]
 
+// Special effects at the stage edge, shooting straight up (aim unused: they have no beam).
+const UP: PanTilt = { pan: 0, tilt: 90 }
+const ETINCELLES: Batch = { typeId: 'etincelles', count: 2, placement: 'nez-de-scene', plural: 'Étincelles froides', where: 'nez de scène', aim: UP }
+const PYRO_PRO: Batch[] = [
+  ETINCELLES,
+  { typeId: 'co2', count: 2, placement: 'nez-de-scene', plural: 'CO₂', where: 'nez de scène', aim: UP },
+  // Alone on its row's centre.
+  { typeId: 'confettis', count: 1, placement: 'nez-de-scene', plural: 'Canon à confettis', where: 'centre', aim: UP },
+  { typeId: 'flammes', count: 2, placement: 'nez-de-scene', plural: 'Flammes', where: 'nez de scène', aim: UP }
+]
+
+/** Special effects come last, so that the other fixtures keep their DMX addresses. */
 const BATCHES: Record<KitLevel, Batch[]> = {
   debutant: DEBUTANT,
-  intermediaire: [...DEBUTANT, ...INTERMEDIAIRE],
-  pro: [...DEBUTANT, ...INTERMEDIAIRE, ...PRO]
+  intermediaire: [...DEBUTANT, ...INTERMEDIAIRE, ETINCELLES],
+  pro: [...DEBUTANT, ...INTERMEDIAIRE, ...PRO, ...PYRO_PRO]
+}
+
+/** Batches of a kit on this stage: no flames in a club. */
+function kitBatches(level: KitLevel, stage: Stage): Batch[] {
+  const batches = BATCHES[level]
+  return stage.venue === 'club' ? batches.filter((b) => b.typeId !== 'flammes') : batches
 }
 
 /** Répartit n positions à intervalles égaux sur 80 % de la largeur, centrées. */
@@ -105,7 +123,7 @@ export function buildKit(level: KitLevel, stage: Stage): { fixtures: Fixture[]; 
   const fixtures: Fixture[] = []
   const groups: FixtureGroup[] = []
   let address = 1
-  const batches = BATCHES[level]
+  const batches = kitBatches(level, stage)
   const xs = batchXs(batches, stage.width)
 
   batches.forEach((batch, b) => {

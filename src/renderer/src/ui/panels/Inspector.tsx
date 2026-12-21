@@ -19,6 +19,7 @@ import type {
 } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { EFFECTS } from '@core/effects/registry'
+import { isPyro } from '@core/effects/pyro'
 import { MOODS } from '@core/analysis/mood'
 import { GENRES } from '@core/autoprog/genres'
 import { SECOND_INSTRUMENTS } from '@core/model/memberLook'
@@ -193,23 +194,28 @@ function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element 
       />
       <h3 className="pn-heading">Position</h3>
       <PositionFields position={fixture.position} onCommit={(position) => update({ position })} />
-      <h3 className="pn-heading">Orientation</h3>
-      <NumberField
-        label="Rotation (°)"
-        value={fixture.aim.pan}
-        min={-360}
-        max={360}
-        decimals={0}
-        onCommit={(pan) => update({ aim: { ...fixture.aim, pan } })}
-      />
-      <NumberField
-        label="Inclinaison (°)"
-        value={fixture.aim.tilt}
-        min={-90}
-        max={90}
-        decimals={0}
-        onCommit={(tilt) => update({ aim: { ...fixture.aim, tilt } })}
-      />
+      {/* Special effects shoot straight up: nothing to aim. */}
+      {!isPyro(fixture.typeId) && (
+        <>
+          <h3 className="pn-heading">Orientation</h3>
+          <NumberField
+            label="Rotation (°)"
+            value={fixture.aim.pan}
+            min={-360}
+            max={360}
+            decimals={0}
+            onCommit={(pan) => update({ aim: { ...fixture.aim, pan } })}
+          />
+          <NumberField
+            label="Inclinaison (°)"
+            value={fixture.aim.tilt}
+            min={-90}
+            max={90}
+            decimals={0}
+            onCommit={(tilt) => update({ aim: { ...fixture.aim, tilt } })}
+          />
+        </>
+      )}
       <SelectField
         label="Accroche"
         value={fixture.mount}
@@ -408,6 +414,7 @@ const SLIDERS: Record<string, SliderSpec> = {
   barsPerSweep: { label: 'Mesures par balayage', min: 0.25, max: 8, step: 0.25, format: bars },
   bars: { label: 'Mesures par croisement', min: 0.25, max: 8, step: 0.25, format: bars },
   hz: { label: 'Fréquence', min: 0, max: 25, step: 0.5, format: (v) => `${formatNumber(v, 1)} Hz` },
+  hauteur: { label: 'Hauteur', min: 1, max: 4, step: 0.5, format: (v) => `${formatNumber(v, 1)} m` },
   beatsPerStep: {
     label: 'Temps par pas',
     min: 0.25,
@@ -429,6 +436,20 @@ const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
     options: [
       ['g-d', 'Gauche → droite'],
       ['d-g', 'Droite → gauche']
+    ]
+  },
+  couleurs: {
+    label: 'Couleurs',
+    options: [
+      ['morceau', 'Couleur du morceau'],
+      ['multi', 'Multicolore']
+    ]
+  },
+  mode: {
+    label: 'Tir',
+    options: [
+      ['ensemble', 'Ensemble'],
+      ['alternance', 'En alternance']
     ]
   }
 }

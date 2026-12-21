@@ -18,6 +18,7 @@ function state(patch: Partial<FixtureState> = {}): FixtureState {
     tilt: -90,
     zoom: 20,
     strobeHz: 0,
+    tir: 0,
     ...patch
   }
 }

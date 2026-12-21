@@ -176,6 +176,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     'mobile-beam': () => NONE,
     strobe: () => NONE,
     blinder: () => NONE,
+    pyro: () => NONE,
     decor: () => cell([ramp(0, 0.4), color('base')])
   },
   // Sober, on the musicians, slow movements; colours and motifs change with the phrases.
@@ -192,6 +193,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     'mobile-beam': (s) => cell([level(0.4), color('base')], calmMoves(s)),
     strobe: () => NONE,
     blinder: () => NONE,
+    pyro: () => NONE,
     decor: () =>
       cell([], [
         [level(0.3), color('base')],
@@ -208,6 +210,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     'mobile-beam': () => cell([ramp(0.2, 1), color('accent')], acceleratingMoves()),
     strobe: () => NONE,
     blinder: () => NONE,
+    pyro: () => NONE,
     decor: () => cell([color('base')], [[chase('g-d', 2, true)], [pulse(0.6)]])
   },
   // Full, main colour, movements and chases.
@@ -220,6 +223,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     strobe: (s) => (s.strobes === 'kicks' ? cell([strobeKicks, pulse(1)]) : NONE),
     blinder: (s) =>
       s.strobes === 'kicks' ? cell([], [[flashFirstBeat]]) : s.strobes === 'rare' ? cell([flashFirstBeat]) : NONE,
+    pyro: () => NONE,
     decor: () =>
       cell([], [
         [chase('g-d', 1), color('base')],
@@ -236,6 +240,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     'mobile-beam': (s) => cell([level(0.6), color('base')], calmMoves(s)),
     strobe: () => NONE,
     blinder: () => NONE,
+    pyro: () => NONE,
     decor: () => cell([level(0.6), color('accent')])
   },
   // Violent contrasts: strobes or blinders, dry movements (at the felt tempo when half-time).
@@ -248,6 +253,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     strobe: (s) => (s.strobes === 'aucun' ? NONE : cell([strobeKicks, pulse(1)])),
     blinder: (s) =>
       s.strobes === 'kicks' ? cell([], [[flashFirstBeat]]) : s.strobes === 'rare' ? cell([flashFirstBeat]) : NONE,
+    pyro: () => NONE,
     decor: () => cell([], [[pulse(1), color('peak')], [pulse(0.8), color('base')]])
   },
   // Spot on the guitarist (aimed by the generator); the movement motifs apply without guitarist.
@@ -259,6 +265,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     'mobile-beam': (s) => cell([level(0.7), color('accent')], fullMoves(s)),
     strobe: () => NONE,
     blinder: () => NONE,
+    pyro: () => NONE,
     decor: () => cell([level(0.5), color('base')])
   },
   // Fading out.
@@ -270,6 +277,7 @@ export const KIND_RULES: Record<Exclude<SectionKind, 'autre' | 'silence'>, RoleT
     'mobile-beam': () => NONE,
     strobe: () => NONE,
     blinder: () => NONE,
+    pyro: () => NONE,
     decor: () => cell([ramp(0.4, 0), color('base')])
   }
 }

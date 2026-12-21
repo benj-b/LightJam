@@ -22,6 +22,20 @@ function mode(id: string, names: string[]): DmxMode {
   return { id, channels: names.map((name, offset) => ({ name, offset })) }
 }
 
+/** A special effect: no beam, no movement, one `tir` lane. */
+function pyro(id: FixtureTypeId, label: string, dmx: DmxMode): FixtureType {
+  return {
+    id,
+    label,
+    defaultRole: 'pyro',
+    params: ['tir'],
+    beamAngle: { min: 0, max: 0 },
+    panRange: 0,
+    tiltRange: 0,
+    dmxModes: [dmx]
+  }
+}
+
 const ALL_PARAMS: ParamId[] = ['intensity', 'color', 'colorTemp', 'movement', 'zoom', 'strobe']
 
 export const FIXTURE_TYPES: Record<FixtureTypeId, FixtureType> = {
@@ -120,5 +134,10 @@ export const FIXTURE_TYPES: Record<FixtureTypeId, FixtureType> = {
     panRange: 0,
     tiltRange: 0,
     dmxModes: [mode('5ch', ['dimmer', 'r', 'g', 'b', 'strobe'])]
-  }
+  },
+  // Special effects (pyrotechnics): floor units shooting upward, driven by the « Tir » lane only.
+  flammes: pyro('flammes', 'Flammes', mode('2ch', ['sécurité', 'tir'])),
+  etincelles: pyro('etincelles', 'Étincelles froides', mode('2ch', ['tir', 'hauteur'])),
+  co2: pyro('co2', 'CO₂', mode('1ch', ['tir'])),
+  confettis: pyro('confettis', 'Canon à confettis', mode('1ch', ['tir']))
 }

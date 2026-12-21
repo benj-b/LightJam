@@ -12,7 +12,12 @@ export const TYPE_PRIORITY: Record<FixtureTypeId, number> = {
   'par-led': 1,
   'barre-led': 2,
   strobe: 3,
-  blinder: 3
+  blinder: 3,
+  // Special effects have no beam (a flame light comes with their 3D rendering).
+  flammes: 4,
+  etincelles: 4,
+  co2: 4,
+  confettis: 4
 }
 
 /** What one fixture's beam asks of the light pool this frame (mutated in place). */

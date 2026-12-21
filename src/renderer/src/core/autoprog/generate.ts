@@ -96,7 +96,9 @@ export const RULES: Record<FixtureRole, Record<EnergyClass, RuleCell>> = {
       clips: [{ effectId: 'pulsation-temps', params: () => ({}) }, color('peak')],
       freeLevel: 0.8
     }
-  }
+  },
+  // Special effects: never by these rules (their shots are added separately).
+  pyro: { basse: NONE, moyenne: NONE, haute: NONE }
 }
 
 function mobileBeam(): Record<EnergyClass, RuleCell> {
@@ -187,7 +189,7 @@ function lastBarStart(grid: BeatGrid, section: Section): Beat | null {
 // ---------------------------------------------------------------------------------------------
 // Tracks.
 
-const LANE_ORDER: ParamId[] = ['intensity', 'color', 'colorTemp', 'movement', 'zoom', 'strobe']
+const LANE_ORDER: ParamId[] = ['intensity', 'color', 'colorTemp', 'movement', 'zoom', 'strobe', 'tir']
 
 interface Plan {
   track: Track

@@ -147,6 +147,25 @@ export function feltBeat(grid: BeatGrid, beat: Beat): number {
   return felt
 }
 
+/** Inverse of `feltBeat`: the grid beat whose felt position is `felt` (feel ratios are positive). */
+export function beatAtFelt(grid: BeatGrid, felt: number): Beat {
+  const markers = feelMarkers(grid)
+  if (markers.length === 0 || felt <= markers[0].atBeat) return felt
+  // Felt position of each marker, walking the segments in order.
+  let at = markers[0].atBeat
+  let f = at
+  for (let i = 0; i < markers.length; i++) {
+    const ratio = markers[i].ratio
+    const next = i + 1 < markers.length ? markers[i + 1].atBeat : Infinity
+    const fNext = f + (next - at) * ratio
+    if (felt <= fNext) return at + (felt - f) / ratio
+    at = next
+    f = fNext
+  }
+  /* unreachable: the last segment is infinite */
+  return felt
+}
+
 /** Beats on each side of the playhead used to estimate the local tempo. */
 const LOCAL_TEMPO_HALF_WINDOW = 4
 

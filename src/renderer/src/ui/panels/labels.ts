@@ -54,7 +54,8 @@ export const ROLE_LABELS: Record<FixtureRole, string> = {
   'mobile-beam': 'Mobile (beam)',
   strobe: 'Strobe',
   blinder: 'Blinder',
-  decor: 'Décor'
+  decor: 'Décor',
+  pyro: 'Effet spécial'
 }
 
 export const MOUNT_LABELS: Record<Mount, string> = {

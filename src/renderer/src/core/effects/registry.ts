@@ -142,5 +142,17 @@ export const EFFECTS: Record<EffectId, EffectDef> = {
       pan: num(c, 'amplitude') * Math.sin((TWO_PI * c.t) / (num(c, 'barsPerSweep') * c.beatsPerBar)),
       tilt: 0
     })
+  },
+  // Special effects: 1 while firing, else 0. « En alternance » on a group: one fixture per felt
+  // beat in group order (k mod count === index), for the first half of the beat. The picture
+  // (heights, colours, tails) comes from `pyroShotsAt`.
+  tir: {
+    id: 'tir', label: 'Tir', param: 'tir', rhythmic: true,
+    defaults: { hauteur: 3, couleurs: 'morceau', mode: 'ensemble' },
+    evaluate: (c) => {
+      if (c.params.mode !== 'alternance') return 1
+      const k = Math.floor(c.t)
+      return k % c.count === c.index && c.t - k < 0.5 ? 1 : 0
+    }
   }
 }

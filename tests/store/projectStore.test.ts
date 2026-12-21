@@ -70,10 +70,10 @@ describe('projectStore fixtures and groups', () => {
     expect(p.fixtures).toHaveLength(1)
   })
 
-  it('applyKit(pro) gives 26 fixtures and regenerateProgram creates tracks', () => {
+  it('applyKit(pro) gives 33 fixtures and regenerateProgram creates tracks', () => {
     const st = createProjectStore()
     st.getState().applyKit('pro')
-    expect(st.getState().project.fixtures).toHaveLength(26)
+    expect(st.getState().project.fixtures).toHaveLength(33)
     st.getState().setSong(makeSong(), null)
     st.getState().regenerateProgram()
     expect(st.getState().project.program.tracks.length).toBeGreaterThan(0)

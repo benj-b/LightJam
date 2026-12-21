@@ -5,6 +5,7 @@ import { Outlines } from '@react-three/drei'
 import type { Fixture, FixtureTypeId } from '@core/model/types'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { evaluateFixtureState } from '@core/effects/evaluate'
+import { isPyro } from '@core/effects/pyro'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import { beamProps, createBeamProps } from './beamProps'
@@ -33,6 +34,16 @@ interface Look {
   arm: number
   power: number
   haloSize: number
+}
+
+const PYRO_LOOK: Look = {
+  head: 'box',
+  size: [0.3, 0.2, 0.3],
+  lenses: [],
+  moving: false,
+  arm: 0.1,
+  power: 0,
+  haloSize: 0
 }
 
 const LOOKS: Record<FixtureTypeId, Look> = {
@@ -112,7 +123,12 @@ const LOOKS: Record<FixtureTypeId, Look> = {
     arm: 0.08,
     power: 140,
     haloSize: 0.6
-  }
+  },
+  // Special effects: a plain box on the floor, no lens, no beam (rendered by the pyro layer).
+  flammes: PYRO_LOOK,
+  etincelles: PYRO_LOOK,
+  co2: PYRO_LOOK,
+  confettis: PYRO_LOOK
 }
 
 const bodyMaterial = new THREE.MeshStandardMaterial({
@@ -147,6 +163,8 @@ function FixtureModelImpl({
 }: Props): React.JSX.Element {
   const type = FIXTURE_TYPES[fixture.typeId]
   const look = LOOKS[fixture.typeId]
+  // Special effects never draw a beam nor take a real light, whatever their lanes say.
+  const pyro = isPyro(fixture.typeId)
   const hanging = fixture.mount !== 'sol'
   // Direction from the tilt axis toward the base/clamp.
   const up = hanging ? 1 : -1
@@ -204,7 +222,7 @@ function FixtureModelImpl({
 
     // Offer the beam to the light pool.
     const ls = slot.current
-    ls.score = p.visible ? p.opacity : 0
+    ls.score = p.visible && !pyro ? p.opacity : 0
     ls.priority = TYPE_PRIORITY[fixture.typeId]
     ls.origin.x = sc.origin.x
     ls.origin.y = sc.origin.y
@@ -325,13 +343,15 @@ function FixtureModelImpl({
         </group>
       </group>
 
-      <Beam
-        ref={beam}
-        segments={beamSegments}
-        hazeNoise={hazeNoise}
-        haloSize={look.haloSize}
-        lensOffset={l / 2 + 0.01}
-      />
+      {!pyro && (
+        <Beam
+          ref={beam}
+          segments={beamSegments}
+          hazeNoise={hazeNoise}
+          haloSize={look.haloSize}
+          lensOffset={l / 2 + 0.01}
+        />
+      )}
     </group>
   )
 }
