@@ -154,6 +154,51 @@ describe('live show', () => {
     expect(show.state()).toMatchObject({ phase: 'pret', beat: 0 })
   })
 
+  it('a tempo only passed through does not become the one that is kept', () => {
+    for (const passing of [114.3, 100]) {
+      const show = createLiveShow(song([['couplet', 400]]))
+      show.start(0)
+      let t = run(show, 0, 60000, 120)
+      t = run(show, t, 1500, passing)
+      run(show, t, 60000, 93)
+      // 120 BPM but for those 1.5 s.
+      expect(Math.abs(show.state().beat - 243), `${passing}`).toBeLessThan(0.7)
+    }
+  })
+
+  it('on a grid that wobbles, what is kept is the tempo of the band, not of one moment', () => {
+    // An imported song: up to 4 % off, back and forth over four bars.
+    const beatTimes = [0]
+    for (let i = 0; i < 700; i++) beatTimes.push(beatTimes[i] + 0.5 * (1 + 0.04 * Math.sin(i * 0.4)))
+    const grid: BeatGrid = { beatTimes, meters: [{ atBeat: 0, beatsPerBar: 4, denominator: 4 }], tempoMarkers: [] }
+    for (let cut = 40000; cut < 48000; cut += 170) {
+      const show = createLiveShow(song([['couplet', 600]], grid))
+      show.start(0)
+      run(show, run(show, 0, cut, 126), 60000, null)
+      expect(Math.abs(show.state().beat - ((cut + 60000) * 126) / 60000), `${cut}`).toBeLessThan(1.3)
+    }
+  })
+
+  it('the tempo heard before the start is kept, as shown, if nothing usable follows', () => {
+    const show = createLiveShow(song(SONG))
+    run(show, 0, 10000, 126)
+    run(show, 10000, 1000, 93)
+    expect(show.state().bpm).toBeCloseTo(126, 6)
+    show.start(11000)
+    run(show, 11000, 20000, 93)
+    expect(show.state().beat).toBeCloseTo(42, 6)
+  })
+
+  it('a second press at once does not restart the part', () => {
+    const show = createLiveShow(song(SONG))
+    show.start(0)
+    const t = run(show, 0, 12000, null)
+    show.realign(t)
+    run(show, t, 400, null)
+    show.realign(t + 400)
+    expect(show.state().beat).toBeCloseTo(16.8, 6)
+  })
+
   it('ends on the last beat, and starts again from the beginning', () => {
     const show = createLiveShow(song(SONG))
     show.start(0)

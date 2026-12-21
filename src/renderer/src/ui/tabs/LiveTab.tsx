@@ -55,8 +55,8 @@ export function LiveTab({
         else runner.stop()
         return
       }
-      // A button reached with the keyboard answers to its own keys.
-      if (e.target instanceof Element && e.target.closest('button')) return
+      // A button reached with the keyboard answers to its own keys, unless it no longer can.
+      if (e.target instanceof Element && e.target.closest('button:not(:disabled)')) return
       if (e.key === ' ') runner.start()
       else if (e.key === 'Enter') runner.realign()
       else return

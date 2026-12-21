@@ -49,7 +49,7 @@ export interface MidiMonitor {
   snapshot(nowMs: number): MidiSnapshot
   /** The clock to follow: that of the first device sending one. Null when none ever did. */
   clock(nowMs: number): { device: string; reading: ClockReading } | null
-  /** Hears every message but the clock, with its time. Returns the unsubscribe function. */
+  /** Hears every message, with its time. Returns the unsubscribe function. */
   subscribe(listener: (m: MidiMessage, ms: number) => void): () => void
   /** Everything as text, to paste elsewhere. */
   report(nowMs: number): string
@@ -160,11 +160,8 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
   const onMessage = (d: Device, e: MIDIMessageEvent): void => {
     const m = e.data && parseMidi(e.data)
     if (!m || !e.data) return
-    if (m.kind === 'clock') {
-      onClock(d, e.timeStamp)
-      return
-    }
-    if (m.kind === 'control') onControl(d, m, e.data, e.timeStamp)
+    if (m.kind === 'clock') onClock(d, e.timeStamp)
+    else if (m.kind === 'control') onControl(d, m, e.data, e.timeStamp)
     else write(e.timeStamp, d.name, describeMidi(m), toHex(e.data))
     listeners.forEach((l) => l(m, e.timeStamp))
   }

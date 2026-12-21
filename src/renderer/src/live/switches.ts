@@ -3,6 +3,8 @@ export type LiveAction = 'depart' | 'recaler'
 export interface Switch {
   key: string
   label: string
+  /** It sends a zero when it comes back up, seen when learning it. */
+  momentary: boolean
 }
 export type Switches = Record<LiveAction, Switch | null>
 
@@ -10,8 +12,10 @@ const STORAGE_KEY = 'lightjam.liveSwitches'
 
 function readSwitch(v: unknown): Switch | null {
   if (typeof v !== 'object' || v === null) return null
-  const { key, label } = v as Record<string, unknown>
-  return typeof key === 'string' && typeof label === 'string' ? { key, label } : null
+  const { key, label, momentary } = v as Record<string, unknown>
+  return typeof key === 'string' && typeof label === 'string'
+    ? { key, label, momentary: momentary === true }
+    : null
 }
 
 /** The footswitches learned on this computer: they belong to the rig, not to a song. */

@@ -27,6 +27,13 @@ describe('footswitch triggers', () => {
     expect([toggle(on, 0), toggle(off, 8000), toggle(on, 20000)]).toEqual([true, true, true])
   })
 
+  it('a pedal known to come back up never counts for its release, however long it is held', () => {
+    const on = of(0xb0, 43, 127)!
+    const off = of(0xb0, 43, 0)!
+    const accept = createTriggerFilter()
+    expect([accept(on, 0, true), accept(off, 5000, true), accept(on, 9000, true)]).toEqual([true, false, true])
+  })
+
   it('a message sent twice at once counts once; two pedals do not hide each other', () => {
     const accept = createTriggerFilter()
     const a = of(0xc0, 1)!

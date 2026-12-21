@@ -270,7 +270,10 @@ function Readouts({ grid }: { grid: BeatGrid | null }): React.JSX.Element {
 
 function QualitySelect(): React.JSX.Element {
   const quality = useProjectStore((s) => s.project.ui.quality)
-  const blocked = useUiStore(blockedBy)
+  // In the Live tab a list left focused would keep Espace, which starts the song.
+  const blocked = useUiStore(
+    (s) => blockedBy(s) ?? (s.activeTab === 'live' ? 'Se règle dans les autres onglets' : null)
+  )
   const id = useId()
   return (
     <span className="tb-quality">
@@ -279,6 +282,7 @@ function QualitySelect(): React.JSX.Element {
         id={id}
         value={quality}
         disabled={blocked !== null}
+        title={blocked ?? undefined}
         onChange={(e) => {
           projectStore.getState().setQuality(e.target.value as Quality)
           // Do not keep focus: Space must keep toggling playback.

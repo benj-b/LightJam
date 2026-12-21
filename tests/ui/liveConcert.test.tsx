@@ -118,6 +118,34 @@ describe('Live screen', () => {
     expect(uiStore.getState().live).toBe(false)
   })
 
+  it('Entrée still works after a start from the keyboard on the button itself', () => {
+    const start = screen.getByRole('button', { name: /^Départ/ }) as HTMLButtonElement
+    start.focus()
+    act(() => start.click())
+    until(2000)
+    runner.start() // Leaves the free intro: the button is disabled now.
+    until(16000)
+    expect(start.disabled).toBe(true)
+    fireEvent.keyDown(start, { key: 'Enter' })
+    expect(runner.view.getState().show).toMatchObject({ section: 2, beat: 48 })
+  })
+
+  it('counts bars across a change of meter, and offers no next part after the last one', () => {
+    const p = withSong()
+    p.song!.grid.meters = [{ atBeat: 0, beatsPerBar: 4, denominator: 4 }, { atBeat: 32, beatsPerBar: 7, denominator: 8 }]
+    p.song!.sections = [
+      { id: 'a', name: 'Couplet', kind: 'couplet', start: 0, end: 88, free: false },
+      { id: 'b', name: 'Final', kind: 'outro', start: 88, end: 104, free: true }
+    ]
+    act(() => projectStore.getState().loadFrom(p, null, null))
+    key(' ')
+    until(100)
+    expect(text()).toContain('Ensuite : Final, dans 16 mesures')
+    until(46000)
+    expect(text()).toContain('Final')
+    expect((screen.getByRole('button', { name: /^Départ/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('learns a footswitch, gives up with Échap, forgets it; not during a song', () => {
     const [learn] = screen.getAllByRole('button', { name: /^Apprendre/ })
     fireEvent.click(learn)

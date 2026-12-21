@@ -14,6 +14,8 @@ export interface Trigger {
 const REPEAT_MS = 150
 /** A zero this soon after the press is the pedal coming back up. */
 const RELEASE_MS = 600
+/** Same, for a pedal seen coming back up when learned: nobody holds one longer. */
+const HELD_MS = 10000
 
 /** What a message triggers; null for those no footswitch sends on a press. */
 export function triggerOf(m: MidiMessage): Trigger | null {
@@ -50,13 +52,16 @@ export function triggerOf(m: MidiMessage): Trigger | null {
 
 /**
  * Tells presses from the messages around them. Some pedals send 127 then 0 at each press, others
- * 127 at one press and 0 at the next one: only the time between them tells.
+ * 127 at one press and 0 at the next one: only the time between them tells, and what the pedal
+ * did when learned (`momentary`).
  */
-export function createTriggerFilter(): (t: Trigger, ms: number) => boolean {
+export function createTriggerFilter(): (t: Trigger, ms: number, momentary?: boolean) => boolean {
   const pressed = new Map<string, number>()
-  return (t, ms) => {
+  return (t, ms, momentary = false) => {
     const last = pressed.get(t.key)
-    if (last !== undefined && ms - last < (t.low ? RELEASE_MS : REPEAT_MS)) return false
+    if (last !== undefined && ms - last < (!t.low ? REPEAT_MS : momentary ? HELD_MS : RELEASE_MS)) {
+      return false
+    }
     pressed.set(t.key, ms)
     return true
   }

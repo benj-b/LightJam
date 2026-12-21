@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { useStore } from 'zustand'
 import type { Section, Song } from '@core/model/types'
-import { meterAt } from '@core/time/beatGrid'
+import { barAt } from '@core/time/beatGrid'
 import type { LiveState } from '@core/live/liveShow'
 import type { LiveRunner, LiveView } from '../../live/liveRunner'
 import type { LiveAction } from '../../live/switches'
 import { formatDecimal } from '../../midi/midiMonitor'
 import { useProjectStore } from '../../store/projectStore'
+import { useUiStore } from '../../store/uiStore'
 import { StageSlot } from './StageSlot'
 
 const ACTIONS: readonly (readonly [LiveAction, string])[] = [
@@ -47,10 +48,9 @@ function comingNext(song: Song, sections: readonly Section[], s: LiveState): str
   const next = sections[s.section + 1]
   if (here?.free && next) return `Ensuite : ${next.name}, à ton appui`
   if (!here) return ''
-  const bars = Math.max(
-    1,
-    Math.ceil((here.end - s.beat) / meterAt(song.grid, s.beat).beatsPerBar - 1e-6)
-  )
+  // Bars left, the one being played included; the end may fall inside a bar.
+  const end = barAt(song.grid, here.end - 1e-6).bar
+  const bars = Math.max(1, end - barAt(song.grid, s.beat).bar + 1)
   const when = `dans ${bars} mesure${bars > 1 ? 's' : ''}`
   return next ? `Ensuite : ${next.name}, ${when}` : `Fin ${when}`
 }
@@ -141,7 +141,13 @@ function Strip({ runner }: { runner: LiveRunner }): React.JSX.Element {
 
 function Commands({ runner }: { runner: LiveRunner }): React.JSX.Element {
   const phase = useStore(runner.view, (v) => v.show?.phase)
-  const free = useStore(runner.view, (v) => v.sections[v.show?.section ?? -1]?.free === true)
+  // Waiting at the end of the last part would lead nowhere: it just ends.
+  const free = useStore(
+    runner.view,
+    ({ show, sections }) =>
+      !!show && sections[show.section]?.free === true && show.section + 1 < sections.length
+  )
+  const retracking = useUiStore((s) => s.retracking)
   const target = useStore(runner.view, (v) => v.sections[v.show?.target ?? -1]?.name)
   const running = phase === 'joue' || phase === 'attend'
   return (
@@ -149,11 +155,12 @@ function Commands({ runner }: { runner: LiveRunner }): React.JSX.Element {
       <button
         type="button"
         className="pn-button live-start"
-        disabled={!phase || (running && !free)}
+        disabled={!phase || (running ? !free : retracking)}
         onClick={() => runner.start()}
       >
         {running && free ? 'Partie suivante' : 'Départ'} <kbd>Espace</kbd>
       </button>
+      {retracking && !running && <p role="status">Calcul du tempo en cours : patiente un peu.</p>}
       <button
         type="button"
         className="pn-button"
@@ -185,8 +192,8 @@ function Switches({ runner }: { runner: LiveRunner }): React.JSX.Element {
     <>
       <h3 className="live-title">Footswitchs</h3>
       <p className="live-intro">
-        Donne un message MIDI au footswitch dans «&nbsp;Preset MIDI Out&nbsp;» du Quad Cortex, clique sur
-        Apprendre, puis appuie dessus. Un seul peut servir aux deux.
+        Donne un message MIDI au footswitch dans «&nbsp;Preset MIDI Out&nbsp;» du Quad Cortex,
+        clique sur Apprendre, puis appuie dessus. Un seul peut servir aux deux.
       </p>
       <ul className="live-devices">
         {ACTIONS.map(([action, label]) => (

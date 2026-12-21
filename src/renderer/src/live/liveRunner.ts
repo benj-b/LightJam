@@ -10,6 +10,11 @@ import { projectStore, type ProjectStore } from '../store/projectStore'
 import { uiStore, type UiStore } from '../store/uiStore'
 import { readSwitches, writeSwitches, type LiveAction, type Switches } from './switches'
 
+/** Without a frame for this long (hidden window), the clock messages move the show. */
+const NO_FRAME_MS = 250
+/** A zero this soon after the message learned is the pedal coming back up. */
+const LEARN_RELEASE_MS = 2000
+
 /** What the Live screen shows, renewed at each frame. */
 export interface LiveView {
   /** Null without a song. */
@@ -53,6 +58,9 @@ export function createLiveRunner({ monitor, project, ui, now, frames }: Deps): L
   let show: LiveShow | null = null
   let frame: number | null = null
   let unsubscribe: (() => void) | null = null
+  let lastUpdate = 0
+  /** Footswitch just learned: its release tells what kind of pedal it is. */
+  let learned: { key: string; ms: number } | null = null
   const isPress = createTriggerFilter()
   const view = createStore<LiveView>()(() => ({
     show: null,
@@ -71,6 +79,7 @@ export function createLiveRunner({ monitor, project, ui, now, frames }: Deps): L
 
   /** Brings the show to `ms` and publishes it. */
   const update = (ms: number): void => {
+    lastUpdate = ms
     const current = project.getState().project.song
     if (current !== song) {
       song = current
@@ -105,19 +114,48 @@ export function createLiveRunner({ monitor, project, ui, now, frames }: Deps): L
     update(ms)
   }
 
-  const setSwitch = (action: LiveAction, to: Switches[LiveAction]): void => {
-    const switches = { ...view.getState().switches, [action]: to }
+  const setSwitches = (change: Partial<Switches>): void => {
+    const switches = { ...view.getState().switches, ...change }
     writeSwitches(switches)
     view.setState({ switches })
   }
 
+  /** One pedal is of one kind, whatever it does. */
+  const setMomentary = (key: string, momentary: boolean): void => {
+    const { depart, recaler } = view.getState().switches
+    const mark = (s: Switches[LiveAction]): Switches[LiveAction] =>
+      s?.key === key ? { ...s, momentary } : s
+    setSwitches({ depart: mark(depart), recaler: mark(recaler) })
+  }
+
+  /** Not while a tempo is being computed: its result would replace the song. */
+  const begin = (s: LiveShow, ms: number): void => {
+    if (!running() && ui.getState().retracking) return
+    view.setState({ learning: null })
+    s.start(ms)
+  }
+
   const onMessage = (m: MidiMessage, ms: number): void => {
+    if (m.kind === 'clock') {
+      if (ms - lastUpdate > NO_FRAME_MS) update(ms)
+      return
+    }
     const t = triggerOf(m)
-    if (!t || !isPress(t, ms)) return
+    if (!t) return
     const { learning, switches } = view.getState()
+    if (learned?.key === t.key && t.low && ms - learned.ms < LEARN_RELEASE_MS) {
+      setMomentary(t.key, true)
+      learned = null
+      return
+    }
+    const known = Object.values(switches).find((s) => s?.key === t.key)
+    if (!isPress(t, ms, known?.momentary)) return
+    learned = null
     if (learning) {
       view.setState({ learning: null })
-      setSwitch(learning, { key: t.key, label: t.label })
+      setSwitches({ [learning]: { key: t.key, label: t.label, momentary: false } })
+      setMomentary(t.key, false)
+      if (!t.low) learned = { key: t.key, ms }
       return
     }
     const starts = switches.depart?.key === t.key
@@ -126,7 +164,7 @@ export function createLiveRunner({ monitor, project, ui, now, frames }: Deps): L
     // One footswitch may do both: it starts the song, then realigns it.
     act(ms, (s) => {
       if (realigns && (!starts || running())) s.realign(ms)
-      else s.start(ms)
+      else begin(s, ms)
     })
   }
 
@@ -156,11 +194,11 @@ export function createLiveRunner({ monitor, project, ui, now, frames }: Deps): L
       view.setState({ learning: null })
       ui.getState().setLive(false)
     },
-    start: () => act(now(), (s) => s.start(now())),
+    start: () => act(now(), (s) => begin(s, now())),
     realign: () => act(now(), (s) => s.realign(now())),
     stop: () => act(now(), (s) => s.stop()),
     learn: (learning) => view.setState({ learning }),
-    forget: (action) => setSwitch(action, null)
+    forget: (action) => setSwitches({ [action]: null })
   }
 }
 

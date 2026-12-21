@@ -25,6 +25,7 @@ function withSong(sections: [string, number, number, boolean?][]): Project {
 const SONG: [string, number, number][] = [['couplet', 0, 32], ['refrain', 32, 64]]
 
 let now = 0
+let lastTick = 0
 let project: ProjectStore
 let ui: UiStore
 let qc: FakeInput
@@ -34,11 +35,13 @@ let frame: (() => void) | null = null
 /** Runs until `ms`, a frame every 20 ms, the device sending its clock at `bpm` (0: silent). */
 function until(ms: number, bpm = 0): void {
   const step = bpm > 0 ? 60000 / bpm / 24 : Infinity
-  let tick = now + step
+  // One clock from a call to the next, as a real device's.
+  let tick = Math.max(now, Math.min(lastTick + step, now + step))
   while (now < ms) {
     const next = Math.min(ms, now + 20)
     while (tick <= next) {
       qc.send([0xf8], tick)
+      lastTick = tick
       tick += step
     }
     now = next
@@ -51,6 +54,7 @@ const beat = (): number => ui.getState().playheadBeat
 
 beforeEach(async () => {
   now = 0
+  lastTick = 0
   frame = null
   localStorage.clear()
   project = createProjectStore()
@@ -121,7 +125,9 @@ describe('live runner', () => {
     expect(runner.view.getState().learning).toBe('depart')
     qc.send([0xb0, 43, 127], 100)
     expect(runner.view.getState().learning).toBeNull()
-    expect(runner.view.getState().switches.depart).toEqual({ key: 'cc/1/43', label: 'Commande 43, canal 1' })
+    expect(runner.view.getState().switches.depart).toEqual({
+      key: 'cc/1/43', label: 'Commande 43, canal 1', momentary: false
+    })
     // Learning is not starting, and neither is the pedal coming back up.
     qc.send([0xb0, 43, 0], 300)
     expect(ui.getState().live).toBe(false)
@@ -156,6 +162,71 @@ describe('live runner', () => {
     qc.send([0xc0, 5], now)
     until(now + 20)
     expect(beat()).toBeCloseTo(32, 1)
+  })
+
+  it('a pedal held down is one press: seen when learning, remembered afterwards', () => {
+    runner.learn('depart')
+    qc.send([0xb0, 43, 127], 100)
+    qc.send([0xb0, 43, 0], 1500)
+    expect(runner.view.getState().switches.depart?.momentary).toBe(true)
+    expect(ui.getState().live).toBe(false)
+    runner.learn('recaler')
+    qc.send([0xb0, 43, 127], 5000)
+    qc.send([0xb0, 43, 0], 5700)
+    until(10000)
+    qc.send([0xb0, 43, 127], now)
+    until(11200)
+    qc.send([0xb0, 43, 0], now)
+    until(12000)
+    expect(beat()).toBeCloseTo(4, 1)
+  })
+
+  it('a toggling pedal learned on its 0 or its 127 works at each press', () => {
+    runner.learn('depart')
+    qc.send([0xb0, 43, 0], 100)
+    expect(runner.view.getState().switches.depart?.momentary).toBe(false)
+    qc.send([0xb0, 43, 127], 5000)
+    expect(ui.getState().live).toBe(true)
+  })
+
+  it('starting gives up learning: the footswitch is obeyed', () => {
+    runner.learn('recaler')
+    qc.send([0xc0, 5], 0)
+    runner.learn('recaler')
+    runner.start()
+    expect(runner.view.getState().learning).toBeNull()
+    until(12000)
+    qc.send([0xc0, 5], 12000)
+    expect(runner.view.getState().show?.beat).toBe(32)
+  })
+
+  it('waits for a tempo computation to end before starting', () => {
+    ui.getState().setRetracking(true)
+    runner.start()
+    expect(ui.getState().live).toBe(false)
+    ui.getState().setRetracking(false)
+    runner.start()
+    expect(ui.getState().live).toBe(true)
+  })
+
+  it('follows the tempo changes even when no frame comes (hidden window)', () => {
+    const play = (hide: boolean): number => {
+      until(now + 4000, 120)
+      runner.start()
+      const next = frame
+      if (hide) frame = null
+      until(now + 9000, 120)
+      until(now + 4000, 100)
+      frame = next
+      until(now + 20, 100)
+      const reached = beat()
+      runner.stop()
+      return reached
+    }
+    const visible = play(false)
+    // 9 s at 120, 4 s at 100, the new tempo being recognised after two beats.
+    expect(Math.abs(visible - 24.7)).toBeLessThan(0.9)
+    expect(Math.abs(play(true) - visible)).toBeLessThan(0.2)
   })
 
   it('damaged or foreign saved footswitches are ignored', () => {
