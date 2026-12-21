@@ -176,6 +176,23 @@ describe('pyroShotsAt', () => {
     expect(shots(p, 'F2', 4.25)).toHaveLength(1)
   })
 
+  it('alternance late in a long clip: the slots still in their tail, oldest first', () => {
+    // 2 sparks, 120 bpm: F1 fires on beats 1, 3, 5… of the clip for 0.25 s, then 1.5 s of tail.
+    const p = grouped('etincelles', 2, [tir('C', 0, 400, { mode: 'alternance' })])
+    const s = shots(p, 'F1', 301.1)
+    // Slots starting at beats 299 and 301 (since 1.05 s and 0.05 s); 297 ended 2 s ago.
+    expect(s.map((x) => x.since)).toEqual([expect.closeTo(1.05), expect.closeTo(0.05)])
+    expect(s.every((x) => Math.abs(x.length - 0.25) < 1e-9)).toBe(true)
+    // Under a ×½ feel marker from beat 200: felt beats last 1 s, slots every 2 grid beats… felt.
+    const half: TempoMarker[] = [{ id: 'h', atBeat: 200, ratio: 0.5, kind: 'feel' }]
+    const q = grouped('etincelles', 2, [tir('C', 0, 400, { mode: 'alternance' })], half)
+    // Felt beat at grid 300 is 250; F1 owns odd felt beats: 249 → grid 298, 251 → grid 302.
+    const t = shots(q, 'F1', 299.5)
+    expect(t).toHaveLength(1)
+    expect(t[0].since).toBeCloseTo(0.75)
+    expect(t[0].length).toBeCloseTo(0.5)
+  })
+
   it('under a ×½ feel marker `since` and `length` are song seconds', () => {
     const half: TempoMarker[] = [{ id: 'h', atBeat: 0, ratio: 0.5, kind: 'feel' }]
     const s = shots(single('co2', [tir('C', 8, 2)], half), 'F', 9)

@@ -16,6 +16,7 @@ import {
 } from './cameraPresets'
 import { Venue } from './Venue'
 import { FixtureModel } from './FixtureModel'
+import { PyroLayer } from './pyro/PyroLayer'
 import { MemberFigure } from './MemberFigure'
 import { Crowd } from './Crowd'
 import { StageDragLayer, type StageDragApi } from './StageDragLayer'
@@ -290,7 +291,8 @@ export function StageView({
             onPress={editable ? pressFixture : undefined}
           />
         ))}
-        {/* After the fixtures so that it reads their beams of the current frame. */}
+        {/* After the fixtures so that they read their beams of the current frame. */}
+        <PyroLayer fixtures={shownFixtures} quality={quality} stage={stage} registry={registry} />
         <LightPool
           key={quality}
           registry={registry}

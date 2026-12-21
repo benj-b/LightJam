@@ -1,5 +1,11 @@
-import type { Beat, BeatGrid, Clip, FixtureTypeId, Id, Project } from '../model/types'
-import { beatAtFelt, beatToSeconds, feltBeat } from '../time/beatGrid'
+import type { Beat, BeatGrid, Clip, FixtureTypeId, Id, Project, TempoMarker } from '../model/types'
+import {
+  beatAtFeltWith,
+  beatToSeconds,
+  feelMarkers,
+  feltBeatWith,
+  secondsToBeat
+} from '../time/beatGrid'
 import { hashString, mixSeeds } from '../autoprog/random'
 
 export type PyroKind = 'flammes' | 'etincelles' | 'co2' | 'confettis'
@@ -92,17 +98,36 @@ interface Ctx {
   kind: PyroKind
   fixtureId: Id
   grid: BeatGrid | null
+  /** Sorted feel markers of `grid`. */
+  feel: readonly TempoMarker[]
   beat: Beat
   now: number
   out: PyroShot[]
   pool: PyroShot[]
 }
 const NO_SHOTS: PyroShot[] = []
+const NO_MARKERS: TempoMarker[] = []
+
+/**
+ * Sorted feel markers per markers array (the project is immutable: an edit makes a new array),
+ * so that per-frame calls do not filter and sort them again.
+ */
+const feelCache = new WeakMap<TempoMarker[], TempoMarker[]>()
+function feelOf(grid: BeatGrid | null): readonly TempoMarker[] {
+  if (!grid) return NO_MARKERS
+  let feel = feelCache.get(grid.tempoMarkers)
+  if (!feel) {
+    feel = feelMarkers(grid)
+    feelCache.set(grid.tempoMarkers, feel)
+  }
+  return feel
+}
 /** Reused by every call (no allocation per frame). */
 const ctx: Ctx = {
   kind: 'co2',
   fixtureId: '',
   grid: null,
+  feel: NO_MARKERS,
   beat: 0,
   now: 0,
   out: NO_SHOTS,
@@ -112,11 +137,14 @@ const ctx: Ctx = {
 function seconds(grid: BeatGrid | null, beat: Beat): number {
   return grid ? beatToSeconds(grid, beat) : beat * NO_SONG_SEC_PER_BEAT
 }
-function felt(grid: BeatGrid | null, beat: Beat): number {
-  return grid ? feltBeat(grid, beat) : beat
+function beatAt(grid: BeatGrid | null, sec: number): Beat {
+  return grid ? secondsToBeat(grid, sec) : sec / NO_SONG_SEC_PER_BEAT
 }
-function unfelt(grid: BeatGrid | null, f: number): Beat {
-  return grid ? beatAtFelt(grid, f) : f
+function felt(c: Ctx, beat: Beat): number {
+  return feltBeatWith(c.feel, beat)
+}
+function unfelt(c: Ctx, f: number): Beat {
+  return beatAtFeltWith(c.feel, f)
 }
 
 /** Adds one shot, keeping `out` sorted oldest first (largest `since` first). */
@@ -160,17 +188,24 @@ function clipShots(c: Ctx, clip: Clip, index: number, count: number): void {
   // « En alternance »: this fixture fires during the felt beats k ≡ index (mod count) counted
   // from the clip start, for the first half of each (as the `tir` effect). A confetti cannon
   // fires one salvo, on its first slot.
-  const fStart = felt(c.grid, clip.start)
-  const fEnd = felt(c.grid, clip.start + clip.length)
-  const fNow = felt(c.grid, c.beat)
-  for (let k = index; fStart + k < fEnd && fStart + k <= fNow; k += count) {
-    const s0 = seconds(c.grid, unfelt(c.grid, fStart + k))
+  const fStart = felt(c, clip.start)
+  const fEnd = felt(c, clip.start + clip.length)
+  const fNow = felt(c, c.beat)
+  let k = index
+  if (c.kind !== 'confettis') {
+    // A slot lasts at most half a felt beat: those starting before this ended more than `tail`
+    // ago and are invisible, so skip them (no walk over every past slot).
+    const fFrom = felt(c, beatAt(c.grid, c.now - tail)) - 0.5
+    if (fStart + k < fFrom) k += Math.floor((fFrom - fStart - k) / count) * count
+  }
+  for (; fStart + k < fEnd && fStart + k <= fNow; k += count) {
+    const s0 = seconds(c.grid, unfelt(c, fStart + k))
     const since = c.now - s0
     if (c.kind === 'confettis') {
       if (since < tail) push(c, clip, since, 0, mixSeeds(seed, k))
       return
     }
-    const s1 = seconds(c.grid, unfelt(c.grid, Math.min(fStart + k + 0.5, fEnd)))
+    const s1 = seconds(c.grid, unfelt(c, Math.min(fStart + k + 0.5, fEnd)))
     const length = s1 - s0
     if (since < length + tail) push(c, clip, since, length, mixSeeds(seed, k))
   }
@@ -208,6 +243,7 @@ export function pyroShotsAt(
   c.kind = kind
   c.fixtureId = fixtureId
   c.grid = grid
+  c.feel = feelOf(grid)
   c.beat = beat
   c.now = seconds(grid, beat)
   c.out = out
@@ -237,5 +273,6 @@ export function pyroShotsAt(
   c.out = NO_SHOTS
   c.pool = NO_SHOTS
   c.grid = null
+  c.feel = NO_MARKERS
   return out
 }

@@ -4,6 +4,7 @@ import {
   createBeamSlot,
   HOUSE_LIGHT,
   houseLightLevel,
+  pickNearestLit,
   pickPoolBeams,
   rigLevel,
   TYPE_PRIORITY
@@ -106,5 +107,23 @@ describe('rigLevel', () => {
     r.add(a)
     r.add(b)
     expect(rigLevel(r)).toBeCloseTo(0.75)
+  })
+})
+
+describe('pickNearestLit', () => {
+  const nearest = (levels: number[], xs: number[], zs: number[], n: number): number[] => {
+    const out = new Int32Array(Math.max(n, 1))
+    const count = pickNearestLit(levels, xs, zs, 0, -3, n, out)
+    return Array.from(out.slice(0, count))
+  }
+
+  it('gives the lights to the lit flames nearest the stage centre', () => {
+    // Flames at x = -4, -1, 1, 4 on the front edge; the centre is (0, -3).
+    const xs = [-4, -1, 1, 4]
+    const zs = [0.3, 0.3, 0.3, 0.3]
+    expect(nearest([1, 1, 1, 1], xs, zs, 2)).toEqual([1, 2])
+    expect(nearest([1, 0, 1, 1], xs, zs, 2)).toEqual([2, 0])
+    expect(nearest([0, 0, 0, 0.5], xs, zs, 2)).toEqual([3])
+    expect(nearest([1, 1, 1, 1], xs, zs, 0)).toEqual([])
   })
 })
