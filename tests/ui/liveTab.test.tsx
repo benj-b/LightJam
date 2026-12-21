@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { LiveTab } from '../../src/renderer/src/ui/tabs/LiveTab'
+import { LiveTab as Tab } from '../../src/renderer/src/ui/tabs/LiveTab'
+import { createLiveRunner } from '../../src/renderer/src/live/liveRunner'
+import { projectStore } from '../../src/renderer/src/store/projectStore'
+import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createMidiMonitor, type MidiMonitor } from '../../src/renderer/src/midi/midiMonitor'
 import { fakeAccess, fakeInput, type FakeInput } from '../helpers/fakeMidi'
 
@@ -11,8 +15,22 @@ const monitorOf = (...inputs: FakeInput[]): MidiMonitor =>
     timeOrigin: 0
   })
 
+/** The Live tab on its MIDI test. */
+function LiveTab({ monitor }: { monitor: MidiMonitor }): React.JSX.Element {
+  const [runner] = useState(() =>
+    createLiveRunner({
+      monitor, project: projectStore, ui: uiStore, now: () => performance.now(),
+      frames: { request: () => 0, cancel: () => undefined }
+    })
+  )
+  return <Tab runner={runner} monitor={monitor} />
+}
+
 /** Lets the access answer, then the screen refresh. */
-const settle = (): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(250)))
+const settle = async (): Promise<void> => {
+  fireEvent.click(screen.getByRole('tab', { name: 'Test MIDI' }))
+  await act(async () => void (await vi.advanceTimersByTimeAsync(250)))
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })

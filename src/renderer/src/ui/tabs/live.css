@@ -1,5 +1,137 @@
-/* The « Live » tab (MIDI test): devices on the left, received messages on the right. */
+/* The « Live » tab: the concert screen, or the MIDI test. */
 .live-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.live-views {
+  flex: none;
+}
+.live-views .pn-tab {
+  flex: none;
+  padding: 7px 16px;
+}
+/* Concert: the stage as large as possible, what to read from afar under it. */
+.live-concert {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 280px;
+}
+.live-now {
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 24px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--pn-line);
+}
+.live-now .live-empty {
+  grid-column: 1 / -1;
+  font-size: 15px;
+}
+.live-side {
+  grid-area: 1 / 2 / 3 / 3;
+  border-left: 1px solid var(--pn-line);
+}
+.live-part h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 44px;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-part p {
+  min-height: 1.3em;
+  margin: 2px 0 0;
+  font-size: 22px;
+}
+.live-tempo {
+  text-align: right;
+  font-size: 18px;
+}
+.live-tempo-value {
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.live-tempo p {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--pn-text-dim);
+}
+.live-tempo[data-source='recu'] .live-tempo-value {
+  color: var(--pn-accent);
+}
+.live-tempo[data-source='ignore'] p,
+.live-tempo[data-source='garde'] p {
+  color: var(--pn-select);
+}
+.live-strip {
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  height: 22px;
+}
+.live-strip > span:not(.live-cursor) {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  background: var(--pn-panel-2);
+  color: var(--pn-text-dim);
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-strip > span[data-free='true'] {
+  font-style: italic;
+}
+.live-strip > span[data-current='true'] {
+  background: var(--pn-accent);
+  color: #15161a;
+}
+.live-cursor {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: #fff;
+}
+.live-commands {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.live-commands .pn-button {
+  display: flex;
+  align-self: stretch;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  text-align: left;
+}
+.live-commands kbd {
+  flex: none;
+  font: inherit;
+  color: var(--pn-text-dim);
+}
+.live-start {
+  color: var(--pn-accent);
+}
+.live-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* MIDI test: devices on the left, received messages on the right. */
+.live-test {
   flex: 1;
   min-width: 0;
   min-height: 0;
