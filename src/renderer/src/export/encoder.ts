@@ -11,6 +11,9 @@ import {
 } from 'mediabunny'
 import { EXPORT_CHANNELS, EXPORT_SAMPLE_RATE } from './audioRange'
 
+/** Message of `finish`'s rejection when a cancel arrived while it was finishing. */
+export const EXPORT_CANCELLED = 'Export annulé'
+
 export const ENCODE_UNSUPPORTED =
   'Cette machine ne sait pas encoder une vidéo de cette taille. Essaie une résolution plus petite.'
 
@@ -57,9 +60,16 @@ export interface VideoEncoderOptions {
 export interface ExportEncoder {
   /** Encodes the canvas as it is now, as frame `i` (time `i / fps`). */
   addFrame(i: number): Promise<void>
-  /** Writes the end of the file and closes it. */
+  /**
+   * Writes the end of the file and closes it. Rejects with `EXPORT_CANCELLED` (file deleted)
+   * when `cancel` is called while it runs.
+   */
   finish(): Promise<void>
-  /** Stops and deletes the file. A no-op once finished or cancelled. */
+  /**
+   * Stops and deletes the file. During `finish` it waits for the end of the encoding and the
+   * file is deleted instead of kept, unless main was already closing it (the video is then
+   * complete and kept). A no-op once finished or cancelled.
+   */
   cancel(): Promise<void>
 }
 
@@ -95,7 +105,11 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
   const audio = o.audio ? new AudioBufferSource({ codec: 'aac', quality: quality() }) : null
   if (audio) output.addAudioTrack(audio)
 
-  let state: 'running' | 'finished' | 'cancelled' = 'running'
+  let state: 'running' | 'finishing' | 'finished' | 'cancelled' = 'running'
+  /** The `finish` in progress, which a `cancel` waits for. */
+  let finishing: Promise<void> | null = null
+  /** A cancel arrived during `finish`: the file is deleted instead of closed. */
+  let cancelRequested = false
   /** Audio frames already given to the encoder. */
   let audioFed = 0
   const started = output.start()
@@ -115,20 +129,20 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
     }
   }
 
+  /** Stops the output and deletes the file, once. */
   async function abort(): Promise<void> {
-    if (state !== 'running') return
+    if (state === 'finished' || state === 'cancelled') return
     state = 'cancelled'
     try {
       await output.cancel()
     } catch {
-      // Already failed: the file is deleted below all the same.
+      // Already failed or finalized: the file is deleted below all the same.
     }
     await api.exportAbort(o.sinkId)
   }
 
   /** Runs a step; on failure the file is deleted, then the error is passed on. */
   async function step(run: () => Promise<void>): Promise<void> {
-    if (state !== 'running') throw new Error('Export terminé ou annulé')
     try {
       await run()
     } catch (e) {
@@ -137,26 +151,42 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
     }
   }
 
+  const notRunning = (): Error => new Error('Export terminé ou annulé')
+
   return {
-    addFrame: (i) =>
-      step(async () => {
+    addFrame: (i) => {
+      if (state !== 'running') return Promise.reject(notRunning())
+      return step(async () => {
         await started
         const t = i / o.fps
         await feedAudio(t + AUDIO_BLOCK_SEC)
         await video.add(t, 1 / o.fps)
-      }),
+      })
+    },
 
-    finish: () =>
-      step(async () => {
+    finish: () => {
+      if (state !== 'running') return Promise.reject(notRunning())
+      state = 'finishing'
+      finishing = step(async () => {
         await started
         await feedAudio(Infinity)
         video.close()
         audio?.close()
         await output.finalize()
+        if (cancelRequested) throw new Error(EXPORT_CANCELLED)
         await api.exportClose(o.sinkId)
         state = 'finished'
-      }),
+      })
+      return finishing
+    },
 
-    cancel: abort
+    cancel: async () => {
+      if (state === 'finishing') {
+        cancelRequested = true
+        await finishing?.catch(() => undefined)
+        return
+      }
+      await abort()
+    }
   }
 }

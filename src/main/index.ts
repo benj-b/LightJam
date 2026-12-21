@@ -1,5 +1,5 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } from 'electron'
-import { open, readFile, unlink, writeFile } from 'fs/promises'
+import { open, readFile, rename, unlink, writeFile } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
@@ -11,7 +11,7 @@ const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opu
 
 const knownPaths = createPathGuard()
 /** Video files being exported: the renderer only holds their ids. */
-const exportSink = createExportSink({ open, unlink })
+const exportSink = createExportSink({ open, unlink, rename })
 let dirty = false
 let closeConfirmed = false
 
@@ -149,6 +149,7 @@ function registerExportIpc(): void {
     }
     const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
     if (r.canceled || !r.filePath) return null
+    // Rejects with a French message holding no path (the renderer never sees one).
     const id = await exportSink.open(r.filePath)
     return { id, fileName: basename(r.filePath) }
   })
@@ -159,8 +160,7 @@ function registerExportIpc(): void {
   ipcMain.handle('export:close', (_e, id: unknown) => exportSink.close(id))
   ipcMain.handle('export:abort', (_e, id: unknown) => exportSink.abort(id))
   ipcMain.handle('export:reveal', (_e, id: unknown) => {
-    const path = exportSink.closedPath(id)
-    if (path) shell.showItemInFolder(path)
+    exportSink.reveal(id, (path) => shell.showItemInFolder(path))
   })
 }
 

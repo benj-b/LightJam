@@ -13,35 +13,56 @@ export interface SinkFileHandle {
 export interface SinkFs {
   open(path: string, flags: string): Promise<SinkFileHandle>
   unlink(path: string): Promise<void>
+  rename(from: string, to: string): Promise<void>
 }
 
+/** Messages of the errors the renderer may see: they never hold a path. */
+export const EXPORT_CREATE_ERROR = 'Impossible de créer le fichier vidéo.'
+export const EXPORT_WRITE_ERROR = "Impossible d'écrire le fichier vidéo."
+export const EXPORT_SAVE_ERROR = "Impossible d'enregistrer le fichier vidéo."
+
+/** Suffix of the file written during the export, renamed onto the target when it closes. */
+export const PARTIAL_SUFFIX = '.partial'
+
 export interface ExportSink {
-  /** Creates (or truncates) the file and returns its handle id. */
+  /**
+   * Creates `<path>.partial` and returns its handle id. The target itself is not touched until
+   * `close`, so cancelling over an existing video keeps it.
+   */
   open(path: string): Promise<number>
   /**
    * Writes `bytes` at byte offset `position`. Rejects an unknown id, a position that is not a
    * non-negative integer and bytes that are not a Uint8Array (IPC arguments are untrusted).
-   * A failed write deletes the file, then rejects.
+   * A failed write deletes the partial file, then rejects.
    */
   write(id: unknown, position: unknown, bytes: unknown): Promise<void>
-  /** Closes the file, which is kept. */
+  /**
+   * Closes the partial file and renames it onto the target (replacing it). On failure the
+   * partial file is deleted, the target is left as it was, and the call rejects.
+   */
   close(id: unknown): Promise<void>
-  /** Closes the file, then deletes it. A no-op for a closed or unknown id. */
+  /** Closes the partial file, then deletes it. A no-op for a closed or unknown id. */
   abort(id: unknown): Promise<void>
   /** Aborts every file still open (window closed, renderer gone). */
   abortAll(): Promise<void>
-  /** Path of a file closed by `close`, or null. */
-  closedPath(id: unknown): string | null
+  /** Calls `show` with the final path of a file closed by `close`; false when there is none. */
+  reveal(id: unknown, show: (path: string) => void): boolean
 }
 
 interface OpenFile {
+  /** The target chosen in the dialog. */
   path: string
+  /** The file actually written: `<path>.partial`. */
+  partial: string
   handle: SinkFileHandle
   /** Every operation on the file runs after the previous one: writes stay in arrival order. */
   queue: Promise<unknown>
 }
 
 const isId = (id: unknown): id is number => Number.isSafeInteger(id) && (id as number) > 0
+
+/** An error for the renderer: a fixed French message, the original (with its path) as cause. */
+const userError = (message: string, cause: unknown): Error => new Error(message, { cause })
 
 /**
  * Files the export writes as it goes. The renderer only knows the ids: main chose the paths in
@@ -73,7 +94,7 @@ export function createExportSink(fs: SinkFs): ExportSink {
     const done = file.queue
       .then(() => file.handle.close())
       .catch(() => undefined)
-      .then(() => fs.unlink(file.path))
+      .then(() => fs.unlink(file.partial))
       .catch(() => undefined)
     aborting.add(done)
     void done.finally(() => aborting.delete(done))
@@ -82,9 +103,15 @@ export function createExportSink(fs: SinkFs): ExportSink {
 
   return {
     async open(path) {
-      const handle = await fs.open(path, 'w')
+      const partial = path + PARTIAL_SUFFIX
+      let handle: SinkFileHandle
+      try {
+        handle = await fs.open(partial, 'w')
+      } catch (e) {
+        throw userError(EXPORT_CREATE_ERROR, e)
+      }
       const id = nextId++
-      files.set(id, { path, handle, queue: Promise.resolve() })
+      files.set(id, { path, partial, handle, queue: Promise.resolve() })
       return id
     },
 
@@ -105,13 +132,13 @@ export function createExportSink(fs: SinkFs): ExportSink {
               bytes.length - done,
               position + done
             )
-            if (bytesWritten <= 0) throw new Error('Export : écriture impossible')
+            if (bytesWritten <= 0) throw new Error('write returned 0 bytes')
             done += bytesWritten
           }
         })
       } catch (e) {
         await abort(fileId)
-        throw e
+        throw userError(EXPORT_WRITE_ERROR, e)
       }
     },
 
@@ -119,10 +146,14 @@ export function createExportSink(fs: SinkFs): ExportSink {
       const file = openFile(id)
       const fileId = id as number
       try {
-        await enqueue(file, () => file.handle.close())
+        await enqueue(file, async () => {
+          await file.handle.close()
+          await fs.rename(file.partial, file.path)
+        })
       } catch (e) {
+        // A second close of the handle fails harmlessly; the partial file is deleted.
         await abort(fileId)
-        throw e
+        throw userError(EXPORT_SAVE_ERROR, e)
       }
       files.delete(fileId)
       closed.set(fileId, file.path)
@@ -135,6 +166,11 @@ export function createExportSink(fs: SinkFs): ExportSink {
       await Promise.all([...aborting])
     },
 
-    closedPath: (id) => (isId(id) ? (closed.get(id) ?? null) : null)
+    reveal(id, show) {
+      const path = isId(id) ? closed.get(id) : undefined
+      if (!path) return false
+      show(path)
+      return true
+    }
   }
 }

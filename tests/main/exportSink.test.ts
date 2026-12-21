@@ -1,12 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
-import { open, rm, unlink } from 'fs/promises'
+import { open, rename, rm, unlink } from 'fs/promises'
 import os from 'os'
 import path from 'path'
-import { createExportSink } from '../../src/main/exportSink'
+import {
+  EXPORT_CREATE_ERROR,
+  EXPORT_SAVE_ERROR,
+  EXPORT_WRITE_ERROR,
+  createExportSink
+} from '../../src/main/exportSink'
 
 let dir: string
-const realFs = { open, unlink }
+const realFs = { open, unlink, rename }
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-sink-'))
@@ -17,6 +22,8 @@ afterEach(async () => {
 })
 
 const bytes = (...v: number[]): Uint8Array => Uint8Array.from(v)
+/** Names of the files left in the temp dir, sorted. */
+const listing = (): string[] => fs.readdirSync(dir).sort()
 
 describe('createExportSink', () => {
   it('writes chunks at their positions', async () => {
@@ -30,14 +37,38 @@ describe('createExportSink', () => {
     expect(Array.from(fs.readFileSync(file))).toEqual([1, 9, 3, 4, 5, 6, 7])
   })
 
-  it('abort deletes the file', async () => {
+  it('writes to <path>.partial and leaves the target untouched until close', async () => {
+    const sink = createExportSink(realFs)
+    const file = path.join(dir, 'old.mp4')
+    fs.writeFileSync(file, 'old video')
+    const id = await sink.open(file)
+    await sink.write(id, 0, bytes(1, 2))
+    expect(fs.readFileSync(file, 'utf8')).toBe('old video')
+    expect(listing()).toEqual(['old.mp4', 'old.mp4.partial'])
+    await sink.close(id)
+    expect(Array.from(fs.readFileSync(file))).toEqual([1, 2])
+    expect(listing()).toEqual(['old.mp4'])
+  })
+
+  it('abort deletes the partial file', async () => {
     const sink = createExportSink(realFs)
     const file = path.join(dir, 'b.mp4')
     const id = await sink.open(file)
     await sink.write(id, 0, bytes(1, 2, 3))
     await sink.abort(id)
-    expect(fs.existsSync(file)).toBe(false)
+    expect(listing()).toEqual([])
     await expect(sink.write(id, 3, bytes(4))).rejects.toThrow()
+  })
+
+  it('an existing target survives abort', async () => {
+    const sink = createExportSink(realFs)
+    const file = path.join(dir, 'keep.mp4')
+    fs.writeFileSync(file, 'old video')
+    const id = await sink.open(file)
+    await sink.write(id, 0, bytes(1, 2, 3))
+    await sink.abort(id)
+    expect(fs.readFileSync(file, 'utf8')).toBe('old video')
+    expect(listing()).toEqual(['keep.mp4'])
   })
 
   it('abort after close is a no-op', async () => {
@@ -48,7 +79,20 @@ describe('createExportSink', () => {
     await sink.close(id)
     await expect(sink.abort(id)).resolves.toBeUndefined()
     expect(fs.existsSync(file)).toBe(true)
-    expect(sink.closedPath(id)).toBe(file)
+  })
+
+  it('reveal shows the final file once closed, and nothing before', async () => {
+    const sink = createExportSink(realFs)
+    const file = path.join(dir, 'r.mp4')
+    const show = vi.fn()
+    const id = await sink.open(file)
+    expect(sink.reveal(id, show)).toBe(false)
+    await sink.close(id)
+    expect(sink.reveal(id, show)).toBe(true)
+    expect(sink.reveal(99, show)).toBe(false)
+    expect(sink.reveal('1' as unknown as number, show)).toBe(false)
+    expect(show).toHaveBeenCalledTimes(1)
+    expect(show).toHaveBeenCalledWith(file)
   })
 
   it('write on an unknown id rejects', async () => {
@@ -66,28 +110,59 @@ describe('createExportSink', () => {
     await sink.abort(id)
   })
 
-  it('a failed write (disk full) deletes the file and rejects', async () => {
+  it('an open failure rejects with a French message holding no path', async () => {
+    const sink = createExportSink(realFs)
+    const file = path.join(dir, 'missing-dir', 'x.mp4')
+    const err = await sink.open(file).catch((e: Error) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toBe(EXPORT_CREATE_ERROR)
+    expect((err as Error).message).not.toContain(dir)
+  })
+
+  it('a failed write (disk full) deletes the partial file and rejects without the path', async () => {
     const failing = {
+      ...realFs,
       open: async (p: string, flags: string) => {
         const h = await open(p, flags)
         return {
           write: async () => {
-            throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+            throw Object.assign(new Error(`ENOSPC: no space left on device, write '${p}'`), {
+              code: 'ENOSPC'
+            })
           },
           close: () => h.close()
         }
-      },
-      unlink
+      }
     }
     const sink = createExportSink(failing)
     const file = path.join(dir, 'e.mp4')
     const id = await sink.open(file)
-    await expect(sink.write(id, 0, bytes(1))).rejects.toThrow(/ENOSPC/)
-    expect(fs.existsSync(file)).toBe(false)
+    const err = await sink.write(id, 0, bytes(1)).catch((e: Error) => e)
+    expect((err as Error).message).toBe(EXPORT_WRITE_ERROR)
+    expect(listing()).toEqual([])
     await expect(sink.abort(id)).resolves.toBeUndefined()
   })
 
-  it('abortAll deletes every open file, not the closed ones', async () => {
+  it('a rename failure removes the .partial, keeps the old target and rejects', async () => {
+    const sink = createExportSink({
+      ...realFs,
+      rename: async (from: string) => {
+        throw new Error(`EPERM: operation not permitted, rename '${from}'`)
+      }
+    })
+    const file = path.join(dir, 'locked.mp4')
+    fs.writeFileSync(file, 'old video')
+    const id = await sink.open(file)
+    await sink.write(id, 0, bytes(1, 2))
+    const err = await sink.close(id).catch((e: Error) => e)
+    expect((err as Error).message).toBe(EXPORT_SAVE_ERROR)
+    expect(listing()).toEqual(['locked.mp4'])
+    expect(fs.readFileSync(file, 'utf8')).toBe('old video')
+    const show = vi.fn()
+    expect(sink.reveal(id, show)).toBe(false)
+  })
+
+  it('abortAll deletes every partial file, not the closed ones', async () => {
     const sink = createExportSink(realFs)
     const open1 = path.join(dir, 'f.mp4')
     const done = path.join(dir, 'g.mp4')
@@ -97,8 +172,7 @@ describe('createExportSink', () => {
     await sink.write(b, 0, bytes(2))
     await sink.close(b)
     await sink.abortAll()
-    expect(fs.existsSync(open1)).toBe(false)
-    expect(fs.existsSync(done)).toBe(true)
+    expect(listing()).toEqual(['g.mp4'])
   })
 
   it('abort waits for a write in flight before deleting', async () => {
@@ -109,6 +183,6 @@ describe('createExportSink', () => {
     const a = sink.abort(id)
     await Promise.allSettled([w])
     await a
-    expect(fs.existsSync(file)).toBe(false)
+    expect(listing()).toEqual([])
   })
 })
