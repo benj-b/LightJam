@@ -203,6 +203,8 @@ interface Plan {
    * they are.
    */
   regular: boolean
+  /** Drives a single fixture. */
+  alone: boolean
   /** Set on the track of special effects (keyed on its first fixture's type): gets their shots. */
   pyro?: PyroKind
   /** Set on a fixture's own track. */
@@ -331,6 +333,7 @@ export function generateProgram(project: Project): Program {
   const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
 
   const ranks = chorusRank(sections)
+  const rig = new Set(project.fixtures.map((f) => f.role))
 
   const singer = leadSinger(project.members)
   const guitarist = leadGuitarist(project.members)
@@ -360,6 +363,7 @@ export function generateProgram(project: Project): Program {
       track: { id: newId(), target: { kind: 'group', id: group.id }, lanes: makeLanes(members), expanded: false },
       role: members[0].role,
       regular: !isPyro(members[0].typeId),
+      alone: members.length === 1,
       pyro: pyroKind(members[0])
     })
   }
@@ -370,6 +374,7 @@ export function generateProgram(project: Project): Program {
       track: { id: newId(), target: { kind: 'fixture', id: f.id }, lanes: makeLanes([f]), expanded: false },
       role: f.role,
       regular: orphan && !isPyro(f.typeId),
+      alone: true,
       pyro: orphan ? pyroKind(f) : undefined,
       fixture: f
     })
@@ -415,7 +420,11 @@ export function generateProgram(project: Project): Program {
       }
       if (!plan.regular) continue
       let cell: KindCell = KIND_RULES[section.kind][plan.role](style)
-      if (!section.free) cell = signedCell(cell, song, plan.role, section.kind, ranks.get(section.id))
+      if (!section.free) {
+        const { role, alone } = plan
+        const { kind } = section
+        cell = signedCell(cell, { song, palette, style, role, alone, rig, kind, rank: ranks.get(section.id) })
+      }
       if (aimSolo && plan.role === 'mobile-spot') {
         const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'
         cell = { section: cell.section.filter(keep), motifs: cell.motifs.map((m) => m.filter(keep)) }

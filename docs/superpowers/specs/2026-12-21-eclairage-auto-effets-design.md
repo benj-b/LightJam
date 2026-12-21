@@ -22,11 +22,14 @@ Mesuré sur 8 genres et 20 tirages (même structure, kit pro) : les genres utili
 | Jazz, folk | Respiration, Huit très lent | Vague douce, Éventail | inchangé |
 | Autre | Vague, Éventail | Vague, Huit | inchangé |
 
-- **Refrains.** Le 1er garde les règles actuelles. Le 2e et les suivants ajoutent la signature sur une partie des appareils. Le dernier l'a partout. Un refrain unique est traité comme un 2e.
+- **Refrains.** Le 1er garde les règles actuelles. Le 2e et les suivants ajoutent la signature sur une partie des appareils. Le dernier l'a sur davantage d'appareils ; les autres lyres gardent leurs mouvements de refrain. Un refrain unique est traité comme un 2e, un refrain sans tempo ne compte pas. Un petit kit montre la signature sur ce qu'il a. Le dernier refrain n'est jamais moins lumineux que le premier avec un kit complet.
 - **Couleurs.** Toujours la palette du morceau. L'Arc-en-ciel sort seulement au dernier refrain d'un morceau pop ou électro joyeux, et jamais si la couleur principale a été choisie à la main.
-- **Ambiance planante, mélancolique ou romantique.** Respiration (contre-jours) et Scintillement léger (décor) dans les couplets, ponts et refrains, quel que soit le genre ; les lyres gardent les mouvements calmes du genre. Les breakdowns gardent la signature du genre.
+- **Ambiance planante, mélancolique ou romantique.** Respiration (contre-jours) et Scintillement léger (décor) dans les couplets, ponts et refrains, quel que soit le genre, avec un niveau de fond pour que les refrains montent quand même. Au dernier refrain, les lyres font de grands Huit. Les breakdowns gardent la signature du genre.
 - **Fins de morceau.** Descente à la place d'une Montée qui descend : même lumière, nom plus clair.
 - **Intro.** Seulement les mouvements de la signature : la montée d'intensité reste.
+
+- **Un appareil seul** (hors groupe) ne reçoit ni Pair / impair ni Scintillement : il s'éteindrait. Ces deux effets ont un nouveau réglage « Niveau de fond » (0 par défaut).
+- **Couleur principale blanche** : pas de chenillard ni d'alternance entre deux couleurs identiques.
 
 ## Ce qui ne bouge pas
 La lumière de face, les strobes et blinders, la douche, le projecteur du solo, les montées et noirs de fin de partie, les effets spéciaux, les parties « autre », pré-refrain et sans tempo. Un morceau existant ne change que quand on régénère.

@@ -35,6 +35,11 @@ const TWO_PI = Math.PI * 2
 function num(ctx: EffectCtx, key: string): number {
   return ctx.params[key] as number
 }
+/** Level kept between the flashes of an effect (0 in clips saved before this setting existed). */
+function floor(ctx: EffectCtx, v: number): number {
+  const low = typeof ctx.params.fond === 'number' ? ctx.params.fond : 0
+  return low + (1 - low) * v
+}
 function rgb(ctx: EffectCtx, key: string): RGB {
   return ctx.params[key] as RGB
 }
@@ -210,17 +215,17 @@ export const EFFECTS: Record<EffectId, EffectDef> = {
   },
   scintillement: {
     id: 'scintillement', label: 'Scintillement', param: 'intensity', rhythmic: true,
-    defaults: { density: 0.3, beatsPerStep: 0.25 },
+    defaults: { density: 0.3, beatsPerStep: 0.25, fond: 0 },
     evaluate: (c) => {
       const u = c.t / num(c, 'beatsPerStep')
       const s = Math.floor(u)
-      return hash01(s, c.index) < num(c, 'density') ? Math.exp(-6 * frac(u)) : 0
+      return floor(c, hash01(s, c.index) < num(c, 'density') ? Math.exp(-6 * frac(u)) : 0)
     }
   },
   'pair-impair': {
     id: 'pair-impair', label: 'Pair / impair', param: 'intensity', rhythmic: true,
-    defaults: { beatsPerStep: 1 },
-    evaluate: (c) => ((c.index + Math.floor(c.t / num(c, 'beatsPerStep'))) % 2 === 0 ? 1 : 0)
+    defaults: { beatsPerStep: 1, fond: 0 },
+    evaluate: (c) => floor(c, (c.index + Math.floor(c.t / num(c, 'beatsPerStep'))) % 2 === 0 ? 1 : 0)
   },
   respiration: {
     id: 'respiration', label: 'Respiration', param: 'intensity', rhythmic: true,

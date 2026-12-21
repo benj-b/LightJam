@@ -6,7 +6,7 @@ import { evaluateFixtureState } from '@core/effects/evaluate'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { constantGrid } from '@core/time/beatGrid'
 import { createEmptyProject } from '@core/model/defaults'
-import type { Clip, EffectId, FixtureRole, GenreId, MoodId, Project, SectionKind } from '@core/model/types'
+import type { Clip, EffectId, FixtureRole, GenreId, MoodId, Project, Section, SectionKind } from '@core/model/types'
 
 const NEW: ReadonlySet<EffectId> = new Set<EffectId>([
   'descente', 'vague', 'scintillement', 'pair-impair', 'respiration', 'arc-en-ciel',
@@ -17,14 +17,17 @@ const SONG: SectionKind[] = ['intro', 'couplet', 'refrain', 'couplet', 'refrain'
 const BARS = 8
 const LEN = BARS * 4
 
-interface Opts { mood?: MoodId; seed?: number; kit?: KitLevel; custom?: boolean; free?: boolean; kinds?: SectionKind[]; bpm?: number; color?: { r: number; g: number; b: number } }
+interface Opts { ungroup?: FixtureRole[]; only?: FixtureRole[]; mood?: MoodId; seed?: number; kit?: KitLevel; custom?: boolean; free?: boolean; kinds?: SectionKind[]; bpm?: number; color?: { r: number; g: number; b: number } }
 
 function project(genre: GenreId, o: Opts = {}): Project {
   const kinds = o.kinds ?? SONG
   const p = createEmptyProject('t')
   const kit = buildKit(o.kit ?? 'pro', p.stage)
-  p.fixtures = kit.fixtures
-  p.groups = kit.groups
+  p.fixtures = kit.fixtures.filter((f) => !o.only || o.only.includes(f.role))
+  p.groups = kit.groups.filter((g) => {
+    const f = p.fixtures.find((x) => x.id === g.fixtureIds[0])
+    return f !== undefined && !o.ungroup?.includes(f.role)
+  })
   const beats = kinds.length * LEN
   const bpm = o.bpm ?? 120
   p.song = {
@@ -140,7 +143,76 @@ describe('genre signatures', () => {
   })
 })
 
+/** Mean intensity of section `i` (without face, strobes, blinders and special effects), over the seeds. */
+function mean(genre: GenreId, o: Opts, i: number): number {
+  let sum = 0
+  let n = 0
+  for (const seed of seeds.slice(0, 6)) {
+    const p = project(genre, { ...o, seed })
+    const { start } = p.song!.sections[i]
+    const lights = p.fixtures.filter((f) => ['contre-jour', 'mobile-wash', 'mobile-spot', 'mobile-beam', 'decor'].includes(f.role))
+    // Without the last bar, which may carry the accent before the next section.
+    for (let b = start; b < start + LEN - 5; b += 0.61) for (const f of lights) {
+      sum += evaluateFixtureState(p, f.id, b).intensity
+      n++
+    }
+  }
+  return sum / n
+}
+
+describe('choruses build up in light too', () => {
+  it('the last chorus is about as bright as the first or brighter, in every genre and mood', () => {
+    for (const g of GENRES) for (const mood of ['energique', 'planant'] as const) {
+      const [first, last, verse] = [mean(g, { mood }, 2), mean(g, { mood }, 7), mean(g, { mood }, 1)]
+      expect(last, `${g} ${mood}`).toBeGreaterThan(first - 0.03)
+      expect(last - verse, `${g} ${mood}`).toBeGreaterThan(0.15)
+    }
+  })
+
+  it('so are the LED bars in a ballad, and with the beginner kit', () => {
+    for (const g of GENRES) {
+      expect(mean(g, { mood: 'planant', only: ['decor'] }, 7), g).toBeGreaterThan(mean(g, { mood: 'planant', only: ['decor'] }, 2))
+      expect(mean(g, { kit: 'debutant' }, 7), g).toBeGreaterThan(0.85 * mean(g, { kit: 'debutant' }, 2))
+    }
+  })
+
+  it('a ballad ends on wide moves, not on still heads', () => {
+    for (const g of GENRES) {
+      const last = clips(project(g, { mood: 'planant' }), 7).filter((c) => c.param === 'movement')
+      expect(last.some((c) => c.effectId === 'huit' && (c.params.amplitude as number) >= 14), g).toBe(true)
+      expect(last.some((c) => c.effectId === 'eventail'), g).toBe(false)
+    }
+  })
+
+  it('an only chorus shows the signature on every kit; a chorus without tempo has no rank', () => {
+    for (const g of GENRES) for (const kit of ['debutant', 'pro'] as const) for (const seed of seeds) {
+      expect(fresh(clips(project(g, { kit, seed, kinds: ['couplet', 'refrain', 'couplet'] }), 1)).size, `${g} ${kit}`).toBeGreaterThan(0)
+    }
+    const s = (id: string, free: boolean): Section => ({ id, name: '', kind: 'refrain', start: 0, end: 1, free })
+    expect([...chorusRank([s('a', false), s('b', false), s('c', true)])]).toEqual([['a', 'premier'], ['b', 'dernier']])
+  })
+})
+
 describe('what the signatures must not break', () => {
+  it('fixtures outside any group never go dark together: no flicker effect drawn for a whole group', () => {
+    for (const g of GENRES) for (const mood of ['energique', 'planant'] as const) for (const seed of seeds) {
+      const p = project(g, { mood, seed, ungroup: ['decor', 'contre-jour'] })
+      SONG.forEach((_, i) => {
+        const e = fresh(clips(p, i))
+        expect(e.has('pair-impair') || e.has('scintillement'), `${g} ${mood} ${SONG[i]}`).toBe(false)
+      })
+    }
+  })
+
+  it('a white main colour keeps the usual looks where the colours of a chase would all be the same', () => {
+    for (const g of GENRES) {
+      const p = project(g, { color: { r: 1, g: 1, b: 1 } })
+      SONG.forEach((_, i) => clips(p, i).filter((c) => /couleurs$/.test(c.effectId)).forEach((c) => {
+        expect(c.params.color, `${g} ${SONG[i]}`).not.toEqual(c.params.color2)
+      }))
+    }
+  })
+
   it('the face, strobes and blinders never get a new effect but the final fade', () => {
     for (const g of GENRES) for (const seed of seeds) {
       const p = project(g, { seed })
@@ -169,7 +241,7 @@ describe('what the signatures must not break', () => {
 
   it('every setting stays within the limits of the inspector', () => {
     const LIMITS: Record<string, [number, number]> = {
-      depth: [0, 1], spread: [0, 1], density: [0, 1], from: [0, 1], to: [0, 1], amplitude: [0, 45],
+      fond: [0, 1], depth: [0, 1], spread: [0, 1], density: [0, 1], from: [0, 1], to: [0, 1], amplitude: [0, 45],
       barsPerTurn: [0.5, 8], barsPerSweep: [0.5, 8], barsPerCycle: [0.5, 8], beatsPerStep: [0.25, 4]
     }
     for (const g of GENRES) for (const mood of ['joyeux', 'planant'] as const) for (const seed of seeds) {

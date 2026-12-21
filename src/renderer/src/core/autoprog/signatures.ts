@@ -1,7 +1,18 @@
 import { CALM_MOODS } from '../analysis/mood'
 import { EFFECTS } from '../effects/registry'
-import type { FixtureRole, GenreId, Id, Section, SectionKind, Song } from '../model/types'
-import { amp, color, level, per, pick, type ClipSpec, type ColorKey, type KindCell } from './styles'
+import type { EffectId, FixtureRole, GenreId, Id, Section, SectionKind, Song } from '../model/types'
+import type { Palette } from './palette'
+import {
+  amp,
+  color,
+  level,
+  per,
+  pick,
+  type ClipSpec,
+  type ColorKey,
+  type GenreStyle,
+  type KindCell
+} from './styles'
 
 /**
  * What sets a genre apart, on top of the rules per kind of section (`KIND_RULES`): a few « looks »
@@ -19,13 +30,14 @@ const breath = (bars: number, depth: number): ClipSpec => ({
   effectId: 'respiration',
   params: () => ({ barsPerCycle: bars, depth })
 })
-const sparkle = (density: number, beatsPerStep: number): ClipSpec => ({
+/** `fond` is the level kept between two flashes. */
+const sparkle = (density: number, beatsPerStep: number, fond = 0): ClipSpec => ({
   effectId: 'scintillement',
-  params: () => ({ density, beatsPerStep })
+  params: () => ({ density, beatsPerStep, fond })
 })
-const evenOdd = (beatsPerStep: number): ClipSpec => ({
+const evenOdd = (beatsPerStep: number, fond = 0): ClipSpec => ({
   effectId: 'pair-impair',
-  params: () => ({ beatsPerStep })
+  params: () => ({ beatsPerStep, fond })
 })
 const colorSwap = (a: ColorKey, b: ColorKey, beatsPerStep: number): ClipSpec => ({
   effectId: 'alternance-couleurs',
@@ -81,13 +93,12 @@ const ACOUSTIC: Signature = {
   calm: {
     'contre-jour': [[breath(4, 0.5)]],
     decor: [[breath(4, 0.6)]],
-    'mobile-wash': [[eight(4, 20)]],
-    'mobile-spot': [[eight(4, 16)]]
+    'mobile-wash': [[eight(2, 20)]],
+    'mobile-spot': [[eight(2, 16)]]
   },
   chorus: { decor: [[wave(2, 0.5)], [wave(4, 0.6), color('near0')]] },
   finale: {
-    'contre-jour': [[wave(2, 0.4)], [wave(4, 0.5)]],
-    'mobile-wash': [[fan(30)], [fan(18)]],
+    'contre-jour': [[wave(2, 0.3)], [wave(4, 0.35)]],
     'mobile-spot': [[fan(24)], [fan(14)]]
   },
   breakdown: {}
@@ -97,13 +108,13 @@ const SIGNATURES: Record<GenreId, Signature> = {
   metal: {
     calm: { 'mobile-wash': [[fan(15)]], 'mobile-spot': [[fan(20)]], 'mobile-beam': [[fan(25)]] },
     chorus: {
-      'contre-jour': [[evenOdd(1)], [evenOdd(2), color('peak')]],
+      'contre-jour': [[evenOdd(1, 0.45)], [evenOdd(2, 0.45), color('peak')]],
       'mobile-beam': [[ballyhoo(2, 37)], [ballyhoo(4, 37)]]
     },
     finale: {
       decor: [
-        [evenOdd(1), color('base')],
-        [evenOdd(1), color('peak')]
+        [evenOdd(1, 0.3), color('base')],
+        [evenOdd(1, 0.3), color('peak')]
       ],
       'mobile-spot': [[ballyhoo(2, 30)], [ballyhoo(4, 34)]]
     },
@@ -123,7 +134,7 @@ const SIGNATURES: Record<GenreId, Signature> = {
       'mobile-beam': [[fan(25)]]
     },
     chorus: {
-      'contre-jour': [[wave(2, 0.7)], [wave(4, 0.8)]],
+      'contre-jour': [[wave(2, 0.5)], [wave(4, 0.6)]],
       'mobile-beam': [[ballyhoo(4, 35)], [ballyhoo(8, 37)]]
     },
     finale: {
@@ -195,8 +206,8 @@ const SIGNATURES: Record<GenreId, Signature> = {
     calm: {
       'contre-jour': [[breath(2, 0.6)]],
       decor: [[breath(2, 0.7)]],
-      'mobile-wash': [[eight(8, 18)]],
-      'mobile-spot': [[eight(8, 15)]]
+      'mobile-wash': [[eight(4, 18)]],
+      'mobile-spot': [[eight(4, 15)]]
     },
     chorus: {
       'contre-jour': [[colorSwap('base', 'accent', 2)], [colorSwap('base', 'accent', 4)]],
@@ -224,7 +235,7 @@ const SIGNATURES: Record<GenreId, Signature> = {
       'mobile-wash': [[eight(2, 28)], [eight(4, 32)]]
     },
     finale: {
-      'contre-jour': [[wave(1, 0.6)], [wave(2, 0.7)]],
+      'contre-jour': [[wave(1, 0.5)], [wave(2, 0.6)]],
       'mobile-spot': [[eight(2, 24)], [eight(4, 28)]],
       'mobile-beam': [[eight(2, 30)], [eight(4, 34)]]
     },
@@ -232,18 +243,25 @@ const SIGNATURES: Record<GenreId, Signature> = {
   }
 }
 
-/** Calm moods: the light breathes and sparkles, whatever the genre. */
-const CALM_VERSE: Looks = { 'contre-jour': [[breath(4, 0.6)]], decor: [[sparkle(0.2, 1)]] }
-const CALM_CHORUS: Looks = {
-  'contre-jour': [[breath(2, 0.5)], [breath(4, 0.6)]],
-  decor: [[sparkle(0.35, 0.5)], [sparkle(0.35, 1), color('near0')]]
+/** Calm moods: the light breathes and sparkles, whatever the genre, and still rises. */
+const CALM: Omit<Signature, 'breakdown'> = {
+  calm: { 'contre-jour': [[breath(4, 0.6)]], decor: [[sparkle(0.2, 1, 0.2)]] },
+  chorus: {
+    'contre-jour': [[breath(2, 0.3)], [breath(4, 0.3)]],
+    decor: [[sparkle(0.35, 0.5, 0.5)], [sparkle(0.35, 1, 0.5), color('near0')]]
+  },
+  finale: {
+    'mobile-wash': [[eight(2, 28)], [eight(4, 34)]],
+    'mobile-spot': [[eight(2, 28)], [eight(4, 32)]]
+  }
 }
 
 /** Place of a chorus in the song; an only chorus counts as a « suivant ». */
 export type ChorusRank = 'premier' | 'suivant' | 'dernier'
 
 export function chorusRank(sections: readonly Section[]): Map<Id, ChorusRank> {
-  const choruses = sections.filter((s) => s.kind === 'refrain')
+  // A chorus without tempo keeps the usual rules: it must not take the place of the last one.
+  const choruses = sections.filter((s) => s.kind === 'refrain' && !s.free)
   const last = choruses.length - 1
   return new Map(
     choruses.map((s, i) => [
@@ -257,36 +275,60 @@ const paramOf = (spec: ClipSpec): string => EFFECTS[spec.effectId].param
 const movements = (looks: Look[]): Look[] =>
   looks.map((l) => l.filter((s) => paramOf(s) === 'movement')).filter((l) => l.length > 0)
 
-function looksFor(
-  song: Song,
-  role: FixtureRole,
-  kind: SectionKind,
+/** What the signature of a track depends on in a section. */
+export interface SignatureCtx {
+  song: Song
+  palette: Palette
+  style: GenreStyle
+  role: FixtureRole
+  /** The track drives a single fixture. */
+  alone: boolean
+  /** Roles present on stage. */
+  rig: ReadonlySet<FixtureRole>
+  kind: SectionKind
   rank: ChorusRank | undefined
-): Look[] {
+}
+
+function looksFor({ song, role, rig, kind, rank }: SignatureCtx): Look[] {
   const own = SIGNATURES[song.genre]
-  const calm = CALM_MOODS.has(song.mood)
+  const mood = CALM_MOODS.has(song.mood) ? CALM : own
   switch (kind) {
     case 'intro':
       return movements(own.calm[role] ?? [])
     case 'couplet':
     case 'pont':
-      return (calm ? CALM_VERSE[role] : undefined) ?? own.calm[role] ?? []
+      return mood.calm[role] ?? own.calm[role] ?? []
     case 'refrain': {
       if (rank === undefined || rank === 'premier') return []
       const last = rank === 'dernier'
-      if (calm) return CALM_CHORUS[role] ?? (last ? movements(own.calm[role] ?? []) : [])
       if (last && role === 'decor' && hasRainbow(song))
         return [
           [level(1), rainbow(4)],
           [level(1), rainbow(2)]
         ]
-      return own.chorus[role] ?? (last ? own.finale[role] : undefined) ?? []
+      // A small kit may have none of the lights of `chorus`: it shows what it has.
+      const early = !Object.keys(mood.chorus).some((r) => rig.has(r as FixtureRole))
+      return mood.chorus[role] ?? (last || early ? mood.finale[role] : undefined) ?? []
     }
     case 'breakdown':
       return own.breakdown[role] ?? []
     default:
       return []
   }
+}
+
+/** Effects that need several fixtures: alone, a light would just go off (all of them together). */
+const GROUP_ONLY: ReadonlySet<EffectId> = new Set<EffectId>(['pair-impair', 'scintillement'])
+
+/** False for a look that would do nothing good here. */
+function useful(look: Look, { palette, style, alone }: SignatureCtx): boolean {
+  return look.every((s) => {
+    if (alone && GROUP_ONLY.has(s.effectId)) return false
+    if (s.effectId !== 'alternance-couleurs' && s.effectId !== 'chenillard-couleurs') return true
+    // A white main colour gives the same white everywhere: nothing would change.
+    const p = s.params({ palette, style, phrase: 0, phrases: 1 })
+    return JSON.stringify(p.color) !== JSON.stringify(p.color2)
+  })
 }
 
 /** Every colour at once: a joyful pop or electro song whose colour was not chosen by hand. */
@@ -306,14 +348,9 @@ const KEPT = { calm: 2, loud: 1 }
  * per phrase. In a chorus or a breakdown the first phrase takes one of them (`lead`), when there
  * is more than one: « Variante » must have something to change.
  */
-export function signedCell(
-  cell: KindCell,
-  song: Song,
-  role: FixtureRole,
-  kind: SectionKind,
-  rank: ChorusRank | undefined
-): KindCell {
-  const looks = looksFor(song, role, kind, rank)
+export function signedCell(cell: KindCell, ctx: SignatureCtx): KindCell {
+  const { kind } = ctx
+  const looks = looksFor(ctx).filter((l) => useful(l, ctx))
   if (looks.length === 0) return cell
   const loud = kind === 'refrain' || kind === 'breakdown'
   // A lane named by a look is drawn per phrase: its whole-section clip goes into the other motifs.
