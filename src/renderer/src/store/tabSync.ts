@@ -2,26 +2,33 @@ import type { TabId } from '@core/model/types'
 import type { ProjectStore } from './projectStore'
 import type { UiStore } from './uiStore'
 
-/** Tabs available in phase 1 (Live and Rendu come later). */
+/** Tabs available with any project (Live comes later). */
 export const OPEN_TABS: readonly TabId[] = ['scene', 'studio', 'programmation']
 
-export function isOpenTab(tab: TabId): boolean {
-  return OPEN_TABS.includes(tab)
+/** Whether `tab` can be shown: the Rendu tab needs a song. */
+export function isOpenTab(tab: TabId, hasSong = false): boolean {
+  return OPEN_TABS.includes(tab) || (tab === 'rendu' && hasSong)
 }
 
 /**
  * Keeps the open tab and the project in step: the active tab is recorded in
  * `project.ui.lastTab` (not an edit: no history, not dirty), and each loaded project opens
- * on its own last tab with an empty selection. Returns the unsubscribe function.
+ * on its own last tab with an empty selection. The Rendu tab closes when the song goes away.
+ * Returns the unsubscribe function.
  */
 export function bindTabToProject(project: ProjectStore, ui: UiStore): () => void {
   const lastTab = (): TabId => {
-    const tab = project.getState().project.ui.lastTab
-    return isOpenTab(tab) ? tab : 'scene'
+    const p = project.getState().project
+    return isOpenTab(p.ui.lastTab, p.song !== null) ? p.ui.lastTab : 'scene'
   }
   ui.getState().setTab(lastTab())
   const offProject = project.subscribe((s, prev) => {
-    if (s.loadGeneration === prev.loadGeneration) return
+    if (s.loadGeneration === prev.loadGeneration) {
+      // The song went away (undo of its import): the Rendu tab closes.
+      const tab = ui.getState().activeTab
+      if (s.project.song === null && !isOpenTab(tab, false)) ui.getState().setTab('scene')
+      return
+    }
     ui.getState().clearSelection()
     ui.getState().setTab(lastTab())
   })

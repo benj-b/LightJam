@@ -1,0 +1,66 @@
+/* The « Rendu » tab: settings on the left, the preview of the framing on the right. */
+.render-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+.render-panel {
+  min-height: 0;
+  border-right: 1px solid var(--pn-line);
+}
+.render-panel .pn-field select {
+  width: 150px;
+}
+.render-panel .pn-hint {
+  margin: 2px 0 4px;
+}
+.render-export {
+  align-self: stretch;
+  padding: 6px 12px;
+  color: var(--pn-accent);
+}
+.render-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.render-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--pn-accent);
+}
+.render-progress p,
+.render-status p {
+  margin: 0;
+}
+.render-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.render-preview {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #040509;
+}
+.render-frame {
+  flex: none;
+  display: block;
+  overflow: hidden;
+  outline: 1px solid rgba(235, 235, 245, 0.18);
+  background: #000;
+}
+/* The export canvas renders at the video size; the preview shows a copy of it. */
+.render-export-host {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  pointer-events: none;
+}

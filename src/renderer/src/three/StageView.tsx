@@ -67,6 +67,8 @@ interface Props {
   showCameraButtons?: boolean
   /** Members and fixtures can be dragged with the mouse (Scène tab only). */
   editable?: boolean
+  /** Not on screen (no tab shows it): nothing is drawn until it is shown again. */
+  paused?: boolean
 }
 
 const noSelect = (): void => {}
@@ -81,7 +83,8 @@ const commitTypedField = (): void => (document.activeElement as HTMLElement | nu
 export function StageView({
   compact = false,
   showCameraButtons = false,
-  editable = false
+  editable = false,
+  paused = false
 }: Props): React.JSX.Element {
   const quality = useProjectStore((s) => s.project.ui.quality)
   const stage = useProjectStore((s) => s.project.stage)
@@ -237,6 +240,7 @@ export function StageView({
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <Canvas
+        frameloop={paused ? 'never' : 'always'}
         dpr={dpr}
         shadows={pool.shadowCasters > 0 ? 'percentage' : false}
         camera={{

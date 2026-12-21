@@ -9,13 +9,16 @@ interface StageProps {
   showCameraButtons: boolean
   /** Members and fixtures can be dragged in the 3D view (Scène tab only). */
   editable: boolean
+  /** Slots mounted: none in the Rendu tab, where the view is off screen and paused. */
+  slots: number
 }
 
 /** Props of the single 3D view, set by the slot that currently shows it. */
 const stageProps = createStore<StageProps>()(() => ({
   compact: false,
   showCameraButtons: true,
-  editable: false
+  editable: false,
+  slots: 0
 }))
 
 let container: HTMLDivElement | null = null
@@ -40,6 +43,7 @@ export function StageHost(): React.JSX.Element {
       compact={props.compact}
       showCameraButtons={props.showCameraButtons}
       editable={props.editable}
+      paused={props.slots === 0}
     />,
     stageContainer()
   )
@@ -68,8 +72,10 @@ export function StageSlot({
     if (!slot) return
     const el = stageContainer()
     slot.appendChild(el)
+    stageProps.setState((s) => ({ slots: s.slots + 1 }))
     return () => {
       if (el.parentNode === slot) slot.removeChild(el)
+      stageProps.setState((s) => ({ slots: s.slots - 1 }))
     }
   }, [])
 

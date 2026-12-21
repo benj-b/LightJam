@@ -2,6 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type { Beat, Clip, Id, ParamId, RGB, TabId } from '@core/model/types'
 import type { SnapMode } from '@core/time/beatGrid'
+import type { ExportCamera } from '../export/shots'
 
 export type SelectionKind = 'fixture' | 'group' | 'member' | 'clip' | 'keyframe' | 'section' | 'tempoMarker'
 export interface SelectionItem {
@@ -22,6 +23,24 @@ export interface TimelineDrawer {
   open: boolean
   /** Height in pixels when open. */
   height: number
+}
+
+/** Settings of the « Rendu » tab, remembered for the session (not saved in the .show). */
+export interface ExportSettings {
+  format: 'horizontal' | 'vertical'
+  /** Short side of the image, in pixels. */
+  resolution: 720 | 1080 | 2160
+  fps: 30 | 60
+  camera: ExportCamera
+  range: 'song' | 'loop'
+}
+
+export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
+  format: 'horizontal',
+  resolution: 1080,
+  fps: 30,
+  camera: 'realisateur',
+  range: 'song'
 }
 
 export interface UiState {
@@ -45,6 +64,9 @@ export interface UiState {
   clipClipboard: ClipboardClip[]
   /** Colour copied with « Copier la couleur » (clips and keyframes). */
   colorClipboard: RGB | null
+  exportSettings: ExportSettings
+  /** True while a video export runs: tabs, file commands, shortcuts and playback are blocked. */
+  exporting: boolean
   setTab(tab: TabId): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -60,6 +82,8 @@ export interface UiState {
   setRetracking(retracking: boolean): void
   setClipClipboard(clips: ClipboardClip[]): void
   setColorClipboard(c: RGB | null): void
+  setExportSettings(patch: Partial<ExportSettings>): void
+  setExporting(exporting: boolean): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -80,6 +104,8 @@ export function createUiStore(): UiStore {
     retracking: false,
     clipClipboard: [],
     colorClipboard: null,
+    exportSettings: { ...DEFAULT_EXPORT_SETTINGS },
+    exporting: false,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -102,7 +128,10 @@ export function createUiStore(): UiStore {
     setProgrammingTimelineShare: (programmingTimelineShare) => set({ programmingTimelineShare }),
     setRetracking: (retracking) => set({ retracking }),
     setClipClipboard: (clipClipboard) => set({ clipClipboard }),
-    setColorClipboard: (c) => set({ colorClipboard: c ? { ...c } : null })
+    setColorClipboard: (c) => set({ colorClipboard: c ? { ...c } : null }),
+    setExportSettings: (patch) =>
+      set((s) => ({ exportSettings: { ...s.exportSettings, ...patch } })),
+    setExporting: (exporting) => set({ exporting })
   }))
 }
 
