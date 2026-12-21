@@ -41,7 +41,7 @@ function song(parts: Part[], genre: GenreId = 'pop'): Song {
 function crowd(f: CrowdField, s: Song, beat: number, t = new DanceContextTracker()): (CrowdMove & { x: number; z: number })[] {
   const ctx = t.at(s, beat)
   return Array.from({ length: f.n }, (_, i) => {
-    const m = crowdMove(f, i, ctx, beat, [], 0, newCrowdMove())
+    const m = crowdMove(f, i, ctx, beat, [], newCrowdMove())
     return { ...m, x: f.x[i] + m.dx, z: f.z[i] + m.dz }
   })
 }
@@ -141,7 +141,7 @@ describe('crowdMove', () => {
     for (let beat = 0; beat < parts.length * 12; beat += 0.05) {
       const c = t.at(s, beat)
       people.forEach((i, k) => {
-        const m = crowdMove(f, i, c, beat, [], 0, newCrowdMove())
+        const m = crowdMove(f, i, c, beat, [], newCrowdMove())
         const now = { x: f.x[i] + m.dx, z: f.z[i] + m.dz, bend: m.bend, arm: m.armR }
         if (Math.abs(now.x) > f.halfW + 1e-6 || now.z < f.frontZ - 1e-6 || now.z > f.backZ + 1e-6) bad++
         const p = prev[k]
@@ -151,6 +151,46 @@ describe('crowdMove', () => {
     }
     expect(bad).toBe(0)
     expect(worst).toBeLessThan(0.25)
+  })
+
+  it('stays continuous (place, heading, arms) around a very short section and through every pit', () => {
+    for (const venue of ['club', 'salle', 'plein-air'] as const) {
+      const f = field(venue)
+      const modes: CrowdMode[] = ['circle-pit', 'mosh-pit', 'lumieres', 'headbang', 'wall-of-death']
+      const parts: Part[] = []
+      for (const m of modes) {
+        for (const beats of [1, 2, 3, 5, 9]) parts.push({ crowd: m, beats: 16 }, { crowd: 'danse', beats })
+        for (const n of modes) parts.push({ crowd: m, beats: 3 }, { crowd: n, beats: 16 })
+      }
+      const s = song(parts)
+      const end = s.sections[s.sections.length - 1].end
+      const t = new DanceContextTracker()
+      const step = 0.04
+      const people = Array.from({ length: 24 }, (_, k) => Math.floor((k * f.n) / 24))
+      // The people of the pit first: they are the ones who move.
+      for (let i = 0; i < f.n && people.length < 36; i++) if (f.inPit[i]) people.push(i)
+      const prev = people.map(() => newCrowdMove())
+      const worst = { place: 0, turn: 0, arm: 0, bend: 0 }
+      for (let beat = 0; beat < end; beat += step) {
+        const c = t.at(s, beat)
+        people.forEach((i, k) => {
+          const m = crowdMove(f, i, c, beat, [], newCrowdMove())
+          const p = prev[k]
+          if (beat > 0) {
+            const d = m.turn - p.turn
+            worst.place = Math.max(worst.place, Math.hypot(m.dx - p.dx, m.dz - p.dz))
+            worst.turn = Math.max(worst.turn, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))))
+            worst.arm = Math.max(worst.arm, Math.abs(m.armR - p.armR))
+            worst.bend = Math.max(worst.bend, Math.abs(m.bend - p.bend))
+          }
+          prev[k] = m
+        })
+      }
+      expect(worst.place, venue).toBeLessThan(0.55)
+      expect(worst.turn, venue).toBeLessThan(0.5)
+      expect(worst.arm, venue).toBeLessThan(0.25)
+      expect(worst.bend, venue).toBeLessThan(0.12)
+    }
   })
 
   it('headbang: most people bend on the beat; a pit too small for its people headbangs', () => {
@@ -220,11 +260,40 @@ describe('surfers', () => {
     expect(['club', 'salle', 'plein-air'].map((v) => surferCount(v as VenueKind))).toEqual([1, 2, 4])
   })
 
+  it('are held by people underneath, and are down before a wall of death opens', () => {
+    const chorus = song([{ energy: 0.1 }, { kind: 'refrain', energy: 0.9, beats: 64 }, { kind: 'breakdown', energy: 0.5 }], 'metal')
+    for (const venue of ['club', 'salle', 'plein-air'] as const) {
+      for (const quality of ['moyenne', 'haute'] as const) {
+        const f = field(venue, quality)
+        const t = new DanceContextTracker()
+        let carried = 0
+        let alone = 0
+        for (let beat = 32; beat < 96; beat += 0.25) {
+          const c = t.at(chorus, beat)
+          for (let k = 0; k < surferCount(venue); k++) {
+            const s = newSurfer()
+            if (!surferAt(f, k, c, s)) continue
+            expect(beat).toBeLessThan(88)
+            carried++
+            let near = Infinity
+            for (let i = 0; i < f.n; i++) {
+              const m = crowdMove(f, i, c, beat, [s], newCrowdMove())
+              near = Math.min(near, Math.hypot(f.x[i] + m.dx - s.x, f.z[i] + m.dz - s.z))
+            }
+            if (near > 0.7) alone++
+          }
+        }
+        expect(carried, `${venue} ${quality}`).toBeGreaterThan(0)
+        expect(alone / carried, `${venue} ${quality}`).toBeLessThan(0.15)
+      }
+    }
+  })
+
   it('people under a surfer raise both arms', () => {
     const f = field()
     const t = new DanceContextTracker()
     const c = t.at(metal, 72)
     const s: Surfer = { x: f.x[4], y: 1.95, z: f.z[4], tilt: 1, seed: 1 }
-    expect(crowdMove(f, 4, c, 72, [s], 1, newCrowdMove())).toMatchObject({ armL: 1, armR: 1 })
+    expect(crowdMove(f, 4, c, 72, [s], newCrowdMove())).toMatchObject({ armL: 1, armR: 1 })
   })
 })

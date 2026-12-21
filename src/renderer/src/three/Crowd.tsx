@@ -283,14 +283,11 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     drawing.rightArm = ra
     const { root, local, world } = drawing
     const { field } = layout
-    let surfing = 0
-    for (let k = 0; k < surferCount(field.venue); k++) {
-      if (surferAt(field, k, ctx, surfers[surfing])) surfing++
-    }
+    for (let k = 0; k < surferCount(field.venue); k++) surferAt(field, k, ctx, surfers[k])
 
     let lights = 0
     for (let i = 0; i < n; i++) {
-      crowdMove(field, i, ctx, beat, surfers, surfing, move)
+      crowdMove(field, i, ctx, beat, surfers, move)
       sc.position.set(field.x[i] + move.dx, move.lift, field.z[i] + move.dz)
       sc.quaternion.setFromAxisAngle(Y_AXIS, field.yaw[i] + move.turn)
       sc.scale.setScalar(layout.scale[i])
@@ -305,8 +302,8 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     }
     // Carried people: lying on their back, head toward the stage; the unused ones are not drawn.
     for (let k = 0; k < MAX_SURFERS; k++) {
-      if (k < surfing) {
-        const s = surfers[k]
+      const s = surfers[k]
+      if (s.tilt > 0) {
         const kick = Math.sin(Math.PI * ctx.felt + s.seed)
         root.makeRotationX((-Math.PI / 2) * s.tilt).setPosition(s.x, s.y, s.z)
         root.multiply(local.makeTranslation(0, -BODY_Y, 0))

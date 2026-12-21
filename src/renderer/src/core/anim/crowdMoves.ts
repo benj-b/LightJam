@@ -2,7 +2,7 @@ import { VENUE_PRESETS, venueWidth } from '../model/defaults'
 import type { Beat, CrowdMode, Stage, VenueKind } from '../model/types'
 import type { EnergyClass } from '../autoprog/energy'
 import { CROWD_FRONT_Z, crowdPose, seededUnit, type CrowdPoseInput, type DanceContext, type Pose } from './dance'
-import { headbangDrop, smooth } from './headbang'
+import { headbangDrop, sceneMix, smooth } from './headbang'
 import type { SectionScene } from './crowdScenes'
 
 /**
@@ -62,6 +62,8 @@ export interface CrowdField {
   /** Circle pit lane (radius) and starting angle of the people of the pit. */
   lane: Float32Array
   angle: Float32Array
+  /** Paths (x) with people all along to carry someone. */
+  rides: number[]
 }
 
 /** Prepares the pit of a crowd (once per layout). */
@@ -82,8 +84,9 @@ export function crowdField(
   const cz = Math.min(frontZ + radius + 1, (frontZ + backZ) / 2)
   const f: CrowdField = {
     n, x, z, yaw, seed, halfW, frontZ, backZ, venue: stage.venue, pit: false, cx, cz, radius,
-    pack: MOSH_PACK, inPit: new Uint8Array(n), lane: new Float32Array(n), angle: new Float32Array(n)
+    pack: MOSH_PACK, inPit: new Uint8Array(n), lane: new Float32Array(n), angle: new Float32Array(n), rides: []
   }
+  f.rides = ridePaths(f)
   const all = Array.from({ length: n }, (_, i) => ({
     i,
     r: Math.hypot(x[i] - cx, z[i] - cz),
@@ -188,6 +191,8 @@ interface Moment {
   beat: Beat
   felt: number
   since: number
+  /** Value of `since` where a running heading is within half a turn of the usual one. */
+  wrapAt: number
   sec: number | undefined
   energy: EnergyClass
   free: boolean
@@ -236,8 +241,10 @@ function circle(o: CrowdMove, f: CrowdField, i: number, c: Moment): void {
   const a = f.angle[i] + (RUN_SPEED * c.since) / r
   o.dx = f.cx + r * Math.cos(a) - f.x[i]
   o.dz = f.cz + r * Math.sin(a) - f.z[i]
-  // Facing the way it runs: (−sin a, cos a).
-  o.turn = turnTo(f.yaw[i], Math.atan2(-Math.sin(a), Math.cos(a)))
+  // Facing the way it runs, (−sin a, cos a): yaw −a. Counted on from `wrapAt` without wrapping
+  // again, so that a blend with another scene never snaps by a turn.
+  o.turn =
+    turnTo(f.yaw[i], -(f.angle[i] + (RUN_SPEED * c.wrapAt) / r)) - (RUN_SPEED * (c.since - c.wrapAt)) / r
   const stride = Math.sin(TAU * (c.since + seededUnit(f.seed[i], 5)))
   o.bend = 0.18
   o.sway = 0.08 * stride + 0.06
@@ -303,7 +310,7 @@ function scene(o: CrowdMove, f: CrowdField, i: number, mode: CrowdMode, c: Momen
 }
 
 const now: Moment = {
-  beat: 0, felt: 0, since: 0, sec: undefined, energy: 'moyenne', free: false, moodEnergy: 0, nodBeats: 1
+  beat: 0, felt: 0, since: 0, wrapAt: 0, sec: undefined, energy: 'moyenne', free: false, moodEnergy: 0, nodBeats: 1
 }
 const other = newCrowdMove()
 
@@ -311,6 +318,14 @@ function setMoment(c: Readonly<DanceContext>, beat: Beat, s: Readonly<SectionSce
   now.beat = beat
   now.felt = c.felt
   now.since = c.felt - (previous ? c.prevSectionFeltStart : c.sectionFeltStart)
+  // Wrapped where a blend starts: the section start, the end of the previous one, or the opening
+  // of the next wall of death (once the first blend is over).
+  now.wrapAt = 0
+  if (previous) now.wrapAt = c.sectionFeltStart - c.prevSectionFeltStart
+  else {
+    const opening = c.sectionFeltEnd - c.sectionFeltStart - (c.nextScene?.wallLead ?? 0)
+    if (c.nextScene && c.nextScene.wallLead > 0 && opening >= FADE && now.since >= opening) now.wrapAt = opening
+  }
   now.sec = c.sec
   now.energy = previous ? c.prevEnergy : c.energy
   now.free = previous ? c.prevFree : c.free
@@ -318,14 +333,13 @@ function setMoment(c: Readonly<DanceContext>, beat: Beat, s: Readonly<SectionSce
   now.nodBeats = s.nodBeats
 }
 
-/** Person `i` at the instant of `c`; the first `surfing` of `surfers` are being carried. */
+/** Person `i` at the instant of `c`; `surfers` as filled by `surferAt` (`tilt` 0: not carried). */
 export function crowdMove(
   f: CrowdField,
   i: number,
   c: Readonly<DanceContext>,
   beat: Beat,
   surfers: readonly Surfer[],
-  surfing: number,
   out: CrowdMove
 ): CrowdMove {
   const { scene: here, prevScene: before, nextScene: after } = c
@@ -334,7 +348,7 @@ export function crowdMove(
 
   const fromWall = f.pit && here.wallLead > 0
   if (before && (fromWall || here.crowd !== 'danse' || before.crowd !== 'danse')) {
-    const k = smooth((c.felt - c.sectionFeltStart) / (fromWall ? WALL_FADE : FADE))
+    const k = sceneMix(c, fromWall ? WALL_FADE : FADE)
     if (k < 1) {
       setMoment(c, beat, before, true)
       if (fromWall) wall(other, f, i, -WALL_CROSS, 1, now)
@@ -355,10 +369,16 @@ export function crowdMove(
     }
   }
 
-  for (let k = 0; k < surfing; k++) {
+  for (let k = 0; k < surfers.length; k++) {
     const s = surfers[k]
-    const d = Math.hypot(f.x[i] + out.dx - s.x, f.z[i] + out.dz - s.z)
-    const up = s.tilt * smooth((1.3 - d) / 0.6)
+    if (s.tilt <= 0) continue
+    // The people around close in under the carried body, arms up.
+    const gx = s.x - f.x[i] - out.dx
+    const gz = s.z - f.z[i] - out.dz
+    const gather = 0.5 * s.tilt * smooth((GATHER - Math.hypot(gx, gz)) / 0.9)
+    out.dx += gx * gather
+    out.dz += gz * gather
+    const up = s.tilt * smooth((1.3 - Math.hypot(gx, gz) * (1 - gather)) / 0.6)
     if (up <= 0) continue
     out.armL += (1 - out.armL) * up
     out.armR += (1 - out.armR) * up
@@ -396,25 +416,59 @@ const RIDE_LENGTH: Record<VenueKind, number> = { club: 4, salle: 7, 'plein-air':
 const RIDE_HEIGHT = 1.95
 /** Too few people to carry anyone. */
 const RIDE_MIN_PEOPLE = 15
+/** People this close (metres) step toward a carried person: halfway, up to 0.9 m away. */
+const GATHER = 1.8
+/** Someone usually this close comes to hold the body; candidate paths are `PATH_STEP` apart. */
+const HOLD = 1
+const PATH_STEP = 0.2
 
-/** Fills `out` with the `k`-th surfer; false when it is not being carried now. */
+const rideBack = (f: CrowdField): number => Math.min(f.backZ - 0.5, f.frontZ + RIDE_LENGTH[f.venue])
+const rideWobble = (u: number): number => 0.25 * Math.sin((TAU * u) / 5)
+const rideZ = (f: CrowdField, u: number): number =>
+  rideBack(f) + (f.frontZ - rideBack(f)) * smooth(u / RIDE)
+
+/** Paths held nearly all along, or else the best held one; none in a small crowd. */
+function ridePaths(f: CrowdField): number[] {
+  if (f.n < RIDE_MIN_PEOPLE) return []
+  const reach = Math.min(VENUE_PRESETS[f.venue].width * 0.35, f.halfW - 1)
+  const paths: { x: number; held: number }[] = []
+  for (let x = -reach; x <= reach; x += PATH_STEP) {
+    let held = 0
+    for (let u = 0; u <= RIDE; u += 0.5) {
+      const px = x + rideWobble(u)
+      const pz = rideZ(f, u)
+      for (let i = 0; i < f.n; i++) {
+        if (Math.hypot(f.x[i] - px, f.z[i] - pz) < HOLD) {
+          held++
+          break
+        }
+      }
+    }
+    paths.push({ x, held })
+  }
+  const best = Math.max(...paths.map((p) => p.held))
+  return paths.filter((p) => p.held >= Math.min(best, 0.94 * (2 * RIDE + 1))).map((p) => p.x)
+}
+
+/** Fills `out` with the `k`-th surfer; false (and `tilt` 0) when it is not being carried now. */
 export function surferAt(f: CrowdField, k: number, c: Readonly<DanceContext>, out: Surfer): boolean {
-  if (!c.scene.slams || f.n < RIDE_MIN_PEOPLE) return false
+  out.tilt = 0
+  if (!c.scene.slams || f.rides.length === 0) return false
   const first = 2 + (k * RIDE_EVERY) / surferCount(f.venue)
   const t = c.felt - c.sectionFeltStart - first
   if (t < 0) return false
   const ride = Math.floor(t / RIDE_EVERY)
   const u = t - ride * RIDE_EVERY
-  if (u >= RIDE || first + ride * RIDE_EVERY + RIDE > c.sectionFeltEnd - c.sectionFeltStart) return false
+  // Down before the section ends, or before the crowd opens for a wall of death.
+  const end = c.sectionFeltEnd - c.sectionFeltStart - (f.pit ? (c.nextScene?.wallLead ?? 0) : 0)
+  if (u >= RIDE || first + ride * RIDE_EVERY + RIDE > end) return false
   const seed = (ride * 7 + k) * 31 + 11
   // Taken up from the floor in one beat, put down at the barrier in the last one.
   const up = smooth(u) * smooth(RIDE - u)
-  const back = Math.min(f.backZ - 0.5, f.frontZ + RIDE_LENGTH[f.venue])
-  const reach = VENUE_PRESETS[f.venue].width * 0.35
   out.seed = seed
   out.tilt = up
-  out.x = Math.min(reach, f.halfW - 1) * signed(seed, 0) + 0.25 * Math.sin((TAU * u) / 5)
-  out.z = back + (f.frontZ - back) * smooth(u / RIDE)
+  out.x = f.rides[Math.floor(seededUnit(seed, 0) * f.rides.length)] + rideWobble(u)
+  out.z = rideZ(f, u)
   out.y = 0.9 + (RIDE_HEIGHT - 0.9 + 0.05 * Math.sin(TAU * c.felt)) * up
   return true
 }

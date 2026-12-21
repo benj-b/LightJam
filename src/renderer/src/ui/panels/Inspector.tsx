@@ -709,7 +709,8 @@ function SectionInspector({
 /** « Foule » in a section: automatic (its result in brackets), or a chosen behaviour. */
 function SectionCrowdRow({ section, song }: { section: Section; song: Song }): React.JSX.Element {
   const enabled = useProjectStore((s) => s.project.stage.crowdEnabled)
-  const auto = sectionScenes(song)[section.id]?.auto ?? 'danse'
+  const scene = sectionScenes(song)[section.id]
+  const auto = scene?.auto ?? 'danse'
   const autoLabel = CROWD_MODES.find((m) => m.id === auto)?.label
   return (
     <>
@@ -724,6 +725,11 @@ function SectionCrowdRow({ section, song }: { section: Section; song: Song }): R
           projectStore.getState().setSectionCrowd(section.id, v === 'auto' ? null : v)
         }
       />
+      {section.crowd === 'wall-of-death' && scene?.crowd !== 'wall-of-death' && (
+        <p className="pn-hint">
+          Pas assez de temps avant cette partie pour ouvrir la foule : ce sera un mosh pit.
+        </p>
+      )}
       {!enabled && <p className="pn-hint">La foule est masquée (bibliothèque, onglet Lieu).</p>}
     </>
   )

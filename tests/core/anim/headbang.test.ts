@@ -9,7 +9,7 @@ const at = (
   o: { scene?: SectionScene; prevScene?: SectionScene | null; instrument?: Instrument; mic?: boolean } = {}
 ): BandLean =>
   bandLean(
-    { felt, sectionFeltStart: 16, scene: o.scene ?? DEFAULT_SCENE, prevScene: o.prevScene ?? null },
+    { felt, sectionFeltStart: 16, sectionFeltEnd: 48, scene: o.scene ?? DEFAULT_SCENE, prevScene: o.prevScene ?? null },
     o.instrument ?? 'guitare',
     o.mic ?? false,
     1
@@ -26,11 +26,13 @@ describe('headbangDrop', () => {
 
 describe('sceneMix', () => {
   it('goes from 0 to 1 over 2 felt beats, and is 1 without a previous scene', () => {
-    const c = { felt: 16, sectionFeltStart: 16, scene: DEFAULT_SCENE, prevScene: DEFAULT_SCENE }
+    const c = { felt: 16, sectionFeltStart: 16, sectionFeltEnd: 48, scene: DEFAULT_SCENE, prevScene: DEFAULT_SCENE }
     expect(sceneMix(c)).toBe(0)
     expect(sceneMix({ ...c, felt: 17 })).toBeCloseTo(0.5, 6)
     expect(sceneMix({ ...c, felt: 18 })).toBe(1)
     expect(sceneMix({ ...c, prevScene: null })).toBe(1)
+    // A shorter section still ends in its own scene.
+    expect(sceneMix({ ...c, felt: 17, sectionFeltEnd: 17 })).toBe(1)
   })
 })
 

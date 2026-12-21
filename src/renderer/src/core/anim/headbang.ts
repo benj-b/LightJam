@@ -3,7 +3,7 @@ import type { DanceContext } from './dance'
 
 /** Headbang, as pure functions of the felt beat. */
 
-type SceneContext = Pick<DanceContext, 'felt' | 'sectionFeltStart' | 'scene' | 'prevScene'>
+type SceneContext = Pick<DanceContext, 'felt' | 'sectionFeltStart' | 'sectionFeltEnd' | 'scene' | 'prevScene'>
 
 /** Felt beats to go from the previous section's scene to the current one. */
 const SCENE_FADE = 2
@@ -18,9 +18,13 @@ export function headbangDrop(felt: number, nodBeats: 1 | 2): number {
   return Math.pow(0.5 + 0.5 * Math.cos((2 * Math.PI * felt) / nodBeats), 1.5)
 }
 
-/** Share of the current scene, 0 at the section start to 1 (always 1 without a previous scene). */
-export function sceneMix(c: SceneContext): number {
-  return c.prevScene ? smooth((c.felt - c.sectionFeltStart) / SCENE_FADE) : 1
+/**
+ * Share of the current scene, 0 at the section start to 1 after `fade` felt beats (always 1 without
+ * a previous scene). A shorter section is done by its end: the next one fades from its full scene.
+ */
+export function sceneMix(c: SceneContext, fade = SCENE_FADE): number {
+  if (!c.prevScene) return 1
+  return smooth((c.felt - c.sectionFeltStart) / Math.min(fade, c.sectionFeltEnd - c.sectionFeltStart))
 }
 
 /** `pitch`: head nod at full nod, `bend`: upper body about the hips (radians); `lift`: bounce scale. */

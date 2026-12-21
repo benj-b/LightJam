@@ -298,6 +298,20 @@ describe('« Régénérer cette section »', () => {
     expect(song().sections[1].crowd).toBeUndefined()
   })
 
+  it('« Foule » says why a chosen wall of death becomes a mosh pit', () => {
+    const hint = /ouvrir la foule/
+    const [first, second] = song().sections
+    uiStore.getState().select([{ kind: 'section', id: second.id }])
+    const { unmount } = render(<Inspector />)
+    fireEvent.change(screen.getByLabelText('Foule'), { target: { value: 'wall-of-death' } })
+    expect(screen.queryByText(hint)).toBeNull()
+    unmount()
+    uiStore.getState().select([{ kind: 'section', id: first.id }])
+    render(<Inspector />)
+    fireEvent.change(screen.getByLabelText('Foule'), { target: { value: 'wall-of-death' } })
+    expect(screen.getByText(hint)).toBeTruthy()
+  })
+
   it('after a change of « Type de partie », proposes it without regenerating', () => {
     uiStore.getState().select([{ kind: 'section', id: 'S2' }])
     render(<Inspector />)
