@@ -24,6 +24,7 @@ import { sectionEnergyClasses, type EnergyClass } from './energy'
 import { paletteFor, type Palette } from './palette'
 import { pyroClips } from './pyro'
 import { hashString, mixSeeds, seeded } from './random'
+import { chorusRank, signedCell } from './signatures'
 import {
   accentBefore,
   color,
@@ -246,7 +247,7 @@ function intensityLane(plan: Plan): Lane | undefined {
 }
 
 /** Effects whose look depends on the clip length: two back-to-back copies differ from one long clip. */
-const LENGTH_DEPENDENT = new Set(['montee', 'fondu-couleur', 'flash'])
+const LENGTH_DEPENDENT = new Set(['montee', 'descente', 'fondu-couleur', 'flash'])
 
 /** Joins back-to-back identical clips inside a section (a motif repeated over phrases). */
 function mergeLane(lane: Lane, sectionStarts: Set<number>): void {
@@ -328,6 +329,8 @@ export function generateProgram(project: Project): Program {
   const style: GenreStyle = GENRE_STYLES[song.genre]
   const classes = sectionEnergyClasses(song)
   const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
+
+  const ranks = chorusRank(sections)
 
   const singer = leadSinger(project.members)
   const guitarist = leadGuitarist(project.members)
@@ -412,6 +415,7 @@ export function generateProgram(project: Project): Program {
       }
       if (!plan.regular) continue
       let cell: KindCell = KIND_RULES[section.kind][plan.role](style)
+      if (!section.free) cell = signedCell(cell, song, plan.role, section.kind, ranks.get(section.id))
       if (aimSolo && plan.role === 'mobile-spot') {
         const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'
         cell = { section: cell.section.filter(keep), motifs: cell.motifs.map((m) => m.filter(keep)) }
@@ -424,7 +428,8 @@ export function generateProgram(project: Project): Program {
       phrases.forEach(([from, to], k) => {
         const draw = rng()
         if (cell.motifs.length === 0) return
-        previous = chooseMotif(draw, cell.motifs.length, previous)
+        const count = k === 0 && cell.lead ? cell.lead : cell.motifs.length
+        previous = chooseMotif(draw, count, previous)
         for (const original of cell.motifs[previous]) {
           const spec = substitute(original)
           if (spec) place(plan, spec, from, to, whole(k, phrases.length))

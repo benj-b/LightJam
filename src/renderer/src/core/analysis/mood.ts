@@ -26,6 +26,9 @@ const TURQUOISE = rgb(0.1, 0.9, 0.8)
 const AMBER = rgb(1, 0.65, 0)
 const PINK = rgb(1, 0.4, 0.7)
 
+/** Moods of slow, gentle songs: lights held up in the crowd, breathing lights on stage. */
+export const CALM_MOODS: ReadonlySet<MoodId> = new Set<MoodId>(['planant', 'melancolique', 'romantique'])
+
 export const MOODS: Record<MoodId, MoodDef> = {
   energique: {
     id: 'energique',

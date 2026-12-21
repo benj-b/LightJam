@@ -1,4 +1,5 @@
-import type { CrowdMode, GenreId, Id, MoodId, Section, Song } from '../model/types'
+import type { CrowdMode, GenreId, Id, Section, Song } from '../model/types'
+import { CALM_MOODS } from '../analysis/mood'
 import { sectionEnergyClasses } from '../autoprog/energy'
 import { beatToSeconds, feelMarkers, feltBeatWith } from '../time/beatGrid'
 
@@ -44,7 +45,6 @@ export const DEFAULT_SCENE: Readonly<SectionScene> = {
   wallLead: 0
 }
 
-const SLOW_MOODS: ReadonlySet<MoodId> = new Set<MoodId>(['planant', 'melancolique', 'romantique'])
 /** Above this felt tempo a head nods every other beat. */
 const FAST_BPM = 150
 /** The crowd splits this many felt beats before a wall of death; under the minimum it cannot. */
@@ -90,7 +90,7 @@ export function sectionScenes(song: Song): Record<Id, SectionScene> {
         scene.slams = true
       }
     }
-    if (scene.auto === 'danse' && scene.band === 0 && !loud && SLOW_MOODS.has(song.mood)) {
+    if (scene.auto === 'danse' && scene.band === 0 && !loud && CALM_MOODS.has(song.mood)) {
       scene.auto = 'lumieres'
     }
     // Nobody to run at the other side without a few beats to split.

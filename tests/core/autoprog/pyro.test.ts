@@ -102,7 +102,8 @@ const ELECTRO: Part[] = [
 ]
 
 describe('autoprog without special effects (Review Focus 2)', () => {
-  // Snapshot captured from the generator as it was before the special-effects pass existed.
+  // Snapshot first captured before the special-effects pass existed, then again when the genre
+  // signatures changed the rules (`signatures.ts`): the pass itself must not change it.
   it('a project without any special effect gets the program of the generator before them', () => {
     for (const [name, s] of [
       ['rock', song(ROCK, 'rock')],
