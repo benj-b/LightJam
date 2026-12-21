@@ -66,7 +66,11 @@ export const EFFECTS: Record<EffectId, EffectDef> = {
   flash: {
     id: 'flash', label: 'Flash', param: 'intensity', rhythmic: true,
     defaults: {},
-    evaluate: (c) => Math.max(0, 1 - c.t)
+    // Decays over one beat, or over the clip itself when it is shorter (1 for a zero length).
+    evaluate: (c) => {
+      const decay = Math.min(c.length, 1)
+      return decay > 0 ? Math.max(0, 1 - c.t / decay) : 1
+    }
   },
   chenillard: {
     id: 'chenillard', label: 'Chenillard', param: 'intensity', rhythmic: true,

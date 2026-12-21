@@ -52,7 +52,8 @@ function el(selector: string): Element {
 beforeEach(() => {
   projectStore.getState().loadFrom(testProject(), null, null)
   uiStore.setState({
-    selection: [], playheadBeat: 0, playing: false, loop: null, snap: 'beat', timelineZoom: 24, audioStatus: 'none'
+    selection: [], playheadBeat: 0, playing: false, loop: null, snap: 'beat', timelineZoom: 24, audioStatus: 'none',
+    clipClipboard: []
   })
 })
 afterEach(() => {
@@ -102,6 +103,82 @@ describe('Timeline', () => {
     fireEvent.pointerMove(handle, { clientX: 250, pointerId: 1 })
     fireEvent.pointerUp(handle, { clientX: 250, pointerId: 1 })
     expect(clipOf('C1')).toMatchObject({ start: 4, length: 6 })
+  })
+
+  it('Alt+drag moves a copy and leaves the original in place, one undo step', () => {
+    render(<Timeline />)
+    const clip = el('[data-clip-id="C1"]')
+    fireEvent.pointerDown(clip, { clientX: 100, altKey: true, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(clip, { clientX: 181.6, pointerId: 1 })
+    // The preview shows the copy; the original stays drawn where it was.
+    expect(document.querySelectorAll('.tl-clip')).toHaveLength(2)
+    expect((el('[data-clip-id="C1"]') as HTMLElement).style.left).toBe(`${24 * 4}px`)
+    expect((el('.tl-clip-ghost') as HTMLElement).style.left).toBe(`${24 * 7}px`)
+    fireEvent.pointerUp(clip, { clientX: 181.6, pointerId: 1 })
+    const clips = projectStore.getState().project.program.tracks[0].lanes[0].clips
+    expect(clips.map((c) => [c.start, c.length])).toEqual([[4, 4], [7, 4]])
+    expect(clips[1].id).not.toBe('C1')
+    expect(uiStore.getState().selection).toEqual([{ kind: 'clip', id: clips[1].id }])
+    expect(document.querySelector('.tl-clip-ghost')).toBeNull()
+    expect(projectStore.getState().past).toHaveLength(1)
+    projectStore.getState().undo()
+    expect(projectStore.getState().project.program.tracks[0].lanes[0].clips).toHaveLength(1)
+  })
+
+  it('Alt on a resize handle is a plain resize', () => {
+    render(<Timeline />)
+    const handle = el('[data-clip-id="C1"] [data-handle="end"]')
+    fireEvent.pointerDown(handle, { clientX: 200, altKey: true, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: 250, pointerId: 1 })
+    fireEvent.pointerUp(handle, { clientX: 250, pointerId: 1 })
+    const clips = projectStore.getState().project.program.tracks[0].lanes[0].clips
+    expect(clips).toHaveLength(1)
+    expect(clips[0]).toMatchObject({ id: 'C1', start: 4, length: 6 })
+  })
+
+  it('clip menu: Copier, Coller, Dupliquer, then Supprimer; « Coller ici » on an empty spot', () => {
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-clip-id="C1"]'), { clientX: 120, clientY: 10 })
+    const menu = screen.getByRole('menu')
+    expect([...menu.children].map((c) => (c.getAttribute('role') === 'separator' ? '—' : c.textContent)))
+      .toEqual(['Copier', 'Coller', 'Dupliquer', '—', 'Supprimer'])
+    expect((screen.getByRole('menuitem', { name: 'Coller' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copier' }))
+    expect(uiStore.getState().clipClipboard.map((c) => c.clip.id)).toEqual(['C1'])
+
+    // An empty spot of the lane: one entry, pasting on this lane at the snapped beat.
+    fireEvent.contextMenu(el('[data-lane="T1:intensity"]'), { clientX: 24 * 20.4, clientY: 10 })
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Coller ici'])
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coller ici' }))
+    const clips = projectStore.getState().project.program.tracks[0].lanes[0].clips
+    expect(clips.map((c) => c.start)).toEqual([4, 20])
+    expect(projectStore.getState().past).toHaveLength(1)
+
+    // « Coller » on a clip pastes at its start.
+    fireEvent.contextMenu(el(`[data-clip-id="${clips[1].id}"]`), { clientX: 24 * 21, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coller' }))
+    expect(projectStore.getState().project.program.tracks[0].lanes[0].clips.map((c) => c.start))
+      .toEqual([4, 20, 20])
+  })
+
+  it('« Coller ici » is disabled for clips of another param', () => {
+    uiStore.setState({
+      clipClipboard: [{ trackId: 'T1', param: 'color', clip: { id: 'X', effectId: 'couleur-fixe', start: 0, length: 1, params: {} } }]
+    })
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-lane="T1:intensity"]'), { clientX: 24 * 20.4, clientY: 10 })
+    expect((screen.getByRole('menuitem', { name: 'Coller ici' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('right-click on a clip of a multi-selection keeps it: « Dupliquer » copies them all', () => {
+    act(() => projectStore.getState().addClip('T1', 'intensity', { id: 'C2', effectId: 'flash', start: 10, length: 2, params: {} }))
+    uiStore.getState().select([{ kind: 'clip', id: 'C1' }, { kind: 'clip', id: 'C2' }])
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-clip-id="C2"]'), { clientX: 24 * 10.5, clientY: 10 })
+    expect(uiStore.getState().selection).toHaveLength(2)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Dupliquer' }))
+    const clips = projectStore.getState().project.program.tracks[0].lanes[0].clips
+    expect(clips.map((c) => c.start)).toEqual([4, 10, 12, 18])
   })
 
   it('selects a clip on click and Suppr deletes it', () => {
@@ -262,6 +339,12 @@ describe('Timeline', () => {
     expect(uiStore.getState().snap).toBe('bar')
     fireEvent.click(screen.getByRole('radio', { name: '½ temps' }))
     expect(uiStore.getState().snap).toBe('half')
+    expect(screen.getAllByRole('radio').map((r) => r.parentElement!.textContent))
+      .toEqual(['Off', 'Mesure', 'Temps', '½ temps', '¼ temps', '⅛ temps'])
+    fireEvent.click(screen.getByRole('radio', { name: '⅛ temps' }))
+    expect(uiStore.getState().snap).toBe('eighth')
+    fireEvent.click(screen.getByRole('radio', { name: '¼ temps' }))
+    expect(uiStore.getState().snap).toBe('quarter')
   })
 
   it('tempo lane menu adds a ×2 felt tempo marker and changes the meter', async () => {

@@ -7,8 +7,8 @@ export interface TimelineView {
   scrollBeat: number
 }
 
-/** Shortest clip a resize can produce, in beats. */
-export const MIN_CLIP_LENGTH = 0.25
+/** Shortest clip a resize can produce, in beats (25 px at the maximum zoom of 400 px per beat). */
+export const MIN_CLIP_LENGTH = 1 / 16
 
 export function beatToX(beat: Beat, view: TimelineView): number {
   return (beat - view.scrollBeat) * view.zoom

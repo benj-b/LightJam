@@ -3,6 +3,7 @@ import type { Clip, RGB } from '@core/model/types'
 import { EFFECTS } from '@core/effects/registry'
 import { clipRect, dragClip, type ClipDragMode } from './geometry'
 import { startDrag, useTimeline } from './context'
+import { copySelectedClips, duplicateClipAt, duplicateSelectedClips, pasteClips } from './clipboard'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 
@@ -22,25 +23,40 @@ function clipBackground(clip: Clip): string | undefined {
   return undefined
 }
 
-/** A clip: drag to move, drag an edge to resize (snapped), click to select. */
+/** Where a dragged clip would land; `copy` when an Alt+drag leaves the original in place. */
+interface Preview {
+  start: number
+  length: number
+  copy: boolean
+}
+
+/**
+ * A clip: drag to move, Alt+drag to move a copy, drag an edge to resize (snapped), click to
+ * select. Right-click: copy, paste, duplicate, delete.
+ */
 export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
   const { view, width, snap, openMenu } = useTimeline()
   const selected = useUiStore((s) => s.selection.some((k) => k.kind === 'clip' && k.id === clip.id))
-  const [preview, setPreview] = useState<{ start: number; length: number } | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
 
-  const shown = preview ?? clip
+  // An Alt+drag draws the copy at the preview, and the original where it is.
+  const shown = preview && !preview.copy ? preview : clip
   const { x, w } = clipRect(shown, view)
-  if (x > width || x + w < 0) return null
+  const ghost = preview?.copy ? clipRect(preview, view) : null
+  const ghostShown = ghost !== null && ghost.x <= width && ghost.x + ghost.w >= 0
+  if ((x > width || x + w < 0) && !ghostShown) return null
 
   const onPointerDown = (e: React.PointerEvent, mode: ClipDragMode): void => {
     if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
     const additive = e.shiftKey || e.ctrlKey || e.metaKey
+    // Only a move duplicates: Alt on a resize handle is a plain resize.
+    const copy = mode === 'move' && e.altKey
     const at = (dx: number): { start: number; length: number } =>
       dragClip(clip, mode, dx / view.zoom, snap)
     startDrag(e, {
-      move: (dx) => setPreview(at(dx)),
+      move: (dx) => setPreview({ ...at(dx), copy }),
       end: (dx, _dy, moved) => {
         setPreview(null)
         if (!moved) {
@@ -48,6 +64,10 @@ export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
           return
         }
         const r = at(dx)
+        if (copy) {
+          if (r.start !== clip.start) duplicateClipAt(projectStore, uiStore, clip.id, r.start)
+          return
+        }
         if (r.start !== clip.start || r.length !== clip.length)
           projectStore.getState().updateClip(clip.id, r)
         if (!selected) uiStore.getState().select([{ kind: 'clip', id: clip.id }])
@@ -56,37 +76,67 @@ export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
     })
   }
 
+  const onContextMenu = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    const ui = uiStore.getState()
+    // A clip already selected keeps the selection: copy and duplicate act on all of it.
+    if (!selected) ui.select([{ kind: 'clip', id: clip.id }])
+    openMenu(e, [
+      { label: 'Copier', onSelect: () => copySelectedClips(projectStore, uiStore) },
+      {
+        label: 'Coller',
+        disabled: ui.clipClipboard.length === 0,
+        onSelect: () => pasteClips(projectStore, uiStore, clip.start)
+      },
+      { label: 'Dupliquer', onSelect: () => duplicateSelectedClips(projectStore, uiStore) },
+      'separator',
+      { label: 'Supprimer', onSelect: () => projectStore.getState().removeClip(clip.id) }
+    ])
+  }
+
   const background = clipBackground(clip)
+  const label = EFFECTS[clip.effectId].label
   return (
-    <div
-      className="tl-clip"
-      data-clip-id={clip.id}
-      data-selected={selected}
-      data-dragging={preview !== null}
-      title={EFFECTS[clip.effectId].label}
-      style={{ left: x, width: Math.max(2, w), background }}
-      onPointerDown={(e) => onPointerDown(e, 'move')}
-      onDoubleClick={(e) => e.stopPropagation()}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        uiStore.getState().select([{ kind: 'clip', id: clip.id }])
-        openMenu(e, [
-          { label: 'Supprimer', onSelect: () => projectStore.getState().removeClip(clip.id) }
-        ])
-      }}
-    >
-      <span className="tl-clip-label">{EFFECTS[clip.effectId].label}</span>
+    <>
       <div
-        className="tl-clip-handle tl-clip-handle-start"
-        data-handle="start"
-        onPointerDown={(e) => onPointerDown(e, 'start')}
-      />
-      <div
-        className="tl-clip-handle tl-clip-handle-end"
-        data-handle="end"
-        onPointerDown={(e) => onPointerDown(e, 'end')}
-      />
-    </div>
+        className="tl-clip"
+        data-clip-id={clip.id}
+        data-selected={selected}
+        data-dragging={preview !== null && !preview.copy}
+        title={label}
+        style={{ left: x, width: Math.max(2, w), background }}
+        onPointerDown={(e) => onPointerDown(e, 'move')}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onContextMenu={onContextMenu}
+      >
+        <span className="tl-clip-label">{label}</span>
+        <div
+          className="tl-clip-handle tl-clip-handle-start"
+          data-handle="start"
+          onPointerDown={(e) => onPointerDown(e, 'start')}
+        />
+        <div
+          className="tl-clip-handle tl-clip-handle-end"
+          data-handle="end"
+          onPointerDown={(e) => onPointerDown(e, 'end')}
+        />
+      </div>
+      {ghost && (
+        <div
+          className="tl-clip tl-clip-ghost"
+          data-dragging="true"
+          aria-hidden="true"
+          style={{
+            left: ghost.x,
+            width: Math.max(2, ghost.w),
+            background,
+            pointerEvents: 'none'
+          }}
+        >
+          <span className="tl-clip-label">{label}</span>
+        </div>
+      )}
+    </>
   )
 }

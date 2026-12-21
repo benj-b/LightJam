@@ -259,6 +259,21 @@ describe('EFFECTS', () => {
     expect(ev('flash', { t: 3 })).toBe(0)
   })
 
+  it('a flash shorter than a beat decays over its own length', () => {
+    expect(ev('flash', { t: 0, length: 0.25 })).toBe(1)
+    expect(ev('flash', { t: 1 / 8, length: 0.25 })).toBeCloseTo(0.5)
+    expect(ev('flash', { t: 0.25, length: 0.25 })).toBe(0)
+  })
+
+  it('a flash of 2 beats still decays over one beat', () => {
+    expect(ev('flash', { t: 0.5, length: 2 })).toBeCloseTo(0.5)
+    expect(ev('flash', { t: 1, length: 2 })).toBe(0)
+  })
+
+  it('a flash of zero length stays at 1', () => {
+    expect(ev('flash', { t: 0, length: 0 })).toBe(1)
+  })
+
   it('cercle follows a circle with a per-index phase shift', () => {
     const a = ev('cercle', { t: 0, params: { amplitude: 20, barsPerTurn: 1, spread: 0.25 } }) as { pan: number; tilt: number }
     expect(a.pan).toBeCloseTo(20)
