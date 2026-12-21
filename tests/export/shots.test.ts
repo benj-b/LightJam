@@ -6,11 +6,11 @@ import {
   exportShots,
   fixedShot,
   type Shot
-} from '@core/export/shots'
+} from '../../src/renderer/src/export/shots'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Section, Song, Vec3 } from '@core/model/types'
-import { cameraPresets } from '../../../src/renderer/src/three/cameraPresets'
+import { cameraPresets } from '../../src/renderer/src/three/cameraPresets'
 
 const stage = createEmptyProject('t').stage
 

@@ -1,4 +1,4 @@
-import { cameraAt, exportShots, type ExportCamera } from '@core/export/shots'
+import { cameraAt, exportShots, type ExportCamera } from './shots'
 import { getTransport } from '../audio/transport'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
@@ -48,7 +48,10 @@ export interface MountStageOptions {
 }
 
 export interface MountedStage {
+  /** Its `renderAt` throws a scene error reported since the previous call. */
   api: ExportStageApi
+  /** Throws the scene error reported since it was ready, if any. */
+  check(): void
   unmount(): void
 }
 
@@ -101,13 +104,16 @@ export async function renderVideo(
 
   let stage: MountedStage | null = null
   let encoder: ExportEncoder | null = null
-  /** Deletes the file: through the encoder once it exists, else through the sink. */
+  /**
+   * Deletes the file: through the encoder once it exists, else through the sink. A failure is
+   * logged, not thrown: an error that led here stays the one reported.
+   */
   const discard = async (): Promise<void> => {
     try {
       if (encoder) await encoder.cancel()
       else await deps.abortSink(sinkId)
-    } catch {
-      // The file is already gone or main will clean it up: the first error is the one to report.
+    } catch (e) {
+      console.error("Le fichier vidéo n'a pas pu être supprimé :", e)
     }
   }
 
@@ -172,6 +178,8 @@ export async function renderVideo(
       await discard()
       return 'cancelled'
     }
+    // A scene error reported after the last frame was drawn.
+    stage.check()
 
     // A cancel while finishing deletes the file, unless main was already closing it.
     const enc: ExportEncoder = encoder

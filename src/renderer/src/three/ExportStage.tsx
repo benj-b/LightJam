@@ -9,6 +9,7 @@ import { LIGHT_POOL } from './quality'
 import { BeamRegistry } from './lightPool'
 import type { CameraPreset } from './cameraPresets'
 import { StageScene } from './StageScene'
+import { exportTicks } from './exportClock'
 
 /** Handle on the export canvas, given by `onReady` once the scene is mounted. */
 export interface ExportStageApi {
@@ -31,11 +32,6 @@ interface Props {
 
 /** The export renders with the « haute » settings, whatever the editor's quality. */
 const QUALITY = 'haute'
-/**
- * Clock delta after a jump (first frame, seek): as if this long had passed since the previous
- * frame, so that every fade (house lights) has settled instead of carrying the previous frame.
- */
-const SETTLE_SEC = 60
 
 const noSelect = (): void => {}
 
@@ -49,9 +45,7 @@ interface DriverProps {
 
 /**
  * Drives the canvas from song time only. The R3F clock is never started (`frameloop="never"`):
- * `renderAt(t)` sets `clock.elapsedTime = t`, and `delta` is `1 / fps` after the previous frame,
- * 0 for the same time again, and SETTLE_SEC after any other jump. So a frame depends only on
- * `t` and on the frames before it in a continuous run, never on the wall clock.
+ * `renderAt(t)` sets `clock.elapsedTime = t`, with the deltas of `exportTicks`.
  */
 function ExportDriver(props: DriverProps): null {
   const get = useThree((s) => s.get)
@@ -96,17 +90,8 @@ function ExportDriver(props: DriverProps): null {
         // The floor reflection renders in a useFrame, before the renderer updates the camera.
         cam.updateMatrixWorld()
 
-        const dt = 1 / fps
-        const last = previous
+        for (const delta of exportTicks(previous, t, fps)) tick(t, delta)
         previous = t
-        if (last === t) tick(t, 0)
-        else if (last !== null && Math.abs(t - last - dt) < dt * 1e-3) tick(t, dt)
-        else {
-          // The house lights read the rig level of the previous tick: a first tick brings the
-          // beams to `t`, the second settles the fade on them.
-          tick(t, 0)
-          tick(t, SETTLE_SEC)
-        }
       }
     }
     latest.current.onReady(api)

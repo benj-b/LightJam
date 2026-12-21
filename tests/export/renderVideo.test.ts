@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { constantGrid } from '@core/time/beatGrid'
-import { cameraAt, directorShots } from '@core/export/shots'
+import { cameraAt, directorShots } from '../../src/renderer/src/export/shots'
 import type { Song } from '@core/model/types'
 import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
@@ -48,7 +48,9 @@ interface Fakes {
 }
 
 /** Fake scene and encoder recording their calls in order. */
-function fakes(o: { failAt?: number; throwOnCreate?: boolean } = {}): Fakes {
+function fakes(
+  o: { failAt?: number; throwOnCreate?: boolean; sceneErrorAfter?: number } = {}
+): Fakes {
   const calls: string[] = []
   const times: number[] = []
   const frames: number[] = []
@@ -89,7 +91,12 @@ function fakes(o: { failAt?: number; throwOnCreate?: boolean } = {}): Fakes {
             uiStore.getState().setPlayhead(t * 2)
           }
         },
-        unmount: () => calls.push('unmount')
+        unmount: () => calls.push('unmount'),
+        check: () => {
+          // A scene error reported by React after the given frame (not thrown by renderAt).
+          if (o.sceneErrorAfter !== undefined && times.length > o.sceneErrorAfter)
+            throw new Error('scène cassée')
+        }
       }
     }),
     createEncoder: vi.fn((e) => {
@@ -246,5 +253,43 @@ describe('renderVideo', () => {
     await renderVideo(options({ start: 2, end: 3.01 }), f.deps)
     expect(f.times).toHaveLength(30)
     expect(f.deps.loadAudio).toHaveBeenCalledWith(bytes, 2, 3)
+  })
+
+  it('a scene error reported after the last frame fails the export instead of finishing', async () => {
+    const f = fakes({ sceneErrorAfter: 59 })
+    await expect(renderVideo(options(), f.deps)).rejects.toThrow('scène cassée')
+    expect(f.encoder.finish).not.toHaveBeenCalled()
+    expect(f.encoder.cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed delete is logged and the original error is the one rethrown', async () => {
+    const f = fakes({ failAt: 3 })
+    f.encoder.cancel.mockImplementation(async () => {
+      throw new Error('suppression impossible')
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await expect(renderVideo(options(), f.deps)).rejects.toThrow('encodeur en panne')
+      expect(log).toHaveBeenCalledTimes(1)
+      expect(String(log.mock.calls[0])).toContain('suppression impossible')
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('a failed delete on a plain cancel is logged', async () => {
+    const f = fakes()
+    ;(f.deps.abortSink as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      throw new Error('fichier verrouillé')
+    })
+    const ctrl = new AbortController()
+    ctrl.abort()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await expect(renderVideo(options({ signal: ctrl.signal }), f.deps)).resolves.toBe('cancelled')
+      expect(String(log.mock.calls[0])).toContain('fichier verrouillé')
+    } finally {
+      log.mockRestore()
+    }
   })
 })

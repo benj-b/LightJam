@@ -1,9 +1,14 @@
-import type { Beat, Song, Stage, Vec3 } from '../model/types'
-import { hashSeed, seededUnit } from '../anim/dance'
-import { sectionEnergyClasses, type EnergyClass } from '../autoprog/energy'
-import { barAt, barStartBeat, beatToSeconds, beatsPerBarAt, secondsToBeat } from '../time/beatGrid'
-// The presets are pure geometry; they live with the 3D view that also uses them.
-import { cameraPresets, type CameraPreset, type CameraPresetId } from '../../three/cameraPresets'
+import type { Beat, Song, Stage, Vec3 } from '@core/model/types'
+import { hashSeed, seededUnit } from '@core/anim/dance'
+import { sectionEnergyClasses, type EnergyClass } from '@core/autoprog/energy'
+import {
+  barAt,
+  barStartBeat,
+  beatToSeconds,
+  beatsPerBarAt,
+  secondsToBeat
+} from '@core/time/beatGrid'
+import { cameraPresets, type CameraPreset, type CameraPresetId } from '../three/cameraPresets'
 
 /** Camera of the video: a fixed preset, or « Réalisateur » (a shot per section). */
 export type ExportCamera = CameraPresetId | 'realisateur'
