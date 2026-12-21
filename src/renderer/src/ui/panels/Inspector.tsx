@@ -6,6 +6,7 @@ import type {
   FixtureRole,
   GenreId,
   Instrument,
+  Keyframe,
   Member,
   MoodId,
   ParamId,
@@ -44,6 +45,7 @@ import {
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { MemberLookFields } from './MemberLookFields'
+import { COLOR_LABELS, isRGB, programColors } from '../colorKeys'
 import './panels.css'
 
 type SecondChoice = SecondInstrument | 'aucun'
@@ -107,6 +109,7 @@ function InspectorBody({
               clip={hit.clip}
               param={hit.param}
               pyro={pyroKinds(project, hit.track)}
+              swatches={programColors(project)}
             />
           )
         break
@@ -124,15 +127,26 @@ function InspectorBody({
           )
         break
       }
-      case 'keyframe':
+      case 'keyframe': {
+        const kf = findKeyframe(project, item.id)
         return (
-          <>
+          <div className="pn-form">
             <h2 className="pn-title">Point de contrôle</h2>
             <p className="pn-hint">
               Glisse-le dans la timeline pour changer son moment ou sa valeur.
             </p>
-          </>
+            {kf && isRGB(kf.value) && (
+              <ColorField
+                key={kf.id}
+                label={COLOR_LABELS.color}
+                value={kf.value}
+                swatches={programColors(project)}
+                onCommit={(value) => projectStore.getState().updateKeyframe(kf.id, { value })}
+              />
+            )}
+          </div>
         )
+      }
     }
   }
   return <SongInspector song={project.song} />
@@ -143,6 +157,15 @@ function findClip(project: Project, id: string): { clip: Clip; param: ParamId; t
     for (const lane of t.lanes) {
       const clip = lane.clips.find((c) => c.id === id)
       if (clip) return { clip, param: lane.param, track: t }
+    }
+  return null
+}
+
+function findKeyframe(project: Project, id: string): Keyframe | null {
+  for (const t of project.program.tracks)
+    for (const lane of t.lanes) {
+      const kf = lane.keyframes.find((k) => k.id === id)
+      if (kf) return kf
     }
   return null
 }
@@ -464,14 +487,6 @@ const SLIDERS: Record<string, SliderSpec> = {
   }
 }
 
-const COLOR_LABELS: Record<string, string> = {
-  color: 'Couleur',
-  from: 'Couleur de départ',
-  to: "Couleur d'arrivée",
-  color2: 'Deuxième couleur',
-  color3: 'Troisième couleur'
-}
-
 const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
   direction: {
     label: 'Sens',
@@ -503,19 +518,20 @@ const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
   }
 }
 
-function isRGB(v: unknown): v is RGB {
-  return typeof v === 'object' && v !== null && 'r' in v && 'g' in v && 'b' in v
-}
-
-/** `pyro`: special-effect kinds driven by the clip's track (they choose the « Tir » settings). */
+/**
+ * `pyro`: special-effect kinds driven by the clip's track (they choose the « Tir » settings).
+ * `swatches`: the « Couleurs du morceau » offered under its colour fields.
+ */
 function ClipInspector({
   clip,
   param,
-  pyro
+  pyro,
+  swatches
 }: {
   clip: Clip
   param: ParamId
   pyro: PyroKind[]
+  swatches: RGB[]
 }): React.JSX.Element {
   const fx = Object.prototype.hasOwnProperty.call(EFFECTS, clip.effectId)
     ? EFFECTS[clip.effectId]
@@ -577,6 +593,7 @@ function ClipInspector({
               param={key}
               label={COLOR_LABELS[key] ?? key}
               value={isRGB(value) ? value : def}
+              swatches={swatches}
               onCommit={(v) => set(key, v)}
             />
           )

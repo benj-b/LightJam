@@ -57,6 +57,15 @@
   font-weight: 700;
   color: var(--sh-accent);
 }
+/* Name of the open file (full path in its tooltip); may shrink, never pushes the bar. */
+.tb > .tb-file {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--sh-text-dim);
+}
 .tb-btn {
   padding: 3px 9px;
   border: 1px solid var(--sh-line);

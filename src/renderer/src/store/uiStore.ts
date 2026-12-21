@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
-import type { Beat, Clip, Id, ParamId, TabId } from '@core/model/types'
+import type { Beat, Clip, Id, ParamId, RGB, TabId } from '@core/model/types'
 import type { SnapMode } from '@core/time/beatGrid'
 
 export type SelectionKind = 'fixture' | 'group' | 'member' | 'clip' | 'keyframe' | 'section' | 'tempoMarker'
@@ -43,6 +43,8 @@ export interface UiState {
   retracking: boolean
   /** Clips copied with Ctrl+C or « Copier » (in-app clipboard). */
   clipClipboard: ClipboardClip[]
+  /** Colour copied with « Copier la couleur » (clips and keyframes). */
+  colorClipboard: RGB | null
   setTab(tab: TabId): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -57,6 +59,7 @@ export interface UiState {
   setProgrammingTimelineShare(share: number): void
   setRetracking(retracking: boolean): void
   setClipClipboard(clips: ClipboardClip[]): void
+  setColorClipboard(c: RGB | null): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -76,6 +79,7 @@ export function createUiStore(): UiStore {
     programmingTimelineShare: 0.7,
     retracking: false,
     clipClipboard: [],
+    colorClipboard: null,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -97,7 +101,8 @@ export function createUiStore(): UiStore {
     setStudioTimelineShare: (studioTimelineShare) => set({ studioTimelineShare }),
     setProgrammingTimelineShare: (programmingTimelineShare) => set({ programmingTimelineShare }),
     setRetracking: (retracking) => set({ retracking }),
-    setClipClipboard: (clipClipboard) => set({ clipClipboard })
+    setClipClipboard: (clipClipboard) => set({ clipClipboard }),
+    setColorClipboard: (c) => set({ colorClipboard: c ? { ...c } : null })
   }))
 }
 

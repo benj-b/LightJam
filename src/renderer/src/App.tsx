@@ -15,6 +15,7 @@ import { bindTabToProject } from './store/tabSync'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
 import { KitProposal } from './ui/dialogs/KitProposal'
 import { TopBar } from './ui/TopBar'
+import { windowTitle } from './ui/windowTitle'
 import { TAB_LABELS } from './ui/tabs/tabLabels'
 import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
@@ -61,6 +62,17 @@ function App(): React.JSX.Element {
     window.api.setDirty(projectStore.getState().dirty)
     return projectStore.subscribe((s, prev) => {
       if (s.dirty !== prev.dirty) window.api.setDirty(s.dirty)
+    })
+  }, [])
+
+  // Window title: the file name, marked while dirty (Electron shows `document.title`).
+  useEffect(() => {
+    const show = (s: { filePath: string | null; dirty: boolean }): void => {
+      document.title = windowTitle(s.filePath, s.dirty)
+    }
+    show(projectStore.getState())
+    return projectStore.subscribe((s, prev) => {
+      if (s.filePath !== prev.filePath || s.dirty !== prev.dirty) show(s)
     })
   }, [])
 

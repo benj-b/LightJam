@@ -14,6 +14,7 @@ interface SavedClip {
   id: string
   start: number
   length: number
+  params: Record<string, unknown>
 }
 interface SavedProject {
   program: { tracks: { lanes: { clips: SavedClip[] }[] }[] }
@@ -60,6 +61,16 @@ async function emptyLaneOf(...only: string[]): Promise<string> {
     await unfold.first().click()
   }
   throw new Error('no empty lane to draw on')
+}
+
+/** The first lane of `param`, unfolding tracks until one shows up. */
+async function laneOf(param: string): Promise<ReturnType<Page['locator']>> {
+  const lane = page.locator(`.tl-lane[data-param="${param}"]`).first()
+  const unfold = page.getByRole('button', { name: 'Déplier la piste' })
+  for (let i = 0; i < 40 && (await lane.count()) === 0 && (await unfold.count()) > 0; i++)
+    await unfold.first().click()
+  await lane.scrollIntoViewIfNeeded()
+  return lane
 }
 
 /** The project as saved by Ctrl+S (the stubbed save dialog writes it to `showPath`). */
@@ -224,5 +235,104 @@ test('new effects: « Vague » is in the library and dropped on an intensity lan
   await vague.dragTo(lane, { targetPosition: { x: 60, y: 10 } })
   await expect(lane.locator('.tl-clip')).toHaveCount(before + 1)
   await lane.locator('.tl-clip').first().click()
-  await expect(inspector().getByRole('slider', { name: /^Mesures par cycle/ })).toBeVisible()
+  await expect(inspector().getByText('Mesures par cycle', { exact: true })).toBeVisible()
+})
+
+test('slider layout: the « Profondeur » label sits above its range input', async () => {
+  // Continues on the same project; the drop selects the new clip.
+  const lane = await laneOf('intensity')
+  const pulsation = page.locator('.pn-effect[data-param="intensity"]', {
+    hasText: /^Pulsation sur les temps$/
+  })
+  await pulsation.dragTo(lane, { targetPosition: { x: 40, y: 10 } })
+  await expect(inspector().getByText('Effet : Pulsation sur les temps')).toBeVisible()
+  const label = inspector().getByText('Profondeur', { exact: true })
+  await expect(label).toBeVisible()
+  const labelBox = (await label.boundingBox())!
+  const rangeBox = (await inspector()
+    .getByRole('slider', { name: /^Profondeur/ })
+    .boundingBox())!
+  expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(rangeBox.y)
+  await page.keyboard.press('Control+z')
+})
+
+test('colour copy: « Copier la couleur » then « Coller la couleur » is one undo step', async () => {
+  test.setTimeout(60_000)
+  const lane = await laneOf('color')
+  const couleurFixe = page.locator('.pn-effect[data-param="color"]', { hasText: /^Couleur fixe$/ })
+  const selectedId = async (): Promise<string> =>
+    (await page.locator('.tl-clip[data-selected="true"]').getAttribute('data-clip-id'))!
+  // Room for two clips side by side.
+  const dezoom = page.getByRole('button', { name: 'Dézoomer' })
+  await couleurFixe.dragTo(lane, { targetPosition: { x: 20, y: 10 } })
+  const aId = await selectedId()
+  const a = page.locator(`.tl-clip[data-clip-id="${aId}"]`)
+  for (let i = 0; i < 12 && (await a.boundingBox())!.width > 150; i++) await dezoom.click()
+  const laneBox = (await lane.boundingBox())!
+  const aBox = (await a.boundingBox())!
+  await couleurFixe.dragTo(lane, {
+    targetPosition: { x: aBox.x + aBox.width - laneBox.x + 40, y: 10 }
+  })
+  const bId = await selectedId()
+  expect(bId).not.toBe(aId)
+  const b = page.locator(`.tl-clip[data-clip-id="${bId}"]`)
+
+  // A gets a colour of the song from the « Couleurs du morceau » row (B stays white).
+  await a.click()
+  const swatches = inspector()
+    .getByRole('group', { name: 'Couleurs du morceau' })
+    .getByRole('button')
+  await expect(swatches.first()).toBeVisible()
+  const labels = await swatches.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+  const picked = labels.find((l) => l !== '#ffffff')!
+  await inspector().getByRole('button', { name: picked, exact: true }).click()
+  await expect(inspector().locator('input[type="color"][data-param="color"]')).toHaveValue(picked)
+
+  // Copy from A, paste on B.
+  await a.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Copier la couleur', exact: true }).click()
+  await b.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Coller la couleur', exact: true }).click()
+
+  const showPath = path.join(tmpDir, 'edition.show')
+  const colourOf = (p: SavedProject, id: string): unknown =>
+    p.program.tracks.flatMap((t) => t.lanes.flatMap((l) => l.clips)).find((c) => c.id === id)
+      ?.params.color
+  const saved = await savedProject(showPath)
+  expect(colourOf(saved, bId)).toEqual(colourOf(saved, aId))
+  expect(colourOf(saved, bId)).not.toEqual({ r: 1, g: 1, b: 1 })
+
+  // One Ctrl+Z restores B's white.
+  await blurFocus()
+  await page.keyboard.press('Control+z')
+  await b.click()
+  await expect(inspector().locator('input[type="color"][data-param="color"]')).toHaveValue(
+    '#ffffff'
+  )
+  const undone = await savedProject(showPath)
+  expect(colourOf(undone, bId)).toEqual({ r: 1, g: 1, b: 1 })
+  expect(colourOf(undone, aId)).toEqual(colourOf(saved, aId))
+})
+
+test('file name: window title and top bar', async () => {
+  const electronTitle = (): Promise<string> =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())
+  // Saved by the previous tests as edition.show.
+  await expect.poll(() => page.title()).toContain('edition.show')
+  await expect(page.locator('.tb-file')).toHaveAttribute('title', path.join(tmpDir, 'edition.show'))
+
+  // « Nouveau » (the unsaved-changes question is answered « Ne pas enregistrer »).
+  await fileMenu('Nouveau')
+  await expect.poll(() => page.title()).toBe('LightJam — Sans titre')
+  await expect.poll(electronTitle).toBe('LightJam — Sans titre')
+  await expect(page.locator('.tb-file')).toHaveText('Sans titre')
+
+  // An edit marks it.
+  const quality = page.getByLabel('Qualité')
+  const current = await quality.inputValue()
+  await quality.selectOption(current === 'basse' ? 'haute' : 'basse')
+  await expect.poll(() => page.title()).toContain('•')
+  expect(await page.title()).toContain('Sans titre')
+  await expect.poll(electronTitle).toBe('LightJam — Sans titre •')
+  await expect(page.locator('.tb-file')).toHaveText('Sans titre •')
 })

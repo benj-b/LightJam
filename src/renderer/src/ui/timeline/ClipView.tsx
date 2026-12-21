@@ -2,10 +2,11 @@ import { useState } from 'react'
 import type { Clip, RGB } from '@core/model/types'
 import { EFFECTS } from '@core/effects/registry'
 import { clipRect, dragClip, type ClipDragMode } from './geometry'
-import { startDrag, useTimeline } from './context'
+import { startDrag, useTimeline, type MenuEntry } from './context'
 import { copySelectedClips, duplicateClipAt, duplicateSelectedClips, pasteClips } from './clipboard'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
+import { clipColor, clipColorKeys, COLOR_LABELS, sameColor } from '../colorKeys'
 
 function css(c: RGB): string {
   return `rgb(${Math.round(c.r * 255)}, ${Math.round(c.g * 255)}, ${Math.round(c.b * 255)})`
@@ -23,6 +24,32 @@ function clipBackground(clip: Clip): string | undefined {
   return undefined
 }
 
+/**
+ * « Copier / Coller la couleur » for each colour setting of a clip (« Copier : <réglage> »
+ * when it has several). A paste is one `updateClip`, none when the colour is already there.
+ */
+function colorEntries(clip: Clip, clipboard: RGB | null): MenuEntry[] {
+  const keys = clipColorKeys(clip)
+  const name = (verb: string, key: string): string =>
+    keys.length === 1 ? `${verb} la couleur` : `${verb} : ${COLOR_LABELS[key] ?? key}`
+  const copy = keys.map((key): MenuEntry => ({
+    label: name('Copier', key),
+    onSelect: () => uiStore.getState().setColorClipboard(clipColor(clip, key))
+  }))
+  const paste = keys.map((key): MenuEntry => ({
+    label: name('Coller', key),
+    disabled: clipboard === null,
+    onSelect: () => {
+      const current = clipColor(clip, key)
+      if (!clipboard || (current && sameColor(current, clipboard))) return
+      projectStore
+        .getState()
+        .updateClip(clip.id, { params: { ...clip.params, [key]: { ...clipboard } } })
+    }
+  }))
+  return keys.length === 0 ? [] : [...copy, ...paste, 'separator']
+}
+
 /** Where a dragged clip would land; `copy` when an Alt+drag leaves the original in place. */
 interface Preview {
   start: number
@@ -32,7 +59,7 @@ interface Preview {
 
 /**
  * A clip: drag to move, Alt+drag to move a copy, drag an edge to resize (snapped), click to
- * select. Right-click: copy, paste, duplicate, delete.
+ * select. Right-click: copy, paste, duplicate, copy / paste its colours, delete.
  */
 export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
   const { view, width, snap, openMenu } = useTimeline()
@@ -91,6 +118,7 @@ export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
       },
       { label: 'Dupliquer', onSelect: () => duplicateSelectedClips(projectStore, uiStore) },
       'separator',
+      ...colorEntries(clip, ui.colorClipboard),
       { label: 'Supprimer', onSelect: () => projectStore.getState().removeClip(clip.id) }
     ])
   }
