@@ -39,6 +39,11 @@ const DRAWABLE = ['intensity', 'color', 'strobe', 'movement']
  * (the automatic lighting fills most lanes); returns its `data-lane`, intensity lanes first.
  */
 async function emptyLane(): Promise<string> {
+  return emptyLaneOf(...DRAWABLE)
+}
+
+/** Same as `emptyLane`, restricted to the given params. */
+async function emptyLaneOf(...only: string[]): Promise<string> {
   const find = (): Promise<string | null> =>
     page.evaluate((params) => {
       const lanes = [...document.querySelectorAll<HTMLElement>('.tl-lane')].filter(
@@ -46,7 +51,7 @@ async function emptyLane(): Promise<string> {
       )
       lanes.sort((a, b) => params.indexOf(a.dataset.param!) - params.indexOf(b.dataset.param!))
       return lanes[0]?.dataset.lane ?? null
-    }, DRAWABLE)
+    }, only)
   const unfold = page.getByRole('button', { name: 'Déplier la piste' })
   for (let i = 0; i < 40; i++) {
     const found = await find()
@@ -204,4 +209,20 @@ test('timeline editing: copy, paste, duplicate, undo, shortcuts in a field, ⅛-
   const saved = await savedProject(showPath)
   const all = saved.program.tracks.flatMap((t) => t.lanes.flatMap((l) => l.clips))
   expect(all.find((c) => c.id === firstId)).toMatchObject({ length: 0.125 })
+})
+
+test('new effects: « Vague » is in the library and dropped on an intensity lane', async () => {
+  test.setTimeout(60_000)
+  // Continues on the project of the previous test (Studio tab, tracks unfolded).
+  await page.getByRole('tab', { name: 'Effets' }).click()
+  const vague = page.locator('.pn-effect[data-param="intensity"]', { hasText: /^Vague$/ })
+  await expect(vague).toBeVisible()
+  const laneId = await emptyLaneOf('intensity')
+  const lane = page.locator(`.tl-lane[data-lane="${laneId}"]`)
+  await lane.scrollIntoViewIfNeeded()
+  const before = await lane.locator('.tl-clip').count()
+  await vague.dragTo(lane, { targetPosition: { x: 60, y: 10 } })
+  await expect(lane.locator('.tl-clip')).toHaveCount(before + 1)
+  await lane.locator('.tl-clip').first().click()
+  await expect(inspector().getByRole('slider', { name: /^Mesures par cycle/ })).toBeVisible()
 })

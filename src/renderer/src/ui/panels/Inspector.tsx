@@ -450,6 +450,8 @@ const SLIDERS: Record<string, SliderSpec> = {
   tilt: { label: 'Haut / bas', min: -90, max: 90, step: 1, format: degrees },
   barsPerTurn: { label: 'Mesures par tour', min: 0.25, max: 8, step: 0.25, format: bars },
   barsPerSweep: { label: 'Mesures par balayage', min: 0.25, max: 8, step: 0.25, format: bars },
+  barsPerCycle: { label: 'Mesures par cycle', min: 0.25, max: 8, step: 0.25, format: bars },
+  density: { label: 'Densité', min: 0, max: 1, step: 0.01, format: percent },
   bars: { label: 'Mesures par croisement', min: 0.25, max: 8, step: 0.25, format: bars },
   hz: { label: 'Fréquence', min: 0, max: 25, step: 0.5, format: (v) => `${formatNumber(v, 1)} Hz` },
   hauteur: { label: 'Hauteur', min: 1, max: 4, step: 0.5, format: (v) => `${formatNumber(v, 1)} m` },
@@ -465,7 +467,9 @@ const SLIDERS: Record<string, SliderSpec> = {
 const COLOR_LABELS: Record<string, string> = {
   color: 'Couleur',
   from: 'Couleur de départ',
-  to: "Couleur d'arrivée"
+  to: "Couleur d'arrivée",
+  color2: 'Deuxième couleur',
+  color3: 'Troisième couleur'
 }
 
 const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
@@ -481,6 +485,13 @@ const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
     options: [
       ['morceau', 'Couleur du morceau'],
       ['multi', 'Multicolore']
+    ]
+  },
+  nombre: {
+    label: 'Nombre de couleurs',
+    options: [
+      ['2', '2 couleurs'],
+      ['3', '3 couleurs']
     ]
   },
   mode: {
@@ -520,6 +531,10 @@ function ClipInspector({
   // « Tir »: only the settings of the targeted kinds, the height within their range.
   const tir = clip.effectId === 'tir' ? pyroClipSettings(pyro) : null
   const keys = tir ? tir.keys.filter((k) => k in fx.defaults) : Object.keys(fx.defaults)
+  // « Troisième couleur » is only used with three colours.
+  const visible = keys.filter(
+    (k) => !(k === 'color3' && (clip.params.nombre ?? fx.defaults.nombre) === '2')
+  )
   const set = (key: string, value: Clip['params'][string]): void =>
     projectStore.getState().updateClip(clip.id, { params: { ...clip.params, [key]: value } })
 
@@ -528,7 +543,7 @@ function ClipInspector({
       <h2 className="pn-title">Effet : {fx.label}</h2>
       <p className="pn-dim">Ligne : {PARAM_LABELS[param]}</p>
       {keys.length === 0 && <p className="pn-hint">Cet effet n&apos;a pas de réglage.</p>}
-      {keys.map((key) => {
+      {visible.map((key) => {
         const def = fx.defaults[key]
         const value = clip.params[key] ?? def
         if (typeof def === 'number') {
