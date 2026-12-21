@@ -116,12 +116,12 @@ Commit message: `feat(export): écriture du fichier vidéo et encodeur MP4`.
 
 **Files:**
 - Create:
-  - `src/renderer/src/core/export/shots.ts`
+  - `src/renderer/src/export/shots.ts`
   - `src/renderer/src/three/ExportStage.tsx`
   - `src/renderer/src/export/renderVideo.ts`
 - Modify: `src/renderer/src/three/StageView.tsx` and the 3D components that read wall-clock time or `delta` (SceneLights' `HouseLights`, FixtureModel/`beamProps`, drei `Stars`), so the export clock drives them.
 - Test:
-  - `tests/core/export/shots.test.ts`
+  - `tests/export/shots.test.ts`
   - `tests/export/renderVideo.test.ts`
 
 **Interfaces:**
