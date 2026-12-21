@@ -366,7 +366,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           const type = FIXTURE_TYPES[typeId]
           const count = p.fixtures.filter((f) => f.typeId === typeId).length
-          const mount = position.y > 1 ? 'pont' : 'sol'
+          const mount = position.y > 1 && !isPyro(typeId) ? 'pont' : 'sol'
           p.fixtures.push({
             id,
             typeId,
@@ -386,6 +386,8 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const f = p.fixtures.find((x) => x.id === id)
           if (!f) return cancel()
           Object.assign(f, structuredClone(patch))
+          // Special effects stand on the floor.
+          if (isPyro(f.typeId)) f.mount = 'sol'
         })
       },
       removeFixture: (id) => {

@@ -314,6 +314,24 @@ describe('Inspector', () => {
     expect(screen.getByText('Effet spécial')).toBeTruthy()
   })
 
+  it('« Accroche »: a light fixture can choose it; a special effect is read-only « Au sol »', () => {
+    uiStore.getState().select([{ kind: 'fixture', id: 'F1' }])
+    const { unmount } = render(<Inspector />)
+    expect(screen.getByLabelText('Accroche')).toBeTruthy()
+    unmount()
+
+    const p = fullProject()
+    p.fixtures.push({
+      id: 'P1', typeId: 'flammes', name: 'Flammes 1', role: 'pyro', position: { x: 0, y: 0.2, z: 0.3 },
+      aim: { pan: 0, tilt: 90 }, mount: 'sol', dmx: { universe: 1, address: 40, modeId: '2ch' }
+    })
+    projectStore.getState().loadFrom(p, null, null)
+    uiStore.getState().select([{ kind: 'fixture', id: 'P1' }])
+    render(<Inspector />)
+    expect(screen.queryByLabelText('Accroche')).toBeNull()
+    expect(screen.getByText('Au sol')).toBeTruthy()
+  })
+
   it('« Régénérer l\'éclairage » asks for confirmation first', () => {
     const spy = spyStore('regenerateProgram')
     render(<Inspector />)

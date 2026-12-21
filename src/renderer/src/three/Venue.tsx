@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { MeshReflectorMaterial } from '@react-three/drei'
 import type { Fixture, Stage } from '@core/model/types'
 import { VENUE_PRESETS } from '@core/model/defaults'
+import { isPyro } from '@core/effects/pyro'
 import type { QualitySettings } from './quality'
 import { sameVenueInputs } from './sceneEquality'
 import {
@@ -185,13 +186,14 @@ interface TrussRun {
 }
 
 /** One horizontal truss per height/depth of hung fixtures, with towers down to the floor. */
-function trussRuns(stage: Stage, fixtures: Fixture[]): { trusses: TrussRun[]; pipes: TrussRun[] } {
+export function trussRuns(stage: Stage, fixtures: Fixture[]): { trusses: TrussRun[]; pipes: TrussRun[] } {
   const rows = new Map<
     string,
     { y: number; z: number; minX: number; maxX: number; mount: Fixture['mount'] }
   >()
   for (const f of fixtures) {
-    if (f.mount === 'sol') continue
+    // Special effects stand on the floor, whatever a hand-edited file says.
+    if (f.mount === 'sol' || isPyro(f.typeId)) continue
     const key = `${f.mount}:${Math.round(f.position.y * 10)}:${Math.round(f.position.z * 10)}`
     const row = rows.get(key)
     if (row) {

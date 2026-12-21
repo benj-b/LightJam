@@ -15,7 +15,7 @@ import { TYPE_PRIORITY, createBeamSlot, type BeamRegistry } from './lightPool'
 import { sameFixtureLook } from './sceneEquality'
 import { stageObjectName } from './stageDrag'
 import { PyroUnit } from './pyro/PyroUnit'
-import { SELECTION_COLOR } from './selection'
+import { SELECTION_COLOR, noRaycast } from './selection'
 
 export { SELECTION_COLOR }
 const DEG = Math.PI / 180
@@ -126,7 +126,6 @@ const bodyMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.45,
   roughness: 0.45
 })
-const noRaycast = (): void => {}
 const LENS_OFF = new THREE.Color('#0d0d0f')
 
 interface Props {

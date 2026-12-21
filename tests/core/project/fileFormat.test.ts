@@ -233,3 +233,15 @@ describe('serializeShow audio entry (final review M4)', () => {
     expect(Array.from(parseShow(bytes).audio!.bytes)).toEqual(Array.from(audio.bytes))
   })
 })
+
+describe('special effects are always on the floor', () => {
+  it('a file with a pyro unit hung on the truss reopens with mount « sol »; lights keep theirs', () => {
+    const raw = JSON.parse(JSON.stringify(createEmptyProject('x')))
+    raw.fixtures = [
+      { id: 'p', typeId: 'flammes', name: 'F', role: 'pyro', position: { x: 0, y: 6, z: 0 }, aim: { pan: 0, tilt: 90 }, mount: 'pont', dmx: { universe: 1, address: 1, modeId: '2ch' } },
+      { id: 'l', typeId: 'lyre-spot', name: 'L', role: 'mobile-spot', position: { x: 0, y: 6, z: 0 }, aim: { pan: 0, tilt: -90 }, mount: 'pont', dmx: { universe: 1, address: 10, modeId: '16ch' } }
+    ]
+    const out = migrate(raw)
+    expect(out.fixtures.map((f) => f.mount)).toEqual(['sol', 'pont'])
+  })
+})

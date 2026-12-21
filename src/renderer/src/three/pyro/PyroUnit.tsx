@@ -4,10 +4,9 @@ import { Outlines } from '@react-three/drei'
 import type { Fixture } from '@core/model/types'
 import type { PyroKind } from '@core/effects/pyro'
 import { stageObjectName } from '../stageDrag'
-import { SELECTION_COLOR } from '../selection'
+import { SELECTION_COLOR, noRaycast } from '../selection'
 import { CONFETTI_MOUTH_Z, PYRO_NOZZLE_Y } from './particles'
 
-const noRaycast = (): void => {}
 
 const caseMaterial = new THREE.MeshStandardMaterial({
   color: '#1a1b1f',

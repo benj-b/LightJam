@@ -90,7 +90,11 @@ export function generateSection(project: Project, sectionId: Id): Program {
         clips: [...lane.clips],
         keyframes: lane.keyframes.filter((k) => k.beat < start - EPS || k.beat >= end - EPS)
       }
-      carve(next, start, end)
+      if (lane.param === 'tir' && drivesConfetti(project, track)) {
+        // A confetti clip fires at its start only: it is kept whole when it starts outside the range,
+        // and goes with the range when it starts inside (carving would leave a piece starting at the bound).
+        next.clips = next.clips.filter((c) => !within(c.start, { start, end }))
+      } else carve(next, start, end)
       const g = generated?.lanes.find((l) => l.param === lane.param)
       const added = g ? inside(g.clips, { start, end }) : []
       if (added.length > 0) {
@@ -125,6 +129,15 @@ export function generateSection(project: Project, sectionId: Id): Program {
 
 const within = (beat: Beat, { start, end }: BeatRange): boolean =>
   beat >= start - EPS && beat < end - EPS
+
+/** True when the track drives a confetti cannon (alone or through its group). */
+function drivesConfetti(project: Project, track: Track): boolean {
+  const ids =
+    track.target.kind === 'fixture'
+      ? [track.target.id]
+      : (project.groups.find((g) => g.id === track.target.id)?.fixtureIds ?? [])
+  return ids.some((id) => project.fixtures.some((f) => f.id === id && f.typeId === 'confettis'))
+}
 
 /** Removes the generated confetti salvos starting outside `range` from the confetti tracks. */
 function dropSalvosOutside(project: Project, tracks: Track[], range: BeatRange): Track[] {

@@ -845,3 +845,22 @@ describe('projectStore section lights keep one confetti salvo', () => {
     expect(salvoStarts(st.getState().project)).toEqual([32])
   })
 })
+
+describe('projectStore keeps special effects on the floor', () => {
+  it('addFixture puts a special effect on the floor even when dropped high', () => {
+    const st = createProjectStore(createEmptyProject('t'))
+    const id = st.getState().addFixture('flammes', { x: 0, y: 6, z: 0 })
+    expect(st.getState().project.fixtures.find((f) => f.id === id)!.mount).toBe('sol')
+  })
+
+  it('updateFixture ignores a mount change on a special effect, not on a light', () => {
+    const st = createProjectStore(createEmptyProject('t'))
+    const fx = st.getState().addFixture('co2', { x: 0, y: 0, z: 0 })
+    const light = st.getState().addFixture('lyre-spot', { x: 0, y: 0, z: 0 })
+    st.getState().updateFixture(fx, { mount: 'pont' })
+    st.getState().updateFixture(light, { mount: 'pont' })
+    const fixtures = st.getState().project.fixtures
+    expect(fixtures.find((f) => f.id === fx)!.mount).toBe('sol')
+    expect(fixtures.find((f) => f.id === light)!.mount).toBe('pont')
+  })
+})

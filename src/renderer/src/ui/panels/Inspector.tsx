@@ -246,12 +246,20 @@ function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element 
           />
         </>
       )}
-      <SelectField
-        label="Accroche"
-        value={fixture.mount}
-        options={entries(MOUNT_LABELS)}
-        onChange={(mount) => update({ mount })}
-      />
+      {isPyro(fixture.typeId) ? (
+        // Special effects stand on the floor, never on a truss.
+        <div className="pn-field">
+          <span className="pn-label">Accroche</span>
+          <span>{MOUNT_LABELS.sol}</span>
+        </div>
+      ) : (
+        <SelectField
+          label="Accroche"
+          value={fixture.mount}
+          options={entries(MOUNT_LABELS)}
+          onChange={(mount) => update({ mount })}
+        />
+      )}
       <h3 className="pn-heading">Adresse DMX</h3>
       <NumberField
         label="Univers"

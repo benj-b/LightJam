@@ -15,6 +15,7 @@ import {
   PYRO_NOZZLE_Y,
   type PyroEnv
 } from './particles'
+import { noRaycast } from '../selection'
 
 /** Newest shots drawn per unit (overlapping tails of an « En alternance » clip). */
 const MAX_SHOTS = 3
@@ -31,7 +32,6 @@ const NO_SONG_COLOR: RGB = { r: 1, g: 0.8, b: 0.25 }
 const CO2_WHITE = 0.72
 const CO2_TINT = 0.5
 
-const noRaycast = (): void => {}
 
 // ---------------------------------------------------------------------------------------------
 // Shaders (positions come from the CPU; sRGB colours written as is, no tone mapping).
