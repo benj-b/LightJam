@@ -10,7 +10,7 @@ import { isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
-import { uiStore, useUiStore } from './store/uiStore'
+import { blockedBy, uiStore, useUiStore } from './store/uiStore'
 import { bindTabToProject } from './store/tabSync'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
 import { KitProposal } from './ui/dialogs/KitProposal'
@@ -151,7 +151,7 @@ function App(): React.JSX.Element {
 
   const handleDrop = useCallback(
     async (file: File): Promise<void> => {
-      if (busy.current || isModalOpen() || uiStore.getState().exporting) return
+      if (busy.current || isModalOpen() || blockedBy(uiStore.getState())) return
       const name = baseName(file.name).toLowerCase()
       if (name.endsWith('.show')) {
         showOpenResult(await openDroppedProject(file, setError))
@@ -216,7 +216,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
-      if (isEditableTarget(e.target) || isModalOpen() || uiStore.getState().exporting) return
+      if (isEditableTarget(e.target) || isModalOpen() || blockedBy(uiStore.getState())) return
       const key = e.key.toLowerCase()
       const history = projectStore.getState()
       if (key === 'z') {

@@ -67,6 +67,8 @@ export interface UiState {
   exportSettings: ExportSettings
   /** True while a video export runs: tabs, file commands, shortcuts and playback are blocked. */
   exporting: boolean
+  /** True while a song runs in the Live tab: same things blocked, the playhead is its own. */
+  live: boolean
   setTab(tab: TabId): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -84,6 +86,7 @@ export interface UiState {
   setColorClipboard(c: RGB | null): void
   setExportSettings(patch: Partial<ExportSettings>): void
   setExporting(exporting: boolean): void
+  setLive(live: boolean): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -106,6 +109,7 @@ export function createUiStore(): UiStore {
     colorClipboard: null,
     exportSettings: { ...DEFAULT_EXPORT_SETTINGS },
     exporting: false,
+    live: false,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -131,8 +135,14 @@ export function createUiStore(): UiStore {
     setColorClipboard: (c) => set({ colorClipboard: c ? { ...c } : null }),
     setExportSettings: (patch) =>
       set((s) => ({ exportSettings: { ...s.exportSettings, ...patch } })),
-    setExporting: (exporting) => set({ exporting })
+    setExporting: (exporting) => set({ exporting }),
+    setLive: (live) => set({ live })
   }))
+}
+
+/** Why the app is blocked now, for the tooltips of what is disabled; null when it is not. */
+export function blockedBy(s: Pick<UiState, 'exporting' | 'live'>): string | null {
+  return s.exporting ? 'Export vidéo en cours' : s.live ? 'Morceau en cours en live' : null
 }
 
 export const uiStore = createUiStore()

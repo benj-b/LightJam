@@ -47,6 +47,10 @@ export interface MidiMonitor {
   clear(): void
   /** `nowMs`: the page's clock (`performance.now()`), like the times of the messages. */
   snapshot(nowMs: number): MidiSnapshot
+  /** The clock to follow: that of the first device sending one. Null when none ever did. */
+  clock(nowMs: number): { device: string; reading: ClockReading } | null
+  /** Hears every message but the clock, with its time. Returns the unsubscribe function. */
+  subscribe(listener: (m: MidiMessage, ms: number) => void): () => void
   /** Everything as text, to paste elsewhere. */
   report(nowMs: number): string
 }
@@ -91,6 +95,8 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
   /** Last line when it is a pedal between its two ends: the next value replaces it. */
   let sweep: { line: LogLine; device: Device; first: Control; ms: number; count: number } | null =
     null
+
+  const listeners = new Set<(m: MidiMessage, ms: number) => void>()
 
   const timeOfDay = (ms: number): string => {
     // Whole milliseconds: 2500.4 is 2.500.
@@ -154,9 +160,13 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
   const onMessage = (d: Device, e: MIDIMessageEvent): void => {
     const m = e.data && parseMidi(e.data)
     if (!m || !e.data) return
-    if (m.kind === 'clock') onClock(d, e.timeStamp)
-    else if (m.kind === 'control') onControl(d, m, e.data, e.timeStamp)
+    if (m.kind === 'clock') {
+      onClock(d, e.timeStamp)
+      return
+    }
+    if (m.kind === 'control') onControl(d, m, e.data, e.timeStamp)
     else write(e.timeStamp, d.name, describeMidi(m), toHex(e.data))
+    listeners.forEach((l) => l(m, e.timeStamp))
   }
 
   const listen = (d: Device, input: MIDIInput): void => {
@@ -266,6 +276,21 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
     snapshot(nowMs) {
       const list = read(nowMs)
       return { status, devices: list, log }
+    },
+    clock(nowMs) {
+      let found: { device: string; reading: ClockReading } | null = null
+      for (const d of devices.values()) {
+        const reading = d.meter.read(nowMs)
+        if (reading.state === 'absent') continue
+        const alive = d.connected && reading.state !== 'coupe'
+        if (alive || found === null) found = { device: d.name, reading }
+        if (alive) break
+      }
+      return found
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
     },
     report(nowMs) {
       const list = read(nowMs)
