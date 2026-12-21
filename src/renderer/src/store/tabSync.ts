@@ -2,8 +2,8 @@ import type { TabId } from '@core/model/types'
 import type { ProjectStore } from './projectStore'
 import type { UiStore } from './uiStore'
 
-/** Tabs available with any project (Live comes later). */
-export const OPEN_TABS: readonly TabId[] = ['scene', 'studio', 'programmation']
+/** Tabs available with any project. */
+export const OPEN_TABS: readonly TabId[] = ['scene', 'studio', 'programmation', 'live']
 
 /** Whether `tab` can be shown: the Rendu tab needs a song. */
 export function isOpenTab(tab: TabId, hasSong = false): boolean {

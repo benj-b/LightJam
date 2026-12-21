@@ -23,13 +23,7 @@ interface Props extends FileCommands {
   busy: boolean
 }
 
-const TABS: { id: TabId; soon?: boolean }[] = [
-  { id: 'scene' },
-  { id: 'studio' },
-  { id: 'programmation' },
-  { id: 'live', soon: true },
-  { id: 'rendu' }
-]
+const TABS: readonly TabId[] = ['scene', 'studio', 'programmation', 'live', 'rendu']
 
 /** Tabs that need a song (they are disabled without one). */
 const NEEDS_SONG: readonly TabId[] = ['rendu']
@@ -158,42 +152,26 @@ function Tabs(): React.JSX.Element {
   const hasSong = useProjectStore((s) => s.project.song !== null)
   return (
     <nav className="tb-tabs" role="tablist" aria-label="Espaces de travail">
-      {TABS.map(({ id, soon }) =>
-        soon ? (
-          // A disabled button shows no tooltip in Chromium: the wrapper carries it.
-          <span key={id} title="Bientôt">
-            <button
-              type="button"
-              role="tab"
-              className="tb-tab"
-              aria-selected={false}
-              disabled
-              title="Bientôt"
-            >
-              {TAB_LABELS[id]}
-            </button>
-          </span>
-        ) : (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            className="tb-tab"
-            aria-selected={active === id}
-            disabled={exporting || (NEEDS_SONG.includes(id) && !hasSong)}
-            title={
-              exporting
-                ? 'Export vidéo en cours'
-                : NEEDS_SONG.includes(id) && !hasSong
-                  ? "Importe un morceau d'abord"
-                  : undefined
-            }
-            onClick={() => uiStore.getState().setTab(id)}
-          >
-            {TAB_LABELS[id]}
-          </button>
-        )
-      )}
+      {TABS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          className="tb-tab"
+          aria-selected={active === id}
+          disabled={exporting || (NEEDS_SONG.includes(id) && !hasSong)}
+          title={
+            exporting
+              ? 'Export vidéo en cours'
+              : NEEDS_SONG.includes(id) && !hasSong
+                ? "Importe un morceau d'abord"
+                : undefined
+          }
+          onClick={() => uiStore.getState().setTab(id)}
+        >
+          {TAB_LABELS[id]}
+        </button>
+      ))}
     </nav>
   )
 }

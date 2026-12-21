@@ -10,8 +10,6 @@ interface Step {
   id: StepId
   label: string
   done(p: Project): boolean
-  /** Phase 1: not available yet. */
-  soon?: boolean
   /** Not available until the project has a song. */
   needsSong?: boolean
 }
@@ -27,7 +25,7 @@ const STEPS: Step[] = [
     done: (p) => p.program.tracks.some((t) => t.lanes.some((l) => l.clips.length > 0))
   },
   { id: 'rendu', label: 'Rendu', done: () => false, needsSong: true },
-  { id: 'live', label: 'Live', done: () => false, soon: true }
+  { id: 'live', label: 'Live', done: () => false }
 ]
 
 const LIBRARY_TAB: Partial<Record<StepId, LibraryTab>> = {
@@ -60,7 +58,7 @@ export function StepRail({
     if (tab) onOpenLibrary(tab)
     else if (id === 'morceau') onImportSong()
     else if (id === 'programmation') onShowProgram()
-    else if (id === 'rendu') uiStore.getState().setTab('rendu')
+    else if (id === 'rendu' || id === 'live') uiStore.getState().setTab(id)
   }
 
   return (
@@ -76,16 +74,8 @@ export function StepRail({
                 className="pn-step"
                 data-step={step.id}
                 data-done={done}
-                disabled={step.soon || noSong}
-                title={
-                  step.soon
-                    ? 'Bientôt disponible'
-                    : noSong
-                      ? "Importe un morceau d'abord"
-                      : done
-                        ? 'Étape faite'
-                        : undefined
-                }
+                disabled={noSong}
+                title={noSong ? "Importe un morceau d'abord" : done ? 'Étape faite' : undefined}
                 onClick={() => open(step.id)}
               >
                 <span className="pn-step-mark" aria-hidden="true">
