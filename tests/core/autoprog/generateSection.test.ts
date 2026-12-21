@@ -315,3 +315,54 @@ describe('generateSection and the special effects (Review Focus 5)', () => {
     expect(Object.values(clipsIn(full, 48, 80, tir)).flat()).toHaveLength(1)
   })
 })
+
+describe('generateSection keeps one confetti salvo after a structure change', () => {
+  // couplet 0-32, refrain 32-64, couplet 64-96, pont 96-128.
+  const FOUR: [SectionKind, number][] = [['couplet', 8], ['refrain', 8], ['couplet', 8], ['pont', 8]]
+
+  function cannonTrack(p: Project, prog: Program): Track {
+    const cannon = p.fixtures.find((f) => f.typeId === 'confettis')!.id
+    return prog.tracks.find((t) =>
+      t.target.kind === 'fixture' ? t.target.id === cannon : p.groups.find((g) => g.id === t.target.id)!.fixtureIds.includes(cannon)
+    )!
+  }
+  const salvoStarts = (p: Project, prog: Program): number[] =>
+    cannonTrack(p, prog).lanes.find((l) => l.param === 'tir')!.clips.map((c) => c.start).sort((a, b) => a - b)
+
+  it('a later section turned into the last refrain takes the generated salvo, the old one goes', () => {
+    const p = project(FOUR, 'rock')
+    p.program = generateProgram(p)
+    expect(salvoStarts(p, p.program)).toEqual([32])
+    p.song!.sections[3].kind = 'refrain'
+    expect(salvoStarts(p, generateSection(p, 's3'))).toEqual([96])
+  })
+
+  it('a hand-placed confetti clip survives, and a section without the salvo removes nothing', () => {
+    const p = project(FOUR, 'rock')
+    p.program = generateProgram(p)
+    const lane = cannonTrack(p, p.program).lanes.find((l) => l.param === 'tir')!
+    // In the second couplet, outside the ranges regenerated below.
+    lane.clips.push({ id: 'hand', effectId: 'tir', start: 72, length: 1, params: { hauteur: 3, couleurs: 'multi', mode: 'ensemble' } })
+    // Regenerating a section that gets no salvo leaves the salvo of the last refrain alone.
+    expect(salvoStarts(p, generateSection(p, 's0'))).toEqual([32, 72])
+    p.song!.sections[3].kind = 'refrain'
+    const out = generateSection(p, 's3')
+    expect(salvoStarts(p, out)).toEqual([72, 96])
+    expect(cannonTrack(p, out).lanes.find((l) => l.param === 'tir')!.clips.find((c) => c.id === 'hand')).toEqual(
+      lane.clips.find((c) => c.id === 'hand')
+    )
+  })
+
+  it('generated salvos carry the « auto » marker, the other shots do not', () => {
+    const p = project(FOUR, 'rock')
+    const prog = generateProgram(p)
+    const cannon = cannonTrack(p, prog)
+    expect(cannon.lanes.find((l) => l.param === 'tir')!.clips.map((c) => c.params.auto)).toEqual([1])
+    // The other special effects carry no marker.
+    const others = prog.tracks
+      .filter((t) => t !== cannon)
+      .flatMap((t) => t.lanes.filter((l) => l.param === 'tir').flatMap((l) => l.clips))
+    expect(others.length).toBeGreaterThan(0)
+    for (const c of others) expect(c.params.auto).toBeUndefined()
+  })
+})

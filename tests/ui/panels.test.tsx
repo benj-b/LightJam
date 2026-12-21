@@ -11,7 +11,7 @@ import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { constantGrid } from '@core/time/beatGrid'
-import type { Fixture, Project, Song } from '@core/model/types'
+import type { Clip, Fixture, Project, Song } from '@core/model/types'
 import { lookFromId } from '@core/model/memberLook'
 
 function fixture(id: string, x: number): Fixture {
@@ -222,7 +222,10 @@ describe('Inspector', () => {
   })
 
   /** A « Tir » clip `CT` on a group track over one pyro unit of each listed kind, selected. */
-  function tirClipOn(kinds: Fixture['typeId'][]): void {
+  function tirClipOn(
+    kinds: Fixture['typeId'][],
+    params: Clip['params'] = { hauteur: 1.5, couleurs: 'morceau', mode: 'ensemble' }
+  ): void {
     const p = fullProject()
     kinds.forEach((typeId, i) => {
       p.fixtures.push({
@@ -235,7 +238,7 @@ describe('Inspector', () => {
       id: 'TP', target: { kind: 'group', id: 'GP' }, expanded: true,
       lanes: [{
         param: 'tir', keyframes: [],
-        clips: [{ id: 'CT', effectId: 'tir', start: 0, length: 4, params: { hauteur: 1.5, couleurs: 'morceau', mode: 'ensemble' } }]
+        clips: [{ id: 'CT', effectId: 'tir', start: 0, length: 4, params }]
       }]
     })
     projectStore.getState().loadFrom(p, null, null)
@@ -272,6 +275,16 @@ describe('Inspector', () => {
     expect(hauteur()).toBeNull()
     expect(couleurs()).not.toBeNull()
     expect(mode()).not.toBeNull()
+  })
+
+  it('a generated salvo: its « auto » marker is not shown and survives an edit', () => {
+    tirClipOn(['confettis'], { hauteur: 3, couleurs: 'morceau', mode: 'ensemble', auto: 1 })
+    expect(document.querySelector('[data-param="auto"]')).toBeNull()
+    expect(screen.queryByText('auto')).toBeNull()
+    expect(screen.getAllByRole('combobox').map((s) => s.getAttribute('data-param'))).toEqual(['couleurs', 'mode'])
+    fireEvent.change(couleurs()!, { target: { value: 'multi' } })
+    const clip = projectStore.getState().project.program.tracks.flatMap((t) => t.lanes.flatMap((l) => l.clips)).find((c) => c.id === 'CT')!
+    expect(clip.params).toEqual({ hauteur: 3, couleurs: 'multi', mode: 'ensemble', auto: 1 })
   })
 
   it('« Tir » on a mixed group: the union of the settings, Hauteur covering every kind', () => {

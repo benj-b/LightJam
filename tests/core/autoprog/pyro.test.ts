@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { EnergyClass } from '@core/autoprog/energy'
+import { rankedEnergyClasses, type EnergyClass } from '@core/autoprog/energy'
 import { generateProgram } from '@core/autoprog/generate'
-import { pyroClips, pyroEnergyClasses, type PyroClipSpec } from '@core/autoprog/pyro'
+import { isAutoSalvo, pyroClips, type PyroClipSpec } from '@core/autoprog/pyro'
 import { EFFECTS } from '@core/effects/registry'
 import { isPyro, type PyroKind } from '@core/effects/pyro'
 import { buildKit } from '@core/fixtures/kits'
@@ -164,10 +164,14 @@ describe('special effects of the automatic lighting', () => {
     ])
   })
 
-  it('every shot of the table has its default settings and the « Ensemble » mode unless alternating', () => {
+  it('every shot of the table has its default settings, and the salvo the « auto » marker', () => {
     const [s, classes] = classedSong(ROCK_CLASSED, 'rock')
     for (const c of pyroClips(s, classes)) {
-      expect(Object.keys(c.params).sort()).toEqual(Object.keys(EFFECTS.tir.defaults).sort())
+      const keys = Object.keys(EFFECTS.tir.defaults)
+      expect(Object.keys(c.params).sort()).toEqual((c.kind === 'confettis' ? [...keys, 'auto'] : keys).sort())
+      expect(isAutoSalvo({ id: 'x', effectId: 'tir', start: c.start, length: c.length, params: c.params })).toBe(
+        c.kind === 'confettis'
+      )
       expect(c.params.hauteur).toBe(3)
       expect(c.params.couleurs).toBe('morceau')
     }
@@ -306,7 +310,7 @@ const ROCK_RANKED: Part[] = [
 describe('special effects in the generated program', () => {
   it('energy classes of the special effects rank the intro and the outro like the other sections', () => {
     const s = song(ROCK_RANKED, 'rock')
-    const classes = pyroEnergyClasses(s)
+    const classes = rankedEnergyClasses(s)
     expect(classes.s0).toBe('basse')
     expect(classes.s7).toBe('haute')
     expect(classes.s6).toBe('haute')

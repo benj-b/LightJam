@@ -483,7 +483,13 @@ export function generateProgram(project: Project): Program {
       if (!plan.pyro || !lane) continue
       for (const c of shots) {
         if (c.kind !== plan.pyro) continue
-        lane.clips.push({ id: newId(), effectId: 'tir', start: c.start, length: c.length, params: { ...c.params } })
+        lane.clips.push({
+          id: newId(),
+          effectId: 'tir',
+          start: c.start,
+          length: c.length,
+          params: { ...c.params }
+        })
       }
     }
   }

@@ -5,6 +5,9 @@ import { beatToSeconds, bpmAt, constantGrid, feltRatioAt } from '@core/time/beat
 import type { Clip, Member, Song } from '@core/model/types'
 import { lookFromId } from '@core/model/memberLook'
 import { suggestedMainColor } from '@core/autoprog/genres'
+import { generateProgram } from '@core/autoprog/generate'
+import { buildKit } from '@core/fixtures/kits'
+import type { Program, Project } from '@core/model/types'
 
 function makeSong(): Song {
   return {
@@ -790,5 +793,55 @@ describe('« Joue » choice kept when a section is cut (final review I1)', () =>
     expect(s.map((x) => x.id)).toEqual(['A', fresh, 'B', 'C'])
     expect(plays(st, 'm')).toEqual(['B'])
     expect(plays(st, 'n')).toEqual(['A'])
+  })
+})
+
+describe('projectStore section lights keep one confetti salvo', () => {
+  /** Pro kit; couplet 0-32, refrain 32-64, couplet 64-96, pont 96-128; rock; lights generated. */
+  function pyroStore() {
+    const p = createEmptyProject('t')
+    const kit = buildKit('pro', p.stage)
+    p.fixtures = kit.fixtures
+    p.groups = kit.groups
+    const kinds = ['couplet', 'refrain', 'couplet', 'pont'] as const
+    p.song = {
+      ...makeSong(),
+      genre: 'rock',
+      durationSec: 64,
+      grid: constantGrid(120, 64),
+      energyPerBeat: Array(128).fill(0.5),
+      sections: kinds.map((kind, i) => ({ id: `s${i}`, name: kind, kind, start: i * 32, end: i * 32 + 32, free: false }))
+    }
+    p.program = generateProgram(p)
+    return createProjectStore(p)
+  }
+  function salvoStarts(p: Project, prog: Program = p.program): number[] {
+    const cannon = p.fixtures.find((f) => f.typeId === 'confettis')!.id
+    return prog.tracks
+      .filter((t) => (t.target.kind === 'fixture' ? t.target.id === cannon : p.groups.find((g) => g.id === t.target.id)!.fixtureIds.includes(cannon)))
+      .flatMap((t) => t.lanes.filter((l) => l.param === 'tir').flatMap((l) => l.clips.map((c) => c.start)))
+      .sort((a, b) => a - b)
+  }
+
+  it('addSectionWithLights: a new last refrain takes the salvo, in one undo step', () => {
+    const st = pyroStore()
+    expect(salvoStarts(st.getState().project)).toEqual([32])
+    const p0 = st.getState().past.length
+    expect(st.getState().addSectionWithLights(96, 128, 'refrain')).not.toBeNull()
+    expect(salvoStarts(st.getState().project)).toEqual([96])
+    expect(st.getState().past.length - p0).toBe(1)
+    st.getState().undo()
+    expect(salvoStarts(st.getState().project)).toEqual([32])
+  })
+
+  it('« Régénérer cette section » after a kind change: one salvo, the regeneration one undo step', () => {
+    const st = pyroStore()
+    st.getState().setSectionKind('s3', 'refrain')
+    const p0 = st.getState().past.length
+    st.getState().regenerateSection('s3')
+    expect(salvoStarts(st.getState().project)).toEqual([96])
+    expect(st.getState().past.length - p0).toBe(1)
+    st.getState().undo()
+    expect(salvoStarts(st.getState().project)).toEqual([32])
   })
 })

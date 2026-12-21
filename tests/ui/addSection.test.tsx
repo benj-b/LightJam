@@ -7,6 +7,7 @@ import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { addSectionWithTempo } from '../../src/renderer/src/ui/timeline/sectionTempo'
 import { generateProgram } from '@core/autoprog/generate'
+import { isAutoSalvo } from '@core/autoprog/pyro'
 import { buildKit } from '@core/fixtures/kits'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
@@ -66,6 +67,20 @@ function clipsIn(prog: Program, from: number, to: number): Record<string, unknow
   }
   return out
 }
+
+/** The program without its generated confetti salvos. */
+function withoutSalvos(prog: Program): Program {
+  return {
+    tracks: prog.tracks.map((t) => ({
+      ...t,
+      lanes: t.lanes.map((l) => ({ ...l, clips: l.clips.filter((c) => !isAutoSalvo(c)) }))
+    }))
+  }
+}
+
+/** Starts of the generated confetti salvos. */
+const salvos = (prog: Program): number[] =>
+  prog.tracks.flatMap((t) => t.lanes.flatMap((l) => l.clips.filter(isAutoSalvo).map((c) => c.start)))
 
 const state = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
 const song = (): NonNullable<Project['song']> => state().project.song!
@@ -149,7 +164,10 @@ describe('« + Section »', () => {
     expect(clipsIn(prog, 16, 48)).toEqual(clipsIn(generateProgram(state().project), 16, 48))
     expect(clipsIn(prog, 16, 48)).not.toEqual(clipsIn(before.program, 16, 48))
     expect(clipsIn(prog, 0, 15)).toEqual(clipsIn(before.program, 0, 15))
-    expect(clipsIn(prog, 48, 98)).toEqual(clipsIn(before.program, 48, 98))
+    expect(clipsIn(withoutSalvos(prog), 48, 98)).toEqual(clipsIn(withoutSalvos(before.program), 48, 98))
+    // The new refrain touches the next one: the song's one salvo moves to the start of their run.
+    expect(salvos(before.program)).toEqual([48])
+    expect(salvos(prog)).toEqual([16])
     expect(state().past.length).toBe(past + 1)
     state().undo()
     expect(JSON.stringify(state().project)).toBe(JSON.stringify(before))

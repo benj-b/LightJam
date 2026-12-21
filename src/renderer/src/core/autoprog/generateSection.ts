@@ -1,5 +1,6 @@
 import type { Beat, Clip, Id, Lane, ParamId, Program, Project, Track } from '../model/types'
 import { blackoutStart, carve, generateProgram } from './generate'
+import { isAutoSalvo } from './pyro'
 import { GENRE_STYLES } from './styles'
 
 const EPS = 1e-6
@@ -69,7 +70,10 @@ const sameTarget = (a: Track, b: Track): boolean =>
  * replaced by what the full generation gives there; clips across its bounds are cut at the bound,
  * and everything outside is left as it is (the clips outside keep their order in the lane). A
  * track the full generation has and the program lacks (the douche of a silence, for instance) is
- * added with the clips of the range. Returns the new program; the project is not modified.
+ * added with the clips of the range. When the range gets the generated confetti salvo, the
+ * generated salvos outside it are removed from the confetti tracks (one salvo per song, even after
+ * the song's structure changed); hand-placed confetti clips stay. Returns the new program; the
+ * project is not modified.
  */
 export function generateSection(project: Project, sectionId: Id): Program {
   const range = sectionWriteRange(project, sectionId)
@@ -108,5 +112,38 @@ export function generateSection(project: Project, sectionId: Id): Program {
     const lanes = g.lanes.map((l) => ({ ...l, clips: inside(l.clips, laneRange(range, l.param)) }))
     if (lanes.some((l) => l.clips.length > 0)) tracks.push({ ...g, lanes })
   }
-  return { ...project.program, tracks }
+  const salvoInRange = full.tracks.some((t) =>
+    t.lanes.some(
+      (l) => l.param === 'tir' && l.clips.some((c) => isAutoSalvo(c) && within(c.start, range))
+    )
+  )
+  return {
+    ...project.program,
+    tracks: salvoInRange ? dropSalvosOutside(project, tracks, range) : tracks
+  }
+}
+
+const within = (beat: Beat, { start, end }: BeatRange): boolean =>
+  beat >= start - EPS && beat < end - EPS
+
+/** Removes the generated confetti salvos starting outside `range` from the confetti tracks. */
+function dropSalvosOutside(project: Project, tracks: Track[], range: BeatRange): Track[] {
+  const cannons = new Set(project.fixtures.filter((f) => f.typeId === 'confettis').map((f) => f.id))
+  return tracks.map((track) => {
+    const ids =
+      track.target.kind === 'fixture'
+        ? [track.target.id]
+        : (project.groups.find((g) => g.id === track.target.id)?.fixtureIds ?? [])
+    if (!ids.some((id) => cannons.has(id))) return track
+    const stale = (c: Clip): boolean => isAutoSalvo(c) && !within(c.start, range)
+    if (!track.lanes.some((l) => l.param === 'tir' && l.clips.some(stale))) return track
+    return {
+      ...track,
+      lanes: track.lanes.map((l) =>
+        l.param === 'tir' && l.clips.some(stale)
+          ? { ...l, clips: l.clips.filter((c) => !stale(c)) }
+          : l
+      )
+    }
+  })
 }
