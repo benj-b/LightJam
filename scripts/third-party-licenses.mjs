@@ -14,6 +14,7 @@ const ROOTS = [
   'zustand',
   'fflate',
   'fft.js',
+  'mediabunny',
   // Main process
   '@electron-toolkit/utils'
 ]

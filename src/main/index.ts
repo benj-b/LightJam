@@ -1,7 +1,8 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, screen } from 'electron'
-import { readFile, writeFile } from 'fs/promises'
+import { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } from 'electron'
+import { open, readFile, unlink, writeFile } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
+import { createExportSink } from './exportSink'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
@@ -9,6 +10,8 @@ import icon from '../../resources/icon.png?asset'
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'webm']
 
 const knownPaths = createPathGuard()
+/** Video files being exported: the renderer only holds their ids. */
+const exportSink = createExportSink({ open, unlink })
 let dirty = false
 let closeConfirmed = false
 
@@ -124,6 +127,41 @@ function registerIpc(): void {
     // Base name only: the .show zip entry must never contain a directory part.
     return { name: basename(path), bytes: new Uint8Array(await readFile(path)) }
   })
+  registerExportIpc()
+}
+
+/** A file name without the characters Windows refuses (control characters included). */
+function safeFileName(name: unknown): string {
+  const kept = [...(typeof name === 'string' ? name : '')]
+    .filter((ch) => ch >= ' ' && !'<>:"/\\|?*'.includes(ch))
+    .join('')
+    .trim()
+  return kept || 'Sans titre'
+}
+
+/** Video export: main chooses and owns the file; the renderer writes through its id. */
+function registerExportIpc(): void {
+  ipcMain.handle('export:choose-file', async (e, defaultName: unknown) => {
+    const win = senderWindow(e)
+    const options: Electron.SaveDialogOptions = {
+      defaultPath: `${safeFileName(defaultName)}.mp4`,
+      filters: [{ name: 'Vidéo MP4', extensions: ['mp4'] }]
+    }
+    const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (r.canceled || !r.filePath) return null
+    const id = await exportSink.open(r.filePath)
+    return { id, fileName: basename(r.filePath) }
+  })
+  // The sink validates the id, the position and the bytes, and rejects anything else.
+  ipcMain.handle('export:write', (_e, id: unknown, position: unknown, bytes: unknown) =>
+    exportSink.write(id, position, bytes)
+  )
+  ipcMain.handle('export:close', (_e, id: unknown) => exportSink.close(id))
+  ipcMain.handle('export:abort', (_e, id: unknown) => exportSink.abort(id))
+  ipcMain.handle('export:reveal', (_e, id: unknown) => {
+    const path = exportSink.closedPath(id)
+    if (path) shell.showItemInFolder(path)
+  })
 }
 
 function createWindow(): void {
@@ -155,6 +193,10 @@ function createWindow(): void {
       void askCloseWithoutRenderer(mainWindow)
     }, CLOSE_ACK_TIMEOUT_MS)
   })
+
+  // An export still running when the window goes away leaves no file behind.
+  mainWindow.on('closed', () => void exportSink.abortAll())
+  mainWindow.webContents.on('render-process-gone', () => void exportSink.abortAll())
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
@@ -204,7 +246,8 @@ app.whenReady().then(() => {
 // explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
-    app.quit()
+    // Quits once the partial export files (if any) are deleted.
+    void exportSink.abortAll().finally(() => app.quit())
   }
 })
 

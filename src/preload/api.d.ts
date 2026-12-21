@@ -19,6 +19,20 @@ declare global {
     confirmClose(): void
     /** Native « Enregistrer les modifications ? » dialog. */
     askSaveChanges(): Promise<'enregistrer' | 'ignorer' | 'annuler'>
+    /**
+     * Video export: the « Enregistrer » dialog (*.mp4, suggesting `<defaultName>.mp4`). Main
+     * creates the file and returns its handle id and base name; null if cancelled. The renderer
+     * never sees the path.
+     */
+    exportChooseFile(defaultName: string): Promise<{ id: number; fileName: string } | null>
+    /** Writes `bytes` at byte offset `position` of the export file. A failed write deletes it. */
+    exportWrite(id: number, position: number, bytes: Uint8Array): Promise<void>
+    /** Closes the finished export file, which is kept. */
+    exportClose(id: number): Promise<void>
+    /** Closes and deletes an unfinished export file; a no-op once closed. */
+    exportAbort(id: number): Promise<void>
+    /** Shows the closed export file in the system file manager. */
+    exportReveal(id: number): Promise<void>
   }
   interface Window {
     api: LightJamApi

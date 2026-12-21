@@ -1,0 +1,162 @@
+import {
+  AudioBufferSource,
+  CanvasSource,
+  Mp4OutputFormat,
+  Output,
+  Quality,
+  StreamTarget,
+  canEncodeAudio,
+  canEncodeVideo,
+  type StreamTargetChunk
+} from 'mediabunny'
+import { EXPORT_CHANNELS, EXPORT_SAMPLE_RATE } from './audioRange'
+
+export const ENCODE_UNSUPPORTED =
+  'Cette machine ne sait pas encoder une vidéo de cette taille. Essaie une résolution plus petite.'
+
+/** Size of the writes sent to main (the output is buffered into chunks this large). */
+const WRITE_CHUNK_BYTES = 4 * 1024 * 1024
+/** Audio is added in blocks this long, kept this far ahead of the video, so the tracks interleave. */
+const AUDIO_BLOCK_SEC = 1
+
+const quality = (): Quality => new Quality('high')
+
+/** null when H.264 at this size and frame rate, and AAC 48 kHz stereo, can be encoded; else the message. */
+export async function checkEncodable(
+  width: number,
+  height: number,
+  fps: number
+): Promise<string | null> {
+  try {
+    const [video, audio] = await Promise.all([
+      canEncodeVideo('avc', { width, height, frameRate: fps, quality: quality() }),
+      canEncodeAudio('aac', {
+        numberOfChannels: EXPORT_CHANNELS,
+        sampleRate: EXPORT_SAMPLE_RATE,
+        quality: quality()
+      })
+    ])
+    return video && audio ? null : ENCODE_UNSUPPORTED
+  } catch {
+    return ENCODE_UNSUPPORTED
+  }
+}
+
+export interface VideoEncoderOptions {
+  /** Canvas holding frame `i` when `addFrame(i)` is called. */
+  canvas: HTMLCanvasElement | OffscreenCanvas
+  width: number
+  height: number
+  fps: number
+  /** Audio of the exported range, starting at video time 0; null for a silent video. */
+  audio: AudioBuffer | null
+  /** Handle of the file opened by main (`exportChooseFile`). */
+  sinkId: number
+}
+
+export interface ExportEncoder {
+  /** Encodes the canvas as it is now, as frame `i` (time `i / fps`). */
+  addFrame(i: number): Promise<void>
+  /** Writes the end of the file and closes it. */
+  finish(): Promise<void>
+  /** Stops and deletes the file. A no-op once finished or cancelled. */
+  cancel(): Promise<void>
+}
+
+/** Copy of `frames` frames of `buffer` from frame `from`. */
+function audioSlice(buffer: AudioBuffer, from: number, frames: number): AudioBuffer {
+  const out = new AudioBuffer({
+    numberOfChannels: buffer.numberOfChannels,
+    length: frames,
+    sampleRate: buffer.sampleRate
+  })
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    out.copyToChannel(buffer.getChannelData(c).subarray(from, from + frames), c)
+  }
+  return out
+}
+
+/**
+ * MP4 encoder (H.264 + AAC) written to main as it goes. The MP4 is not fragmented: its index
+ * (`moov`) goes at the end, and the `mdat` header is patched at its position when finishing.
+ * Any failure deletes the file before rejecting.
+ */
+export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
+  const api = window.api
+  const writable = new WritableStream<StreamTargetChunk>({
+    write: (chunk) => api.exportWrite(o.sinkId, chunk.position, chunk.data)
+  })
+  const output = new Output({
+    format: new Mp4OutputFormat({ fastStart: false }),
+    target: new StreamTarget(writable, { chunked: true, chunkSize: WRITE_CHUNK_BYTES })
+  })
+  const video = new CanvasSource(o.canvas, { codec: 'avc', quality: quality() })
+  output.addVideoTrack(video, { frameRate: o.fps })
+  const audio = o.audio ? new AudioBufferSource({ codec: 'aac', quality: quality() }) : null
+  if (audio) output.addAudioTrack(audio)
+
+  let state: 'running' | 'finished' | 'cancelled' = 'running'
+  /** Audio frames already given to the encoder. */
+  let audioFed = 0
+  const started = output.start()
+  // Awaited by every step; a cancel before the first step must not leave it unhandled.
+  started.catch(() => undefined)
+
+  /** Adds the audio up to `untilSec` (clamped to the buffer), in blocks. */
+  async function feedAudio(untilSec: number): Promise<void> {
+    if (!audio || !o.audio) return
+    const buffer = o.audio
+    const until = Math.min(buffer.length, Math.ceil(untilSec * buffer.sampleRate))
+    const block = AUDIO_BLOCK_SEC * buffer.sampleRate
+    while (audioFed < until) {
+      const frames = Math.min(block, until - audioFed)
+      await audio.add(audioSlice(buffer, audioFed, frames))
+      audioFed += frames
+    }
+  }
+
+  async function abort(): Promise<void> {
+    if (state !== 'running') return
+    state = 'cancelled'
+    try {
+      await output.cancel()
+    } catch {
+      // Already failed: the file is deleted below all the same.
+    }
+    await api.exportAbort(o.sinkId)
+  }
+
+  /** Runs a step; on failure the file is deleted, then the error is passed on. */
+  async function step(run: () => Promise<void>): Promise<void> {
+    if (state !== 'running') throw new Error('Export terminé ou annulé')
+    try {
+      await run()
+    } catch (e) {
+      await abort()
+      throw e
+    }
+  }
+
+  return {
+    addFrame: (i) =>
+      step(async () => {
+        await started
+        const t = i / o.fps
+        await feedAudio(t + AUDIO_BLOCK_SEC)
+        await video.add(t, 1 / o.fps)
+      }),
+
+    finish: () =>
+      step(async () => {
+        await started
+        await feedAudio(Infinity)
+        video.close()
+        audio?.close()
+        await output.finalize()
+        await api.exportClose(o.sinkId)
+        state = 'finished'
+      }),
+
+    cancel: abort
+  }
+}

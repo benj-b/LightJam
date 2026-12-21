@@ -24,7 +24,8 @@
     "calibrate": "vitest run --config tools/calibrate/vitest.calibrate.config.ts"
   },
   "dependencies": {
-    "@electron-toolkit/utils": "^4.0.0"
+    "@electron-toolkit/utils": "^4.0.0",
+    "mediabunny": "^1.66.8"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.1",

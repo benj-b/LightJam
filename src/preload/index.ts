@@ -21,7 +21,12 @@ const api: LightJamApi = {
     }
   },
   confirmClose: () => ipcRenderer.send('app:confirm-close'),
-  askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes')
+  askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes'),
+  exportChooseFile: (defaultName) => ipcRenderer.invoke('export:choose-file', defaultName),
+  exportWrite: (id, position, bytes) => ipcRenderer.invoke('export:write', id, position, bytes),
+  exportClose: (id) => ipcRenderer.invoke('export:close', id),
+  exportAbort: (id) => ipcRenderer.invoke('export:abort', id),
+  exportReveal: (id) => ipcRenderer.invoke('export:reveal', id)
 }
 
 // Only the application API is exposed (context isolation is on, the preload is sandboxed).
