@@ -520,6 +520,7 @@
   text-shadow: 0 0 2px rgba(255, 255, 255, 0.5);
   pointer-events: none;
 }
+/* 6 px on a wide clip; ClipView narrows them to a quarter of the clip, none under 12 px. */
 .tl-clip-handle {
   position: absolute;
   top: 0;

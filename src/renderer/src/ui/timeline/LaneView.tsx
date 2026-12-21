@@ -114,7 +114,7 @@ export function LaneView({ track, param, lane }: Props): React.JSX.Element {
       onContextMenu={onContextMenu}
     >
       {lane?.clips.map((c) => (
-        <ClipView key={c.id} clip={c} />
+        <ClipView key={c.id} clip={c} trackId={track.id} param={param} />
       ))}
       {lane && <KeyframeLane keyframes={lane.keyframes} param={param} height={laneHeight} />}
     </div>

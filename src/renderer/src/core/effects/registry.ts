@@ -3,7 +3,10 @@ import type { Beat, Clip, EffectId, ParamId, ParamValue, RGB } from '../model/ty
 export interface EffectCtx {
   /** Beats elapsed since the clip start. */
   t: Beat
+  /** Clip length, in felt beats for a rhythmic effect (like `t`). */
   length: Beat
+  /** Clip length in grid beats, whatever the felt tempo. */
+  gridLength: Beat
   beatsPerBar: number
   /** Rank of the fixture in the targeted group (0 on a fixture's own track). */
   index: number
@@ -90,13 +93,14 @@ export const EFFECTS: Record<EffectId, EffectDef> = {
       return 1 - depth + depth * Math.exp(-4 * frac(c.t))
     }
   },
-  // 1 at the clip start, linear decay to 0 within one beat.
+  // 1 at the clip start, linear decay to 0: over one felt beat for a clip of 1 grid beat or
+  // more (as before, whatever the felt tempo), else over the clip's own felt length (1 for a
+  // zero length).
   flash: {
     id: 'flash', label: 'Flash', param: 'intensity', rhythmic: true,
     defaults: {},
-    // Decays over one beat, or over the clip itself when it is shorter (1 for a zero length).
     evaluate: (c) => {
-      const decay = Math.min(c.length, 1)
+      const decay = c.gridLength >= 1 ? 1 : c.length
       return decay > 0 ? Math.max(0, 1 - c.t / decay) : 1
     }
   },

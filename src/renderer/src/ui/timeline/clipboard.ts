@@ -1,5 +1,6 @@
-import type { Beat, Id, ParamId } from '@core/model/types'
+import type { Beat, Clip, Id, ParamId } from '@core/model/types'
 import { newId } from '@core/model/ids'
+import { AUTO_SALVO } from '@core/autoprog/pyro'
 import type { ProjectStore } from '../../store/projectStore'
 import type { ClipboardClip, UiStore } from '../../store/uiStore'
 
@@ -24,10 +25,19 @@ function selectedClips(project: ProjectStore, ui: UiStore): ClipboardClip[] {
   return out
 }
 
+/** The params of a copy: a copied generated salvo is hand-placed, so it loses the autoprog marker. */
+function copiedParams(clip: Clip): Clip['params'] {
+  if (!(AUTO_SALVO in clip.params)) return clip.params
+  const params = { ...clip.params }
+  delete params[AUTO_SALVO]
+  return params
+}
+
 /**
  * Adds a copy of each clip, `shift` beats later, with a new id, as one undo step; the copies
  * become the selection. Clips whose track no longer exists are skipped. Returns false, with
- * no undo entry, when nothing was added.
+ * no undo entry, when nothing was added. Every path (paste, « Coller ici », duplicate,
+ * Alt+drag) comes here, so no copy keeps the generated-salvo marker.
  */
 function addCopies(
   project: ProjectStore,
@@ -43,7 +53,8 @@ function addCopies(
     for (const { trackId, param, clip } of placed) {
       const id = newId()
       ids.push(id)
-      project.getState().addClip(trackId, param, { ...clip, id, start: clip.start + shift })
+      const copy = { ...clip, id, start: clip.start + shift, params: copiedParams(clip) }
+      project.getState().addClip(trackId, param, copy)
     }
   })
   ui.getState().select(ids.map((id) => ({ kind: 'clip' as const, id })))

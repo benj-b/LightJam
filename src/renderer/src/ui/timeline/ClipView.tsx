@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import type { Clip, RGB } from '@core/model/types'
+import type { Clip, Id, ParamId, RGB } from '@core/model/types'
 import { EFFECTS } from '@core/effects/registry'
 import { clipRect, dragClip, type ClipDragMode } from './geometry'
 import { startDrag, useTimeline, type MenuEntry } from './context'
 import { copySelectedClips, duplicateClipAt, duplicateSelectedClips, pasteClips } from './clipboard'
+import { deleteSelection } from './actions'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 import { clipColor, clipColorKeys, COLOR_LABELS, sameColor } from '../colorKeys'
@@ -50,6 +51,11 @@ function colorEntries(clip: Clip, clipboard: RGB | null): MenuEntry[] {
   return keys.length === 0 ? [] : [...copy, ...paste, 'separator']
 }
 
+/** Below this width (px) a clip has no resize handles: its body always moves (zoom in to resize). */
+const MIN_HANDLES_WIDTH = 12
+/** Handle width (px) on a wide clip; narrower clips get a quarter of their width. */
+const HANDLE_WIDTH = 6
+
 /** Where a dragged clip would land; `copy` when an Alt+drag leaves the original in place. */
 interface Preview {
   start: number
@@ -59,9 +65,19 @@ interface Preview {
 
 /**
  * A clip: drag to move, Alt+drag to move a copy, drag an edge to resize (snapped), click to
- * select. Right-click: copy, paste, duplicate, copy / paste its colours, delete.
+ * select. Right-click: copy, paste (right after the clip), duplicate, copy / paste its
+ * colours, delete (the whole selection when the clip is part of it).
  */
-export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
+export function ClipView({
+  clip,
+  trackId,
+  param
+}: {
+  clip: Clip
+  /** The lane the clip sits on: « Coller » pastes there when the copied clips fit it. */
+  trackId: Id
+  param: ParamId
+}): React.JSX.Element | null {
   const { view, width, snap, openMenu } = useTimeline()
   const selected = useUiStore((s) => s.selection.some((k) => k.kind === 'clip' && k.id === clip.id))
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -72,6 +88,9 @@ export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
   const ghost = preview?.copy ? clipRect(preview, view) : null
   const ghostShown = ghost !== null && ghost.x <= width && ghost.x + ghost.w >= 0
   if ((x > width || x + w < 0) && !ghostShown) return null
+  // Handles follow the stored clip, so a resize that shrinks it keeps the handle being dragged.
+  const storedWidth = clipRect(clip, view).w
+  const handleWidth = storedWidth < MIN_HANDLES_WIDTH ? 0 : Math.min(HANDLE_WIDTH, storedWidth / 4)
 
   const onPointerDown = (e: React.PointerEvent, mode: ClipDragMode): void => {
     if (e.button !== 0) return
@@ -114,12 +133,25 @@ export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
       {
         label: 'Coller',
         disabled: ui.clipClipboard.length === 0,
-        onSelect: () => pasteClips(projectStore, uiStore, clip.start)
+        // Right after the clip; on its lane when every copied clip has its param.
+        onSelect: () => {
+          const board = uiStore.getState().clipClipboard
+          const fits = board.length > 0 && board.every((c) => c.param === param)
+          const end = clip.start + clip.length
+          pasteClips(projectStore, uiStore, end, fits ? { trackId, param } : undefined)
+        }
       },
       { label: 'Dupliquer', onSelect: () => duplicateSelectedClips(projectStore, uiStore) },
       'separator',
       ...colorEntries(clip, ui.colorClipboard),
-      { label: 'Supprimer', onSelect: () => projectStore.getState().removeClip(clip.id) }
+      {
+        label: 'Supprimer',
+        // The menu kept the selection the clip is part of: delete all of it, like Suppr.
+        onSelect: () =>
+          selected
+            ? deleteSelection(projectStore, uiStore)
+            : projectStore.getState().removeClip(clip.id)
+      }
     ])
   }
 
@@ -139,16 +171,22 @@ export function ClipView({ clip }: { clip: Clip }): React.JSX.Element | null {
         onContextMenu={onContextMenu}
       >
         <span className="tl-clip-label">{label}</span>
-        <div
-          className="tl-clip-handle tl-clip-handle-start"
-          data-handle="start"
-          onPointerDown={(e) => onPointerDown(e, 'start')}
-        />
-        <div
-          className="tl-clip-handle tl-clip-handle-end"
-          data-handle="end"
-          onPointerDown={(e) => onPointerDown(e, 'end')}
-        />
+        {handleWidth > 0 && (
+          <>
+            <div
+              className="tl-clip-handle tl-clip-handle-start"
+              data-handle="start"
+              style={{ width: handleWidth }}
+              onPointerDown={(e) => onPointerDown(e, 'start')}
+            />
+            <div
+              className="tl-clip-handle tl-clip-handle-end"
+              data-handle="end"
+              style={{ width: handleWidth }}
+              onPointerDown={(e) => onPointerDown(e, 'end')}
+            />
+          </>
+        )}
       </div>
       {ghost && (
         <div

@@ -21,7 +21,7 @@ const NEW: [EffectId, string, string][] = [
 function ev(id: EffectId, over: Partial<EffectCtx> & { params?: EffectCtx['params'] } = {}) {
   const def = EFFECTS[id]
   return def.evaluate({
-    t: 0, length: 8, beatsPerBar: 4, index: 0, count: 4, kicksInClip: [],
+    t: 0, length: 8, gridLength: over.length ?? 8, beatsPerBar: 4, index: 0, count: 4, kicksInClip: [],
     ...over, params: { ...def.defaults, ...(over.params ?? {}) }
   })
 }

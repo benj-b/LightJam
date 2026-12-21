@@ -7,7 +7,7 @@ import { uiStore } from '../../../src/renderer/src/store/uiStore'
 import { getTransport } from '../../../src/renderer/src/audio/transport'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
-import type { Project } from '@core/model/types'
+import type { Lane, Project } from '@core/model/types'
 
 function testProject(): Project {
   const p = createEmptyProject('Test')
@@ -154,11 +154,12 @@ describe('Timeline', () => {
     expect(clips.map((c) => c.start)).toEqual([4, 20])
     expect(projectStore.getState().past).toHaveLength(1)
 
-    // « Coller » on a clip pastes at its start.
+    // « Coller » on a clip pastes right after it (final review M4): at its end, not under it.
     fireEvent.contextMenu(el(`[data-clip-id="${clips[1].id}"]`), { clientX: 24 * 21, clientY: 10 })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Coller' }))
     expect(projectStore.getState().project.program.tracks[0].lanes[0].clips.map((c) => c.start))
-      .toEqual([4, 20, 20])
+      .toEqual([4, 20, 24])
+    expect(projectStore.getState().past).toHaveLength(2)
   })
 
   it('« Coller ici » is disabled for clips of another param', () => {
@@ -447,5 +448,123 @@ describe('Timeline', () => {
     expect(block.textContent).toBe('Niveau')
     fireEvent.pointerDown(block, { button: 0, pointerId: 1 })
     expect(uiStore.getState().selection).toEqual([{ kind: 'clip', id: 'C1' }])
+  })
+})
+
+describe('Timeline: final review fixes', () => {
+  const lane = (track: number, param: string): Lane =>
+    projectStore.getState().project.program.tracks[track].lanes.find((l) => l.param === param)!
+
+  it('« Supprimer » on a clip of a multi-selection deletes the whole selection, one undo step (I2)', () => {
+    act(() => {
+      projectStore.getState().addClip('T1', 'intensity', { id: 'C2', effectId: 'flash', start: 10, length: 2, params: {} })
+      projectStore.getState().addClip('T1', 'intensity', { id: 'C3', effectId: 'flash', start: 30, length: 2, params: {} })
+    })
+    uiStore.getState().select([{ kind: 'clip', id: 'C1' }, { kind: 'clip', id: 'C2' }])
+    const past = projectStore.getState().past.length
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-clip-id="C2"]'), { clientX: 24 * 10.5, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Supprimer' }))
+    expect(lane(0, 'intensity').clips.map((c) => c.id)).toEqual(['C3'])
+    expect(uiStore.getState().selection).toEqual([])
+    expect(projectStore.getState().past).toHaveLength(past + 1)
+  })
+
+  it('« Supprimer » on a clip outside the selection deletes only that clip (I2)', () => {
+    act(() => projectStore.getState().addClip('T1', 'intensity', { id: 'C2', effectId: 'flash', start: 10, length: 2, params: {} }))
+    uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-clip-id="C2"]'), { clientX: 24 * 10.5, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Supprimer' }))
+    expect(lane(0, 'intensity').clips.map((c) => c.id)).toEqual(['C1'])
+  })
+
+  it('« Coller » on a clip of another track with the same param pastes on that lane, after the clip (M4)', () => {
+    act(() => {
+      projectStore.getState().addTrackFor({ kind: 'fixture', id: 'F1' })
+    })
+    const t2 = projectStore.getState().project.program.tracks[1].id
+    act(() => projectStore.getState().addClip(t2, 'intensity', { id: 'D1', effectId: 'flash', start: 30, length: 2, params: {} }))
+    uiStore.setState({
+      clipClipboard: [{ trackId: 'T1', param: 'intensity', clip: { id: 'C1', effectId: 'niveau', start: 4, length: 4, params: { level: 1 } } }]
+    })
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-clip-id="D1"]'), { clientX: 24 * 31, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coller' }))
+    expect(lane(0, 'intensity').clips.map((c) => c.id)).toEqual(['C1'])
+    expect(lane(1, 'intensity').clips.map((c) => [c.effectId, c.start, c.length]))
+      .toEqual([['flash', 30, 2], ['niveau', 32, 4]])
+  })
+
+  it('« Coller » on a clip of another param pastes on the copied lanes, after the clicked clip (M4)', () => {
+    act(() => projectStore.getState().addClip('T1', 'color', {
+      id: 'P1', effectId: 'couleur-fixe', start: 0, length: 2, params: { color: { r: 1, g: 0, b: 0 } }
+    }))
+    uiStore.setState({
+      clipClipboard: [{ trackId: 'T1', param: 'color', clip: { id: 'P1', effectId: 'couleur-fixe', start: 0, length: 2, params: { color: { r: 1, g: 0, b: 0 } } } }]
+    })
+    render(<Timeline />)
+    fireEvent.contextMenu(el('[data-clip-id="C1"]'), { clientX: 24 * 5, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coller' }))
+    expect(lane(0, 'intensity').clips.map((c) => c.id)).toEqual(['C1'])
+    expect(lane(0, 'color').clips.map((c) => c.start)).toEqual([0, 8])
+  })
+
+  it('a clip under 12 px has no handles: its body always moves, and Alt+drag copies it (M1)', () => {
+    act(() => projectStore.getState().addClip('T1', 'intensity', { id: 'C2', effectId: 'flash', start: 10, length: 0.25, params: {} }))
+    render(<Timeline />)
+    const tiny = el('[data-clip-id="C2"]')
+    expect(tiny.querySelectorAll('[data-handle]')).toHaveLength(0)
+    fireEvent.pointerDown(tiny, { clientX: 241, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(tiny, { clientX: 241 + 24 * 3, pointerId: 1 })
+    fireEvent.pointerUp(tiny, { clientX: 241 + 24 * 3, pointerId: 1 })
+    expect(clipOf('C2')).toMatchObject({ start: 13, length: 0.25 })
+
+    fireEvent.pointerDown(el('[data-clip-id="C2"]'), { clientX: 313, altKey: true, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(el('[data-clip-id="C2"]'), { clientX: 313 + 24 * 2, pointerId: 1 })
+    fireEvent.pointerUp(el('[data-clip-id="C2"]'), { clientX: 313 + 24 * 2, pointerId: 1 })
+    expect(lane(0, 'intensity').clips.map((c) => [c.start, c.length])).toEqual([[4, 4], [13, 0.25], [15, 0.25]])
+  })
+
+  it('handles shrink with the clip: at most a quarter of its width, 6 px on a wide clip (M1)', () => {
+    act(() => projectStore.getState().addClip('T1', 'intensity', { id: 'C2', effectId: 'flash', start: 10, length: 0.75, params: {} }))
+    render(<Timeline />)
+    const widths = (id: string): string[] =>
+      [...document.querySelectorAll(`[data-clip-id="${id}"] [data-handle]`)].map((h) => (h as HTMLElement).style.width)
+    expect(widths('C2')).toEqual(['4.5px', '4.5px']) // 18 px wide
+    expect(widths('C1')).toEqual(['6px', '6px']) // 96 px wide
+    // A clip of exactly 12 px keeps its handles (3 px each).
+    act(() => projectStore.getState().updateClip('C2', { length: 0.5 }))
+    expect(widths('C2')).toEqual(['3px', '3px'])
+  })
+
+  it('keyframe menu: « Copier / Coller la couleur » on a colour keyframe, one undo step (M5)', () => {
+    act(() => projectStore.getState().addKeyframe('T1', 'color', { id: 'KC', beat: 24, value: { r: 1, g: 0, b: 0 }, curve: 'linear' }))
+    uiStore.setState({ colorClipboard: null })
+    render(<Timeline />)
+
+    // An intensity keyframe has no colour entries.
+    fireEvent.contextMenu(el('[data-keyframe-id="K1"]'), { clientX: 24 * 20, clientY: 10 })
+    expect(screen.queryByRole('menuitem', { name: 'Copier la couleur' })).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    fireEvent.contextMenu(el('[data-keyframe-id="KC"]'), { clientX: 24 * 24, clientY: 10 })
+    expect((screen.getByRole('menuitem', { name: 'Coller la couleur' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copier la couleur' }))
+    expect(uiStore.getState().colorClipboard).toEqual({ r: 1, g: 0, b: 0 })
+
+    // Pasting the same colour changes nothing.
+    const past = projectStore.getState().past.length
+    fireEvent.contextMenu(el('[data-keyframe-id="KC"]'), { clientX: 24 * 24, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coller la couleur' }))
+    expect(projectStore.getState().past).toHaveLength(past)
+
+    act(() => uiStore.getState().setColorClipboard({ r: 0, g: 0, b: 1 }))
+    fireEvent.contextMenu(el('[data-keyframe-id="KC"]'), { clientX: 24 * 24, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coller la couleur' }))
+    expect(lane(0, 'color').keyframes[0]).toMatchObject({ id: 'KC', value: { r: 0, g: 0, b: 1 } })
+    expect(projectStore.getState().past).toHaveLength(past + 1)
+    projectStore.getState().undo()
+    expect(lane(0, 'color').keyframes[0].value).toEqual({ r: 1, g: 0, b: 0 })
   })
 })

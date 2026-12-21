@@ -9,6 +9,7 @@ import { createProjectStore, type ProjectStore } from '../../src/renderer/src/st
 import { createUiStore, type UiStore } from '../../src/renderer/src/store/uiStore'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Clip, Id, ParamId } from '@core/model/types'
+import { AUTO_SALVO, isAutoSalvo } from '@core/autoprog/pyro'
 
 /** A song, two tracks (A and B), and the stores to edit them. */
 function setup(): { st: ProjectStore; ui: UiStore; a: Id; b: Id } {
@@ -209,5 +210,58 @@ describe('clip clipboard', () => {
     const copy = lane.find((x) => x.clip.id !== 'c1')!
     expect(copy).toMatchObject({ trackId: a, param: 'intensity', clip: { start: 7, length: 1.5, params: { level: 0.5 } } })
     expect(selectedIds(ui)).toEqual([copy.clip.id])
+  })
+})
+
+describe('copies of a generated confetti salvo (final review I1)', () => {
+  /** A « Tir » salvo written by the automatic lighting on track A, selected. */
+  function salvo(): { st: ProjectStore; ui: UiStore; a: Id } {
+    const { st, ui, a } = setup()
+    st.getState().addClip(a, 'tir', {
+      id: 's1', effectId: 'tir', start: 4, length: 2,
+      params: { hauteur: 3, couleurs: 'morceau', mode: 'ensemble', [AUTO_SALVO]: 1 }
+    })
+    selectClips(ui, 's1')
+    return { st, ui, a }
+  }
+
+  /** The copies: every clip but the original, which keeps its marker. */
+  function copies(st: ProjectStore): Clip[] {
+    const all = allClips(st).map((x) => x.clip)
+    expect(isAutoSalvo(all.find((c) => c.id === 's1')!)).toBe(true)
+    const out = all.filter((c) => c.id !== 's1')
+    expect(out).toHaveLength(1)
+    for (const c of out) {
+      expect(isAutoSalvo(c)).toBe(false)
+      expect(AUTO_SALVO in c.params).toBe(false)
+      expect(c.params).toEqual({ hauteur: 3, couleurs: 'morceau', mode: 'ensemble' })
+    }
+    return out
+  }
+
+  it('Ctrl+V: the pasted salvo is hand-placed', () => {
+    const { st, ui } = salvo()
+    copySelectedClips(st, ui)
+    expect(pasteClips(st, ui, 20)).toBe(true)
+    expect(copies(st)[0].start).toBe(20)
+  })
+
+  it('« Coller ici »: the pasted salvo is hand-placed', () => {
+    const { st, ui, a } = salvo()
+    copySelectedClips(st, ui)
+    expect(pasteClips(st, ui, 12, { trackId: a, param: 'tir' })).toBe(true)
+    expect(copies(st)[0].start).toBe(12)
+  })
+
+  it('Ctrl+D: the duplicated salvo is hand-placed', () => {
+    const { st, ui } = salvo()
+    expect(duplicateSelectedClips(st, ui)).toBe(true)
+    expect(copies(st)[0].start).toBe(6)
+  })
+
+  it('Alt+drag: the copied salvo is hand-placed', () => {
+    const { st, ui } = salvo()
+    duplicateClipAt(st, ui, 's1', 9)
+    expect(copies(st)[0].start).toBe(9)
   })
 })
