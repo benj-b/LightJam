@@ -113,12 +113,18 @@ export function sanitizeLook(raw: unknown, id: string): MemberLook {
   }
 }
 
-/** A valid second instrument (different from `main`) or null. */
+/**
+ * A valid second instrument (different from `main`) or null. Its `sections` keep the string ids
+ * (deduplicated), `[]` when missing: the member then plays the main instrument everywhere.
+ */
 export function sanitizeSecond(raw: unknown, main: unknown): Member['second'] {
   const r = rec(raw)
   if (!isOne(SECOND_INSTRUMENTS, r.instrument) || r.instrument === main) return null
   if (r.side !== 'gauche' && r.side !== 'droite') return null
-  return { instrument: r.instrument, side: r.side }
+  const ids = Array.isArray(r.sections)
+    ? r.sections.filter((s): s is string => typeof s === 'string')
+    : []
+  return { instrument: r.instrument, side: r.side, sections: [...new Set(ids)] }
 }
 
 export function memberInstruments(m: Pick<Member, 'instrument' | 'second'>): Instrument[] {

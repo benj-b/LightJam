@@ -18,8 +18,8 @@ export type BassShape = 'precision' | 'thunderbird'
 export type Finish = 'sunburst' | 'noir' | 'blanc' | 'rouge' | 'naturel' | 'bleu'
 export interface MemberLook { body: BodyShape; hair: HairStyle; hairColor: HairColor; beard: Beard; skin: SkinTone; top: string; bottom: string; guitar: { shape: GuitarShape; finish: Finish }; bass: { shape: BassShape; finish: Finish } }
 export type SecondInstrument = 'guitare' | 'basse' | 'clavier'
-/** `sings`: « Chante aussi » (no effect when instrument is 'chant'). `second`: instrument placed beside the member, never equal to `instrument`. */
-export interface Member { id: Id; name: string; instrument: Instrument; position: Vec3; rotationY: number; sings: boolean; second: { instrument: SecondInstrument; side: 'gauche' | 'droite' } | null; look: MemberLook }
+/** `sings`: « Chante aussi » (no effect when instrument is 'chant'). `second`: instrument placed beside the member, never equal to `instrument`; `second.sections`: ids of the sections where the member plays it (the main instrument everywhere else; unknown ids are ignored). */
+export interface Member { id: Id; name: string; instrument: Instrument; position: Vec3; rotationY: number; sings: boolean; second: { instrument: SecondInstrument; side: 'gauche' | 'droite'; sections: Id[] } | null; look: MemberLook }
 export type FixtureTypeId = 'par-led' | 'wash-led' | 'lyre-wash' | 'lyre-spot' | 'lyre-beam' | 'strobe' | 'blinder' | 'barre-led'
 export type FixtureRole = 'face' | 'contre-jour' | 'mobile-wash' | 'mobile-spot' | 'mobile-beam' | 'strobe' | 'blinder' | 'decor'
 export type Mount = 'sol' | 'pont' | 'perche'

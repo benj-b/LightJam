@@ -22,6 +22,7 @@ import { EFFECTS } from '@core/effects/registry'
 import { MOODS } from '@core/analysis/mood'
 import { GENRES } from '@core/autoprog/genres'
 import { SECOND_INSTRUMENTS } from '@core/model/memberLook'
+import { playedInstrument } from '@core/anim/playing'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { angleChanged, wrapAngle } from '@core/stage/placement'
@@ -103,7 +104,14 @@ function InspectorBody({
       case 'section': {
         const s = project.song?.sections.find((x) => x.id === item.id)
         if (s && project.song)
-          return <SectionInspector key={s.id} section={s} song={project.song} />
+          return (
+            <SectionInspector
+              key={s.id}
+              section={s}
+              song={project.song}
+              members={project.members}
+            />
+          )
         break
       }
       case 'keyframe':
@@ -317,7 +325,15 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
         ]}
         onChange={(v) =>
           update({
-            second: v === 'aucun' ? null : { instrument: v, side: member.second?.side ?? 'gauche' }
+            // A new second instrument is played in no section; changing it keeps the sections.
+            second:
+              v === 'aucun'
+                ? null
+                : {
+                    instrument: v,
+                    side: member.second?.side ?? 'gauche',
+                    sections: member.second?.sections ?? []
+                  }
           })
         }
       />
@@ -330,7 +346,7 @@ function MemberInspector({ member }: { member: Member }): React.JSX.Element {
             ['droite', 'Droite']
           ]}
           onChange={(side) => {
-            if (side !== member.second!.side) update({ second: { instrument: member.second!.instrument, side } })
+            if (side !== member.second!.side) update({ second: { ...member.second!, side } })
           }}
         />
       )}
@@ -500,7 +516,15 @@ const DENOMINATORS: [string, string][] = [
   ['8', '8 (croche)']
 ]
 
-function SectionInspector({ section, song }: { section: Section; song: Song }): React.JSX.Element {
+function SectionInspector({
+  section,
+  song,
+  members
+}: {
+  section: Section
+  song: Song
+  members: Member[]
+}): React.JSX.Element {
   const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
   /** « Type de partie » changed since this section was selected and its lights not regenerated. */
   const [kindChanged, setKindChanged] = useState(false)
@@ -550,6 +574,7 @@ function SectionInspector({ section, song }: { section: Section; song: Song }): 
       >
         Régénérer cette section
       </button>
+      <SectionPlaysRows section={section} members={members} />
       {!section.free && <SectionTempoRow section={section} song={song} />}
       <h3 className="pn-heading">Métrique</h3>
       <NumberField
@@ -568,6 +593,45 @@ function SectionInspector({ section, song }: { section: Section; song: Song }): 
       />
       <p className="pn-hint">S&apos;applique à partir du début de cette section.</p>
     </div>
+  )
+}
+
+/** « Joue » in a section: main or second instrument, for each member who has a second one. */
+function SectionPlaysRows({
+  section,
+  members
+}: {
+  section: Section
+  members: Member[]
+}): React.JSX.Element | null {
+  const players = members.filter((m) => m.second !== null)
+  if (players.length === 0) return null
+  return (
+    <>
+      <h3 className="pn-heading">Musiciens</h3>
+      {players.map((m) => {
+        const second = m.second!
+        const plays = playedInstrument(m, section.id)
+        return (
+          <div key={m.id} role="group" aria-label={m.name} className="pn-form">
+            <span className="pn-dim">{m.name}</span>
+            <SelectField<Instrument>
+              label="Joue"
+              value={plays}
+              options={[
+                [m.instrument, INSTRUMENT_LABELS[m.instrument]],
+                [second.instrument, INSTRUMENT_LABELS[second.instrument]]
+              ]}
+              onChange={(v) =>
+                projectStore
+                  .getState()
+                  .setMemberPlaysSecond(m.id, section.id, v === second.instrument)
+              }
+            />
+          </div>
+        )
+      })}
+    </>
   )
 }
 

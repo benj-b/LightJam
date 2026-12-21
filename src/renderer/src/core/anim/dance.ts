@@ -4,6 +4,7 @@ import type {
   Instrument,
   Quality,
   Section,
+  SectionKind,
   Song,
   Stage,
   Vec3,
@@ -12,7 +13,7 @@ import type {
 import { VENUE_PRESETS, venueWidth } from '../model/defaults'
 import { MOODS } from '../analysis/mood'
 import { sectionEnergyClasses, type EnergyClass } from '../autoprog/energy'
-import { beatToSeconds } from '../time/beatGrid'
+import { beatsPerBarAt, beatToSeconds } from '../time/beatGrid'
 
 /**
  * Dance poses of the musicians and the crowd, as pure functions of the song position.
@@ -64,7 +65,7 @@ export function mulberry32(seed: number): () => number {
 }
 
 /** The (k+1)-th value of `mulberry32(seed)`, without allocating a generator. */
-function seededUnit(seed: number, k: number): number {
+export function seededUnit(seed: number, k: number): number {
   let t = (seed + Math.imul(k + 1, 0x6d2b79f5)) >>> 0
   t = Math.imul(t ^ (t >>> 15), t | 1)
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
@@ -271,14 +272,48 @@ export interface DanceContext {
   moodEnergy: number
   /** Song time in seconds (undefined without a song or with an unusable grid). */
   sec: number | undefined
+  /** Felt beat at the playhead (`feltBeat`); the beat itself without a song. */
+  felt: number
+  /** Section at the playhead, null outside every section (and without a song). */
+  sectionId: Id | null
+  sectionKind: SectionKind | null
+  /** Felt beats of the section's start and end (0 and Infinity outside every section). */
+  sectionFeltStart: number
+  sectionFeltEnd: number
+  /** Section ending where this one starts (in start order), null after a gap or for the first. */
+  prevSectionId: Id | null
+  /** Kind, energy class and free flag of `prevSectionId` (null, 'moyenne', false without one). */
+  prevSectionKind: SectionKind | null
+  prevEnergy: EnergyClass
+  prevFree: boolean
+  /**
+   * Felt beat of the start of `prevSectionId`, and the beats per bar in force at its end (0 and 4
+   * without one): enough to find where its last moves ended.
+   */
+  prevSectionFeltStart: number
+  prevBeatsPerBar: number
+  /**
+   * Section starting where this one ends (in start order), null before a gap, for the last one
+   * and outside every section; its kind, energy class and free flag (null, 'moyenne', false
+   * without one).
+   */
+  nextSectionId: Id | null
+  nextSectionKind: SectionKind | null
+  nextEnergy: EnergyClass
+  nextFree: boolean
+  /** Beats per bar of the meter in force (4 without a usable grid). */
+  beatsPerBar: number
+  /** Felt beats since the last kick at or before the playhead (`song.kicks`), Infinity before the first. */
+  sinceKick: number
 }
 
 /**
- * Energy class, free flag, mood energy and seconds at the playhead, for the per-frame loop.
- * The section classes are computed once per song object, the section lookup reuses the last
- * index (binary search on a jump), and a repeated (song, beat) returns the cached result, so
- * several consumers can query it in the same frame. Without a song: 'moyenne', not free,
- * mood energy 0.5. Outside every section: 'moyenne', not free.
+ * Energy class, free flag, mood energy, seconds, felt beat, section and last kick at the playhead,
+ * for the per-frame loop. The section classes and the feel markers are prepared once per song
+ * object; the section and kick lookups reuse the last index (binary search on a jump); a repeated
+ * (song, beat) returns the cached result, so several consumers can query it in the same frame.
+ * Nothing is allocated per call. Without a song: 'moyenne', not free, mood energy 0.5, felt =
+ * beat, no section, no kick. Outside every section: 'moyenne', not free, no section.
  */
 export class DanceContextTracker {
   private song: Song | null | undefined = undefined
@@ -286,11 +321,33 @@ export class DanceContextTracker {
   private classes: Record<Id, EnergyClass> = {}
   private sections: Section[] = []
   private index = -1
+  private kickIndex = -1
+  /** Feel markers in position order: beat, ratio, felt beat at the marker. */
+  private feelAt: number[] = []
+  private feelRatio: number[] = []
+  private feelFelt: number[] = []
   private readonly ctx: DanceContext = {
     energy: 'moyenne',
     free: false,
     moodEnergy: 0.5,
-    sec: undefined
+    sec: undefined,
+    felt: 0,
+    sectionId: null,
+    sectionKind: null,
+    sectionFeltStart: 0,
+    sectionFeltEnd: Infinity,
+    prevSectionId: null,
+    prevSectionKind: null,
+    prevEnergy: 'moyenne',
+    prevFree: false,
+    prevSectionFeltStart: 0,
+    prevBeatsPerBar: 4,
+    nextSectionId: null,
+    nextSectionKind: null,
+    nextEnergy: 'moyenne',
+    nextFree: false,
+    beatsPerBar: 4,
+    sinceKick: Infinity
   }
 
   /** The returned object is owned by the tracker and overwritten by the next call. */
@@ -301,6 +358,8 @@ export class DanceContextTracker {
       this.classes = song ? sectionEnergyClasses(song) : {}
       this.sections = song ? [...song.sections].sort((a, b) => a.start - b.start) : []
       this.index = -1
+      this.kickIndex = -1
+      this.prepareFeel(song)
     }
     this.beat = beat
     const c = this.ctx
@@ -309,6 +368,14 @@ export class DanceContextTracker {
       c.free = false
       c.moodEnergy = 0.5
       c.sec = undefined
+      c.felt = beat
+      c.sectionId = null
+      c.sectionKind = null
+      c.sectionFeltStart = 0
+      c.sectionFeltEnd = Infinity
+      this.setNeighbours(null, null, null)
+      c.beatsPerBar = 4
+      c.sinceKick = Infinity
       return c
     }
     const i = this.sectionIndex(beat)
@@ -317,10 +384,96 @@ export class DanceContextTracker {
     c.free = s ? s.free : false
     c.moodEnergy = MOODS[song.mood].crowdEnergy
     const g = song.grid
-    c.sec = g.beatTimes.length >= 2 && g.meters.length >= 1 ? beatToSeconds(g, beat) : undefined
+    const usable = g.beatTimes.length >= 2 && g.meters.length >= 1
+    c.sec = usable ? beatToSeconds(g, beat) : undefined
+    c.felt = this.feltOf(beat)
+    c.sectionId = s ? s.id : null
+    c.sectionKind = s ? s.kind : null
+    c.sectionFeltStart = s ? this.feltOf(s.start) : 0
+    c.sectionFeltEnd = s ? this.feltOf(s.end) : Infinity
+    const prev = i > 0 ? this.sections[i - 1] : null
+    const next = i >= 0 && i + 1 < this.sections.length ? this.sections[i + 1] : null
+    this.setNeighbours(
+      s && prev && prev.end >= s.start - 1e-9 ? prev : null,
+      s && next && next.start <= s.end + 1e-9 ? next : null,
+      usable ? g : null
+    )
+    c.beatsPerBar = usable ? beatsPerBarAt(g, beat) : 4
+    const k = this.kickAt(song.kicks, beat)
+    c.sinceKick = k >= 0 ? c.felt - this.feltOf(song.kicks[k]) : Infinity
     return c
   }
 
+  /** Previous / next contiguous sections (null: none); `grid` null without a usable grid. */
+  private setNeighbours(prev: Section | null, next: Section | null, grid: Song['grid'] | null): void {
+    const c = this.ctx
+    c.prevSectionId = prev ? prev.id : null
+    c.prevSectionKind = prev ? prev.kind : null
+    c.prevEnergy = prev ? (this.classes[prev.id] ?? 'moyenne') : 'moyenne'
+    c.prevFree = prev ? prev.free : false
+    c.prevSectionFeltStart = prev ? this.feltOf(prev.start) : 0
+    // The meter in force during its last beat (a meter change usually starts the next section).
+    c.prevBeatsPerBar = prev && grid ? beatsPerBarAt(grid, Math.max(prev.start, prev.end - 1)) : 4
+    c.nextSectionId = next ? next.id : null
+    c.nextSectionKind = next ? next.kind : null
+    c.nextEnergy = next ? (this.classes[next.id] ?? 'moyenne') : 'moyenne'
+    c.nextFree = next ? next.free : false
+  }
+
+  /** Same rules as `feltBeat`, prepared once per song so that the per-frame path allocates nothing. */
+  private prepareFeel(song: Song | null): void {
+    const markers = song
+      ? song.grid.tempoMarkers.filter((m) => m.kind === 'feel').sort((a, b) => a.atBeat - b.atBeat)
+      : []
+    this.feelAt = markers.map((m) => m.atBeat)
+    this.feelRatio = markers.map((m) => m.ratio)
+    this.feelFelt = []
+    for (let i = 0; i < markers.length; i++) {
+      this.feelFelt.push(
+        i === 0
+          ? markers[0].atBeat
+          : this.feelFelt[i - 1] +
+              (markers[i].atBeat - markers[i - 1].atBeat) * markers[i - 1].ratio
+      )
+    }
+  }
+
+  /** Felt beat: from the last feel marker strictly before `beat` (ratio 1 before the first). */
+  private feltOf(beat: Beat): number {
+    const at = this.feelAt
+    let i = at.length - 1
+    while (i >= 0 && at[i] >= beat) i--
+    return i < 0 ? beat : this.feelFelt[i] + (beat - at[i]) * this.feelRatio[i]
+  }
+
+  /** True when kick `j` is the last one at or before `beat`. */
+  private static isLastKick(kicks: Beat[], j: number, beat: Beat): boolean {
+    return (
+      j >= 0 &&
+      j < kicks.length &&
+      kicks[j] <= beat &&
+      (j + 1 >= kicks.length || kicks[j + 1] > beat)
+    )
+  }
+
+  /** Index of the last kick at or before `beat` (kicks sorted), or -1. */
+  private kickAt(kicks: Beat[], beat: Beat): number {
+    const k = this.kickIndex
+    if (DanceContextTracker.isLastKick(kicks, k, beat)) return k
+    if (DanceContextTracker.isLastKick(kicks, k + 1, beat)) return ++this.kickIndex
+    let lo = 0
+    let hi = kicks.length - 1
+    let found = -1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (kicks[mid] <= beat) {
+        found = mid
+        lo = mid + 1
+      } else hi = mid - 1
+    }
+    this.kickIndex = found
+    return found
+  }
   private contains(k: number, beat: Beat): boolean {
     const s = this.sections[k]
     return s !== undefined && s.start <= beat && beat < s.end

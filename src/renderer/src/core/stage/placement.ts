@@ -13,6 +13,11 @@ export function snap5cm(v: number): number {
   return Math.round(v * 20) / 20
 }
 
+/** Largest z allowed on the stage: FLOOR_FIXTURE_FRONT for a fixture, 0 (the stage edge) for a member. */
+export function stageFront(kind: 'member' | 'fixture'): number {
+  return kind === 'fixture' ? FLOOR_FIXTURE_FRONT : 0
+}
+
 /** Clamp x/z to the stage for the 2D plan rules (fixture: front up to FLOOR_FIXTURE_FRONT, member: 0). */
 export function clampToStage(
   kind: 'member' | 'fixture',
@@ -20,7 +25,7 @@ export function clampToStage(
   z: number,
   stage: Pick<Stage, 'width' | 'depth'>
 ): { x: number; z: number } {
-  const front = kind === 'fixture' ? FLOOR_FIXTURE_FRONT : 0
+  const front = stageFront(kind)
   return {
     x: clamp(x, -stage.width / 2, stage.width / 2),
     z: clamp(z, -stage.depth, front)

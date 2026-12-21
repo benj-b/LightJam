@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  micPlacement,
-  secondInstrumentPlacement
-} from '../../src/renderer/src/three/figure/memberProps'
+import { micPlacement } from '../../src/renderer/src/three/figure/memberProps'
+import { secondInstrumentPlacement } from '@core/stage/memberSpots'
 
 describe('secondInstrumentPlacement', () => {
   it("puts the instrument about 0.9 m on the musician's side (left = +x)", () => {

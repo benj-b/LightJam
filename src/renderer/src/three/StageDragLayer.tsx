@@ -5,9 +5,11 @@ import type { Vec3 } from '@core/model/types'
 import { angleChanged, rayPlaneHit } from '@core/stage/placement'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
-import { micPlacement, secondInstrumentPlacement } from './figure/memberProps'
+import { micPlacement } from './figure/memberProps'
+import { secondInstrumentPlacement } from '@core/stage/memberSpots'
 import {
   createDragController,
+  memberBodyName,
   rotationKnobName,
   stageObjectName,
   type DragPreview,
@@ -202,6 +204,14 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
         // Matrices of the last rendered frame: nothing is updated here.
         point.setFromMatrixPosition(obj.matrixWorld)
         if (kind === 'member') point.y += MEMBER_GRAB_HEIGHT
+        return toClient()
+      },
+      memberAnimatedPosition(memberId) {
+        // The moving body (roam, second instrument), at the same height as `screenPosition`.
+        const body = get().scene.getObjectByName(memberBodyName(memberId))
+        if (!body) return null
+        point.setFromMatrixPosition(body.matrixWorld)
+        point.y += MEMBER_GRAB_HEIGHT
         return toClient()
       },
       handlePosition(memberId) {

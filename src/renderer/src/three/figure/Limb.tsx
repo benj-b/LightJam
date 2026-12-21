@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Vec } from './memberProps'
+import type { Vec } from '@core/stage/memberSpots'
 
 /** Capsule between two points of the figure's local frame (limbs, ponytail, mic arms). */
 export function Limb({
