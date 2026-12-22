@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -124,7 +124,7 @@ test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-animations-'))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
@@ -218,7 +218,7 @@ test('« Joue » per section: the guitarist moves to the keyboard in that sectio
 
   // 6. Ctrl+Z gives « Guitare » back.
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(plays()).toHaveValue('guitare')
 })
 

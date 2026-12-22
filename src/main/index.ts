@@ -16,6 +16,7 @@ import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
 import { createExportActivity } from './exportActivity'
 import { createTimelineClipboard } from './timelineClipboard'
+import { macMenu } from './macMenu'
 import { createShareGuard, packSetlist, unpackSetlist } from './setlistFiles'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -361,25 +362,18 @@ app.whenReady().then(() => {
 
   // No application menu: its Reload / Force Reload would lose unsaved work. DevTools stay
   // available in development through the F12 shortcut of `optimizer.watchWindowShortcuts`.
-  Menu.setApplicationMenu(null)
+  // A Mac needs one, for the shortcuts of text fields and ⌘Q.
+  Menu.setApplicationMenu(
+    process.platform === 'darwin' ? Menu.buildFromTemplate(macMenu('LightJam')) : null
+  )
   registerIpc()
   createWindow()
-
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// On a Mac too: the project lives in the window, nothing is left once it is closed.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    // Quits once the partial export files (if any) are deleted.
-    void exportSink.abortAll().finally(() => app.quit())
-  }
+  // Quits once the partial export files (if any) are deleted.
+  void exportSink.abortAll().finally(() => app.quit())
 })
 
 // In this file you can include the rest of your app's specific main process

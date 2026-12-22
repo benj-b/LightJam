@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -15,7 +15,7 @@ test.beforeAll(async () => {
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-live-'))
   // Its own settings: the footswitches learned here must not replace the user's.
-  app = await electron.launch({ args: [mainEntry, `--user-data-dir=${path.join(tmpDir, 'data')}`] })
+  app = await launchApp([`--user-data-dir=${path.join(tmpDir, 'data')}`])
   page = await app.firstWindow()
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(String(e)))

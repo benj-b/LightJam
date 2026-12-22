@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { ALL_FORMATS, BufferSource, Input } from 'mediabunny'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -39,7 +39,7 @@ test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-export-'))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
@@ -207,7 +207,7 @@ test('« Mes plans »: a part framed with the mouse shows at once, and comes bac
   await still()
   await shoot('fin')
   // The drag, the wheel, the end: three undo steps.
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ControlOrMeta+z')
   await expect(parts.first()).toContainText('Auto')
   await parts.first().click()
   // The moving lights and the crowd may differ by a hair; the framing is the first one again.

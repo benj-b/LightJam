@@ -17,6 +17,19 @@ describe('the songs of a setlist file', () => {
     expect(paths(out)).toEqual([path.join(moved, 'shows', 'A.show'), at('..', 'B.show')])
   })
 
+  it('go from a system to the other, accents included', async () => {
+    const saved = JSON.parse(packSetlist(text({ path: at('shows', 'été', 'A.show') }), at('x.setlist')))
+    expect(saved.songs[0].relative).toBe('shows/été/A.show')
+    const here = at('shows', 'été', 'A.show')
+    const open = (relative: string, there = here): Promise<string> =>
+      unpackSetlist(text({ path: 'Z:\\vieux\\A.show', relative }), at('x.setlist'), createShareGuard(), async (p) => p === there)
+    // Written by the first version on Windows; by a Mac, which may take accents apart.
+    for (const r of ['shows/été/A.show', 'shows\\été\\A.show', 'shows/été/A.show'.normalize('NFD')])
+      expect(paths(await open(r)), r).toEqual([here])
+    const apart = here.normalize('NFD')
+    expect(paths(await open('shows/été/A.show', apart))).toEqual([apart])
+  })
+
   it('a damaged file is passed on as it is', async () => {
     const read = (t: string): Promise<string> => unpackSetlist(t, at('x.setlist'), createShareGuard(), async () => true)
     for (const bad of ['{', 'null', '{"songs":3}']) expect(await read(bad)).toBe(bad)

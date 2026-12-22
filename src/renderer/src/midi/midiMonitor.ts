@@ -5,6 +5,7 @@ import {
   type ClockMeter,
   type ClockReading
 } from '@core/midi/clockMeter'
+import { systemName } from '../ui/platform'
 import { describeMidi, parseMidi, toHex, type MidiMessage } from '@core/midi/messages'
 
 /** Lines kept (the oldest go first). */
@@ -304,7 +305,7 @@ export function createMidiMonitor({ request, timeOrigin }: Deps): MidiMonitor {
       return [
         head,
         '',
-        ...(status === 'indisponible' ? ["Windows n'a pas donné accès au MIDI"] : []),
+        ...(status === 'indisponible' ? [`${systemName()} n'a pas donné accès au MIDI`] : []),
         ...(about.length > 0 || status === 'indisponible'
           ? about
           : ['Aucun appareil MIDI détecté']),

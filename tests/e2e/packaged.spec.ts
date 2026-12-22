@@ -2,10 +2,11 @@ import { test, expect, _electron as electron } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 
-const exe = path.join(__dirname, '../../dist/win-unpacked/lightjam.exe')
+const exe = process.env.LIGHTJAM_APP ?? path.join(__dirname, '../../dist/win-unpacked/lightjam.exe')
+const resources = process.platform === 'darwin' ? '../Resources' : 'resources'
 
 test('the package carries the third-party licence notices', () => {
-  const notices = path.join(path.dirname(exe), 'resources', 'THIRD_PARTY_LICENSES.txt')
+  const notices = path.join(path.dirname(exe), resources, 'THIRD_PARTY_LICENSES.txt')
   test.skip(!fs.existsSync(exe), 'run "npm run build:win" first')
   const text = fs.readFileSync(notices, 'utf8')
   for (const lib of ['react@', 'three@', '@react-three/fiber@', 'zustand@', 'fflate@', 'fft.js@']) {

@@ -1,0 +1,76 @@
+# Builds the Mac installer, which cannot be made on Windows, and tries it on both kinds of Mac.
+# Starts on a tag `mac-…` only, since Mac minutes are the dearest. Publishes nothing: the
+# installer is a file of the run, and a release is made from it by hand.
+name: Installateur Mac
+
+on:
+  push:
+    tags: ['mac-*']
+
+permissions:
+  contents: read
+
+env:
+  LIGHTJAM_APP: /Applications/LightJam.app/Contents/MacOS/LightJam
+
+jobs:
+  installateur:
+    name: Fabriquer (puce Apple)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tests unitaires
+        run: npm test
+      - name: Fabriquer l'installateur
+        run: npm run build:mac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installateur
+          path: dist/*.pkg
+          if-no-files-found: error
+      - name: Installer
+        run: |
+          sudo installer -pkg dist/*.pkg -target /
+          codesign --verify --deep --strict --verbose=2 /Applications/LightJam.app
+          lipo -archs "$LIGHTJAM_APP"
+          du -sh dist/*.pkg /Applications/LightJam.app
+      - name: Tests de l'appli installée
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: images-apple
+          path: test-results
+          if-no-files-found: ignore
+
+  intel:
+    name: Essayer (Intel)
+    needs: installateur
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: installateur
+          path: dist
+      - run: sudo installer -pkg dist/*.pkg -target /
+      - run: npx electron-vite build
+      - run: npx playwright test systeme packaged window
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: images-intel
+          path: test-results
+          if-no-files-found: ignore

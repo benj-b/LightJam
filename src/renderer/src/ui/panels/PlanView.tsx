@@ -5,6 +5,7 @@ import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { startDrag } from '../timeline/context'
 import { INSTRUMENT_LABELS, memberTag } from './labels'
+import { keys } from '../platform'
 import { nextGroupName } from './placement'
 import { clampToStage, snap5cm } from '@core/stage/placement'
 import './panels.css'
@@ -168,14 +169,14 @@ export function PlanView(): React.JSX.Element {
           disabled={selectedFixtures.length < 2}
           title={
             selectedFixtures.length < 2
-              ? 'Sélectionne au moins deux appareils (Maj+clic)'
+              ? keys('Sélectionne au moins deux appareils (Maj+clic)')
               : undefined
           }
           onClick={groupSelection}
         >
           Grouper la sélection
         </button>
-        <span className="pn-hint">Glisse pour déplacer · Maj+clic pour sélectionner plusieurs</span>
+        <span className="pn-hint">{keys('Glisse pour déplacer · Maj+clic pour sélectionner plusieurs')}</span>
       </div>
       <svg
         ref={svgRef}

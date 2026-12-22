@@ -2,6 +2,7 @@ import type { BeatGrid, TempoMarker } from '@core/model/types'
 import { useState } from 'react'
 import { beatToX } from './geometry'
 import { startDrag, useTimeline, type MenuEntry } from './context'
+import { keys } from '../platform'
 import { formatRatio } from './tempoFix'
 import { projectStore } from '../../store/projectStore'
 import { bpmAt, snapBeat } from '@core/time/beatGrid'
@@ -93,7 +94,7 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
             data-dragging={drag?.id === t.id}
             data-busy={retracking}
             style={{ left: x }}
-            title={MARKER_HINT}
+            title={keys(MARKER_HINT)}
             onPointerDown={(e) => dragMarker(e, t)}
             onDoubleClick={(e) => {
               e.stopPropagation()

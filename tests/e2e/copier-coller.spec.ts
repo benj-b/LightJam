@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 /** Two running LightJam, sharing the real clipboard of the computer. */
 const apps: ElectronApplication[] = []
@@ -30,7 +30,7 @@ test.afterAll(async () => {
 async function openSong(kitName: string): Promise<Page> {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
-  const app = await electron.launch({ args: [mainEntry] })
+  const app = await launchApp()
   apps.push(app)
   if (apps.length === 1) userText = await app.evaluate(({ clipboard }) => clipboard.readText())
   const page = await app.firstWindow()
@@ -101,27 +101,27 @@ test('blocks and curve points go from one LightJam window to the other', async (
   await from.locator('.tl-kf-point').first().click({ button: 'right' })
   if (process.env.COPIER_SHOT) await a.screenshot({ path: process.env.COPIER_SHOT })
   await a.getByRole('menuitem', { name: 'Sélectionner toute la courbe' }).click()
-  await a.keyboard.press('Control+c')
+  await a.keyboard.press('ControlOrMeta+c')
 
   // Window B, another kit. Ctrl+V: on the PAR of this window, at the playhead.
   await switchTo(b)
-  await b.keyboard.press('Control+v')
+  await b.keyboard.press('ControlOrMeta+v')
   const par = await laneOf(b, 'PAR LED', 'intensity')
   await expect(par.locator('.tl-kf-point')).toHaveCount(3)
   await expect(par.locator('.tl-kf-point[data-selected="true"]')).toHaveCount(3)
-  await b.keyboard.press('Control+z')
+  await b.keyboard.press('ControlOrMeta+z')
   await expect(par.locator('.tl-kf-point')).toHaveCount(0)
 
   // A block for moving heads and one for the PAR: the small kit has no moving heads.
   const moves = (await laneOf(a, 'Lyres wash', 'movement')).locator('.tl-clip').first()
   await moves.click({ position: { x: 20, y: 5 } })
   const level = (await laneOf(a, 'PAR LED', 'color')).locator('.tl-clip').first()
-  await level.click({ position: { x: 20, y: 5 }, modifiers: ['Control'] })
-  await a.keyboard.press('Control+c')
+  await level.click({ position: { x: 20, y: 5 }, modifiers: ['ControlOrMeta'] })
+  await a.keyboard.press('ControlOrMeta+c')
   const colors = (await laneOf(b, 'PAR LED', 'color')).locator('.tl-clip')
   const before = await colors.count()
   await switchTo(b)
-  await b.keyboard.press('Control+v')
+  await b.keyboard.press('ControlOrMeta+v')
   await expect(colors).toHaveCount(before + 1)
   await expect(b.getByText("1 élément n'a pas été collé")).toBeVisible()
   if (process.env.COPIER_SHOT)
@@ -130,7 +130,7 @@ test('blocks and curve points go from one LightJam window to the other', async (
   // Text copied in another program: B still pastes the blocks.
   await apps[0].evaluate(({ clipboard }) => clipboard.writeText('bonjour'))
   await switchTo(b)
-  await b.keyboard.press('Control+v')
+  await b.keyboard.press('ControlOrMeta+v')
   await expect(colors).toHaveCount(before + 2)
 
   // The lighting of a whole section, from A to B.

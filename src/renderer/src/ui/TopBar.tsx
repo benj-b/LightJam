@@ -6,6 +6,7 @@ import { blockedBy, uiStore, useUiStore, type AppTab } from '../store/uiStore'
 import { getTransport } from '../audio/transport'
 import { toggleSectionLoop } from './timeline/actions'
 import { TAB_LABELS } from './tabs/tabLabels'
+import { keys } from './platform'
 import { fileLabel } from './windowTitle'
 import './shell.css'
 
@@ -145,7 +146,7 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
                 }}
               >
                 <span>{it.label}</span>
-                {it.shortcut && !inSetlist && <kbd aria-hidden="true">{it.shortcut}</kbd>}
+                {it.shortcut && !inSetlist && <kbd aria-hidden="true">{keys(it.shortcut)}</kbd>}
               </button>
             )
           )}
@@ -323,7 +324,7 @@ function History(): React.JSX.Element {
         type="button"
         className="tb-btn"
         aria-label="Annuler"
-        title="Annuler (Ctrl+Z)"
+        title={keys('Annuler (Ctrl+Z)')}
         disabled={!canUndo}
         onClick={() => projectStore.getState().undo()}
       >
@@ -333,7 +334,7 @@ function History(): React.JSX.Element {
         type="button"
         className="tb-btn"
         aria-label="Rétablir"
-        title="Rétablir (Ctrl+Y)"
+        title={keys('Rétablir (Ctrl+Y)')}
         disabled={!canRedo}
         onClick={() => projectStore.getState().redo()}
       >
