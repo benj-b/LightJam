@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
+import { stageInterlude, stageLight } from '../setlist/stageInterlude'
 import {
+  AUDIENCE_LIGHT_LEVEL,
   HOUSE_LIGHT,
   houseLightLevel,
   pickPoolBeams,
@@ -124,7 +126,9 @@ export function HouseLights({ registry }: { registry: BeamRegistry }): React.JSX
   const level = useRef(1)
 
   useFrame((_, delta) => {
-    const target = houseLightLevel(rigLevel(registry))
+    const own = houseLightLevel(rigLevel(registry))
+    const audience = stageInterlude()?.kind === 'public' ? stageLight().wait : 0
+    const target = own + (AUDIENCE_LIGHT_LEVEL - own) * audience
     level.current += (target - level.current) * (1 - Math.exp(-delta / HOUSE_FADE))
     if (hemi.current) hemi.current.intensity = HOUSE_LIGHT.hemisphere * level.current
     if (fill.current) fill.current.intensity = HOUSE_LIGHT.fill * level.current

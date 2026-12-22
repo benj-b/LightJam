@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newSetlistSong, parseSetlist, serializeSetlist, SetlistFileError } from '@core/setlist/setlist'
+import { newSetlistSong, parseSetlist, serializeSetlist, SetlistFileError, TRANSITION_KINDS } from '@core/setlist/setlist'
 import { compareRigs, rigSummary } from '@core/setlist/compat'
 import type { Fixture } from '@core/model/types'
 
@@ -12,6 +12,10 @@ describe('a .setlist file', () => {
     a.transition.sec = 8
     const songs = [a, newSetlistSong('C:\\Shows\\B.show'), newSetlistSong('C:\\Shows\\A.show')]
     expect(parseSetlist(serializeSetlist({ songs }))).toEqual({ songs })
+    for (const kind of TRANSITION_KINDS) {
+      const lit = [{ ...a, transition: { kind, sec: 9 } }]
+      expect(parseSetlist(serializeSetlist({ songs: lit })).songs).toEqual(lit)
+    }
     expect(songs[1]).toMatchObject({ title: 'B', transition: { kind: 'noir', sec: 4 } })
   })
 

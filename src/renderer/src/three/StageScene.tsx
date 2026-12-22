@@ -10,6 +10,7 @@ import { FixtureModel } from './FixtureModel'
 import { PyroLayer } from './pyro/PyroLayer'
 import { MemberFigure } from './MemberFigure'
 import { Crowd } from './Crowd'
+import { AudienceLights, Blackout } from './InterludeLayer'
 
 type Select = (id: string, additive: boolean) => void
 type Press = (id: string, e: ThreeEvent<PointerEvent>) => void
@@ -90,12 +91,14 @@ export function StageScene({
       ))}
       {/* After the fixtures so that they read their beams of the current frame. */}
       <PyroLayer fixtures={fixtures} quality={quality} stage={stage} registry={registry} />
+      <AudienceLights stage={stage} registry={registry} />
       <LightPool
         key={quality}
         registry={registry}
         lights={pool.lights}
         shadowCasters={pool.shadowCasters}
       />
+      <Blackout />
     </>
   )
 }

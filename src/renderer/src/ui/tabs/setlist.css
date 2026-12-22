@@ -113,19 +113,6 @@
 .setlist-stage {
   flex: 1;
 }
-/* Falls in FADE_MS (setlistRunner.ts), lifts faster: the light comes with the first beat. */
-.setlist-curtain {
-  position: absolute;
-  inset: 0;
-  background: #000;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s linear;
-}
-.setlist-curtain[data-dark='true'] {
-  opacity: 1;
-  transition-duration: 0.8s;
-}
 .pn.setlist-bar {
   flex-direction: row;
   align-items: center;

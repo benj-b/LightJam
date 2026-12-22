@@ -7,6 +7,7 @@ import { VENUE_PRESETS } from '@core/model/defaults'
 import {
   crowdCount,
   crowdLayout,
+  createRestingDance,
   hashSeed,
   mulberry32,
   seededUnit,
@@ -16,18 +17,22 @@ import {
   MAX_SURFERS,
   crowdField,
   crowdMove,
+  mixCrowdMove,
   newCrowdMove,
   newSurfer,
   surferAt,
   surferCount,
-  type CrowdField
+  type CrowdField,
+  type Surfer
 } from '@core/anim/crowdMoves'
 import { projectStore } from '../store/projectStore'
+import { interludeNow, stageLight } from '../setlist/stageInterlude'
 import { uiStore } from '../store/uiStore'
 import { MODEL_HEIGHT, personScale, pickClothing, pickHair, pickLegs } from './crowdLook'
 import { finishGlow, glowGeometry, glowMaterial, setGlow } from './crowdGlow'
 
 const CROWD_SEED = 0x5eed
+const NO_SURFERS: readonly Surfer[] = []
 
 // Person of MODEL_HEIGHT at scale 1, feet at the origin. The geometry is modelled facing +z;
 // each instance is then turned to face the stage (−z).
@@ -219,6 +224,9 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
 
   const scratch = useRef({
     move: newCrowdMove(),
+    rest: newCrowdMove(),
+    resting: createRestingDance(),
+    lastIdle: 0,
     surfers: Array.from({ length: MAX_SURFERS }, newSurfer),
     lights: 0,
     drawing: {
@@ -264,7 +272,9 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     const beat = uiStore.getState().playheadBeat
     const song = projectStore.getState().project.song
     const sc = scratch.current
-    if (beat === sc.lastBeat && song === sc.lastSong && layout === sc.lastLayout) return
+    const { idle } = stageLight()
+    const same = beat === sc.lastBeat && song === sc.lastSong && layout === sc.lastLayout
+    if (same && idle === 0 && sc.lastIdle === 0) return
     const lg = legsMesh.current
     const t = torsoMesh.current
     const h = head.current
@@ -274,20 +284,28 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     sc.lastBeat = beat
     sc.lastSong = song
     sc.lastLayout = layout
+    sc.lastIdle = idle
 
     const ctx = dance.at(song, beat)
-    const { move, surfers, drawing } = sc
+    const calm = idle > 0 ? sc.resting(interludeNow()) : null
+    const { move, rest, surfers, drawing } = sc
     drawing.torso = t
     drawing.head = h
     drawing.leftArm = la
     drawing.rightArm = ra
     const { root, local, world } = drawing
     const { field } = layout
-    for (let k = 0; k < surferCount(field.venue); k++) surferAt(field, k, ctx, surfers[k])
+    for (let k = 0; k < surferCount(field.venue); k++) {
+      surferAt(field, k, ctx, surfers[k])
+      // Put down where they are when the song ends.
+      surfers[k].tilt *= 1 - idle
+      surfers[k].y += (BODY_Y - surfers[k].y) * idle
+    }
 
     let lights = 0
     for (let i = 0; i < n; i++) {
       crowdMove(field, i, ctx, beat, surfers, move)
+      if (calm) mixCrowdMove(move, crowdMove(field, i, calm, 0, NO_SURFERS, rest), idle)
       sc.position.set(field.x[i] + move.dx, move.lift, field.z[i] + move.dz)
       sc.quaternion.setFromAxisAngle(Y_AXIS, field.yaw[i] + move.turn)
       sc.scale.setScalar(layout.scale[i])

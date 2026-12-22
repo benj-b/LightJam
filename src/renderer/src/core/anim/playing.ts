@@ -51,6 +51,37 @@ export function newPlayingPose(): PlayingPose {
   }
 }
 
+/**
+ * Share `k` of the hands of someone walking, `leg` being the swing of the left leg: each arm goes
+ * with the other leg. A strapped instrument keeps both hands, a microphone keeps its own.
+ */
+export function walkingHands(p: PlayingPose, k: number, leg: number): PlayingPose {
+  if (p.instrument === 'guitare' || p.instrument === 'basse') return p
+  const swing = 0.6 * Math.sin(leg)
+  for (let a = 0; a < 3; a++) {
+    const s = a === 2 ? swing : 0
+    if (!p.micInHand) p.left[a] = p.left[a] * (1 - k) + (REST.autre.left[a] - s) * k
+    p.right[a] = p.right[a] * (1 - k) + (REST.autre.right[a] + s) * k
+  }
+  return p
+}
+
+/**
+ * Share `k` of rest in a pose: hands back on the instrument, foot off the pedal. A microphone in
+ * the hand stays there, and hands on a keyboard stay on the keys (they hardly move).
+ */
+export function relaxHands(p: PlayingPose, k: number): PlayingPose {
+  if (k <= 0) return p
+  p.footDown *= 1 - k
+  if (p.instrument === 'clavier') return p
+  const rest = restOf(p.instrument)
+  for (let a = 0; a < 3; a++) {
+    if (!p.micInHand) p.left[a] = p.left[a] * (1 - k) + rest.left[a] * k
+    p.right[a] = p.right[a] * (1 - k) + rest.right[a] * k
+  }
+  return p
+}
+
 export interface PlayingInput {
   member: Pick<Member, 'id' | 'instrument' | 'second' | 'sings' | 'position' | 'rotationY'>
   ctx: Readonly<DanceContext>

@@ -145,7 +145,7 @@ function rest(o: CrowdMove): void {
 }
 
 /** `o` ← mix of `o` and `b` (share `k` of `b`). */
-function blend(o: CrowdMove, b: CrowdMove, k: number): void {
+export function mixCrowdMove(o: CrowdMove, b: Readonly<CrowdMove>, k: number): CrowdMove {
   const j = 1 - k
   o.dx = o.dx * j + b.dx * k
   o.dz = o.dz * j + b.dz * k
@@ -158,6 +158,7 @@ function blend(o: CrowdMove, b: CrowdMove, k: number): void {
   o.armL = o.armL * j + b.armL * k
   o.armR = o.armR * j + b.armR * k
   o.phone = o.phone * j + b.phone * k
+  return o
 }
 
 const frac = (v: number): number => v - Math.floor(v)
@@ -353,7 +354,7 @@ export function crowdMove(
       setMoment(c, beat, before, true)
       if (fromWall) wall(other, f, i, -WALL_CROSS, 1, now)
       else scene(other, f, i, before.crowd, now)
-      blend(out, other, 1 - k)
+      mixCrowdMove(out, other, 1 - k)
     }
   }
 
@@ -365,7 +366,7 @@ export function crowdMove(
       const run = left < WALL_RUN ? 1 - left / WALL_RUN : 0
       setMoment(c, beat, here, false)
       wall(other, f, i, 1 - (1 + WALL_CROSS) * run * run, run, now)
-      blend(out, other, open)
+      mixCrowdMove(out, other, open)
     }
   }
 

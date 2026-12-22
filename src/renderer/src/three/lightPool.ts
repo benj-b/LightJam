@@ -111,6 +111,8 @@ export function pickPoolBeams(
  * ACES tone mapping, an unlit rig still shows the stage deck at ~35-60/255 in Face view.
  * `minLevel` is the fraction kept when the rig is fully lit, so beams still pop.
  */
+/** Level of the house light while the audience is lit between two songs. */
+export const AUDIENCE_LIGHT_LEVEL = 1.4
 export const HOUSE_LIGHT = { hemisphere: 4.5, fill: 5.5, minLevel: 0.2 }
 
 /** Summed level of the visible beams (0 with no fixtures or a dark rig). */

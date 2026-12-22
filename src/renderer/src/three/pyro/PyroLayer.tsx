@@ -2,8 +2,9 @@ import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import type { Fixture, Quality, RGB, Stage } from '@core/model/types'
-import { isPyro, pyroShotsAt, type PyroKind, type PyroShot } from '@core/effects/pyro'
+import { isPyro, pyroShotsAfter, type PyroKind, type PyroShot } from '@core/effects/pyro'
 import { projectStore } from '../../store/projectStore'
+import { interludeNow, stageInterlude } from '../../setlist/stageInterlude'
 import { uiStore } from '../../store/uiStore'
 import { FLAME_LIGHTS, PYRO_PARTICLES } from '../quality'
 import { pickNearestLit, type BeamRegistry } from '../lightPool'
@@ -374,6 +375,8 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     if (!buffers) return
     const project = projectStore.getState().project
     const beat = uiStore.getState().playheadBeat
+    // What the last beat fired ends its course, until the next song has the stage.
+    const after = stageInterlude()?.changed === null ? interludeNow() : 0
     const sc = scratch.current
     if (sc.glow.length !== units.flammes.length) {
       // Only when flame units are added or removed, never per frame.
@@ -398,7 +401,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     const nf = counts.flammes
     for (let u = 0; u < units.flammes.length; u++) {
       const f = units.flammes[u]
-      pyroShotsAt(project, f.id, beat, shots)
+      pyroShotsAfter(project, f.id, beat, after, shots)
       let glow = 0
       let height = 0
       for (let s = Math.max(0, shots.length - MAX_SHOTS); s < shots.length; s++) {
@@ -423,7 +426,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     // Sparks: a streak along the velocity and a small glowing head.
     const ns = counts.etincelles
     for (const f of units.etincelles) {
-      pyroShotsAt(project, f.id, beat, shots)
+      pyroShotsAfter(project, f.id, beat, after, shots)
       for (let s = Math.max(0, shots.length - MAX_SHOTS); s < shots.length; s++) {
         for (let i = 0; i < ns; i++) {
           pyroParticle('etincelles', shots[s], i, ns, env, p)
@@ -451,7 +454,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     const nc = counts.co2
     const co2Mid = (PYRO_NOZZLE_Y.co2 + co2JetTop(env)) / 2
     for (const f of units.co2) {
-      pyroShotsAt(project, f.id, beat, shots)
+      pyroShotsAfter(project, f.id, beat, after, shots)
       if (shots.length === 0) continue
       // Sampled halfway up the jet (lower under a low rig).
       beamTint(registry, f.position.x, co2Mid, f.position.z, sc.tint)
@@ -473,7 +476,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     const mat = confetti.instanceMatrix.array as Float32Array
     const col = (confetti.instanceColor as THREE.InstancedBufferAttribute).array as Float32Array
     for (const f of units.confettis) {
-      pyroShotsAt(project, f.id, beat, shots)
+      pyroShotsAfter(project, f.id, beat, after, shots)
       for (let s = Math.max(0, shots.length - MAX_SHOTS); s < shots.length; s++) {
         for (let i = 0; i < nk; i++) {
           pyroParticle('confettis', shots[s], i, nk, env, p)

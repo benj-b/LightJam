@@ -6,6 +6,7 @@ import { createProjectStore, type ProjectStore } from '../../src/renderer/src/st
 import { createSetlistStore, type SetlistStore } from '../../src/renderer/src/store/setlistStore'
 import { createUiStore, type UiStore } from '../../src/renderer/src/store/uiStore'
 import { createSetlistRunner, type SetlistRunner } from '../../src/renderer/src/setlist/setlistRunner'
+import { interludeNow, stageInterlude, stageLight } from '../../src/renderer/src/setlist/stageInterlude'
 import type { ReadSong } from '../../src/renderer/src/setlist/readSong'
 import { showProject } from '../helpers/shows'
 
@@ -14,7 +15,7 @@ let ui: UiStore
 let setlist: SetlistStore
 let transport: Transport
 let runner: SetlistRunner
-let end: () => void
+let end: (atSec?: number) => void
 let played: (string | undefined)[]
 /** What each path gives, and how long its decoding takes. */
 let files: Record<string, { read: ReadSong; decodeMs: number }>
@@ -22,6 +23,11 @@ let readMs: number
 
 const title = (): string | undefined => project.getState().project.song?.title
 const view = (): ReturnType<SetlistRunner['view']['getState']> => runner.view.getState()
+/** The picture is dark, or going so. */
+const dark = (): boolean => {
+  const i = stageInterlude()
+  return i !== null && i.darkFrom !== null && i.start === null && (i.kind === 'noir' || i.changed === null)
+}
 const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -57,7 +63,10 @@ beforeEach(() => {
       ended = cb
     }
   }
-  end = () => ended()
+  end = (atSec) => {
+    sec = atSec ?? sec
+    ended()
+  }
   // The open project: a song with an edit that is not saved.
   project.getState().loadFrom(showProject({ title: 'Ouvert' }), { name: 'o.wav', bytes: new Uint8Array([9]) }, 'C:\\ouvert.show')
   project.getState().setStage({ haze: 0.9 })
@@ -83,18 +92,21 @@ describe('playing a setlist', () => {
     setlist.getState().setTransition(setlist.getState().songs[0].id, { sec: 6 })
     runner.start()
     expect(ui.getState().setlist).toBe(true)
-    expect(view()).toMatchObject({ phase: 'noir', index: 0, curtain: true })
+    expect(view()).toMatchObject({ phase: 'entracte', index: 0 })
+    expect(dark()).toBe(true)
     // Nothing changes on stage before the light is out.
     await pass(700)
     expect(title()).toBe('Ouvert')
     await pass(400)
-    expect(view()).toMatchObject({ phase: 'joue', index: 0, curtain: false })
+    expect(view()).toMatchObject({ phase: 'joue', index: 0 })
+    expect(dark()).toBe(false)
     expect([played, ui.getState().playheadBeat, ui.getState().loop]).toEqual([['A'], 0, null])
     expect(project.getState()).toMatchObject({ dirty: true, filePath: 'C:\\ouvert.show', past: [], future: [] })
     expect(project.getState().project.ui.quality).toBe(before.project.ui.quality)
 
     end()
-    expect(view()).toMatchObject({ phase: 'noir', index: 1, curtain: true })
+    expect(view()).toMatchObject({ phase: 'entracte', index: 1 })
+    expect(dark()).toBe(true)
     await pass(5900)
     expect(played).toEqual(['A'])
     await pass(200)
@@ -102,9 +114,10 @@ describe('playing a setlist', () => {
     end()
     await pass(4100)
     end()
-    expect(view()).toMatchObject({ phase: 'fin', index: 2, curtain: true })
+    expect(view()).toMatchObject({ phase: 'fin', index: 2 })
+    expect(dark()).toBe(true)
     await pass(1000)
-    expect(view()).toMatchObject({ phase: 'arret', index: null, curtain: false, skipped: [] })
+    expect(view()).toMatchObject({ phase: 'arret', index: null, skipped: [] })
     const { project: p, audio, past, future, dirty, filePath } = before
     expect(project.getState()).toMatchObject({ audio, dirty, filePath })
     expect(project.getState().project).toBe(p)
@@ -120,7 +133,8 @@ describe('playing a setlist', () => {
     await pass(1100)
     end()
     await pass(8000)
-    expect(view()).toMatchObject({ phase: 'noir', curtain: true })
+    expect(view()).toMatchObject({ phase: 'entracte' })
+    expect(dark()).toBe(true)
     await pass(3000)
     expect(played).toEqual(['A', 'B'])
   })
@@ -176,7 +190,8 @@ describe('playing a setlist', () => {
     runner.stop()
     runner.start()
     await pass(20000)
-    expect(view()).toMatchObject({ phase: 'arret', curtain: false })
+    expect(view()).toMatchObject({ phase: 'arret' })
+    expect(dark()).toBe(false)
     expect(view().skipped).toHaveLength(3)
     expect(title()).toBe('Ouvert')
   })
@@ -213,5 +228,113 @@ describe('playing a setlist', () => {
     await pass(1100)
     const { songs, infos } = setlist.getState()
     expect(infos[songs[0].id]).toMatchObject({ status: 'ok', durationSec: 16 })
+  })
+})
+
+describe('a lit transition', () => {
+  const settle = async (kind: 'tamisee' | 'couleur' | 'public', sec = 6): Promise<void> => {
+    for (const s of setlist.getState().songs) setlist.getState().setTransition(s.id, { kind, sec })
+    runner.start()
+    await pass(1400)
+    expect(view().phase).toBe('joue')
+  }
+  const show = (path: string): ReturnType<typeof showProject> => (files[path].read as { project: ReturnType<typeof showProject> }).project
+  const place = (path: string, x: number): void => {
+    show(path).members = [{
+      id: 'lea', name: 'Léa', instrument: 'guitare', sings: false, second: null, rotationY: 0,
+      position: { x, y: 0, z: -3 }, look: {}
+    } as never]
+  }
+
+  it('holds from the end of a song to the first beat of the next, the same stage staying lit', async () => {
+    show('B').song!.mainColor = { r: 0, g: 1, b: 0 }
+    await settle('couleur')
+    expect(stageLight()).toEqual({ dark: 0, wait: 0, idle: 0 })
+    end()
+    expect(stageInterlude()).toMatchObject({ kind: 'couleur', darkFrom: null, start: null })
+    await pass(1000)
+    expect(title()).toBe('B')
+    expect(stageInterlude()).toMatchObject({ color: { r: 0, g: 1, b: 0 }, darkFrom: null })
+    expect(stageLight()).toEqual({ dark: 0, wait: 1, idle: 1 })
+    await pass(4900)
+    expect(played).toEqual(['A'])
+    await pass(150)
+    expect(played).toEqual(['A', 'B'])
+    await pass(300)
+    expect(stageLight()).toEqual({ dark: 0, wait: 0, idle: 0 })
+  })
+
+  it('changes the scene in a short black', async () => {
+    show('B').stage.width = 14
+    await settle('tamisee')
+    end()
+    let changedIn = 0
+    let was = title()
+    for (let ms = 0; ms < 1500; ms += 10) {
+      await pass(10)
+      if (title() !== was) changedIn = stageLight().dark
+      was = title()
+    }
+    expect(title()).toBe('B')
+    expect(changedIn).toBeCloseTo(1)
+    expect(stageLight()).toEqual({ dark: 0, wait: 1, idle: 1 })
+  })
+
+  it('has the musicians walk to their new place, there before the first beat', async () => {
+    place('A', -2)
+    place('B', 1)
+    await settle('public')
+    end()
+    await pass(1000)
+    const walk = stageInterlude()!.walks.get('lea')!
+    expect(walk.start.x).toBe(-2)
+    expect(walk.end.x).toBe(1)
+    expect(walk.from).toBeCloseTo(stageInterlude()!.changed!)
+    expect(walk.until).toBeLessThan(6)
+  })
+
+  it('holds the light while a long song loads, and starts as soon as it can', async () => {
+    song('B', 9000)
+    await settle('tamisee', 2)
+    end()
+    await pass(8000)
+    expect(stageLight()).toEqual({ dark: 0, wait: 1, idle: 1 })
+    expect(view().phase).toBe('entracte')
+    await pass(2500)
+    expect(played).toEqual(['A', 'B'])
+  })
+
+  it('goes dark after the last song, also when the last ones cannot be played', async () => {
+    delete files.C
+    await settle('tamisee', 3)
+    runner.next()
+    await pass(3100)
+    expect(played).toEqual(['A', 'B'])
+    end()
+    await pass(600)
+    expect(view().phase).toBe('fin')
+    expect(stageLight().dark).toBe(1)
+    await pass(1000)
+    expect([view().phase, stageInterlude()]).toEqual(['arret', null])
+  })
+
+  it('« suivant » twice keeps the light and the clock going', async () => {
+    await settle('tamisee')
+    runner.next()
+    await pass(1500)
+    const t = interludeNow()
+    runner.next()
+    expect(interludeNow()).toBeCloseTo(t)
+    expect(stageLight().wait).toBe(1)
+    await pass(6200)
+    expect(played).toEqual(['A', 'C'])
+  })
+
+  it('the band stays where the song left it when it ends', async () => {
+    await settle('tamisee')
+    end(16)
+    // 16 s at 120 BPM: the part ends at beat 32.
+    expect(ui.getState().playheadBeat).toBeLessThan(32)
+    expect(ui.getState().playheadBeat).toBeGreaterThan(31.9)
   })
 })

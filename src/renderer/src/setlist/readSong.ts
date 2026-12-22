@@ -47,6 +47,12 @@ export function publishSong(
 ): void {
   const { setInfo } = setlist.getState()
   if (read.status !== 'ok') return setInfo(id, path, read)
-  const { song, fixtures } = read.project
-  setInfo(id, path, { status: 'ok', durationSec: song.durationSec, fixtures }, song.title.trim())
+  const { song, stage, fixtures, members } = read.project
+  const { durationSec, mainColor: color } = song
+  setInfo(
+    id,
+    path,
+    { status: 'ok', durationSec, stage, fixtures, members, color },
+    song.title.trim()
+  )
 }

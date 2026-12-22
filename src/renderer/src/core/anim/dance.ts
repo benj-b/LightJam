@@ -515,3 +515,9 @@ export class DanceContextTracker {
     return found >= 0 && this.contains(found, beat) ? found : -1
   }
 }
+
+/** The context of a stage where nothing is played, `sec` seconds in: a slow sway, no section. */
+export function createRestingDance(): (sec: number) => Readonly<DanceContext> {
+  const tracker = new DanceContextTracker()
+  return (sec) => Object.assign(tracker.at(null, 0), { energy: 'basse', free: true, sec } as const)
+}

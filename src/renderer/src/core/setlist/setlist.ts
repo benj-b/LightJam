@@ -1,9 +1,13 @@
 import type { Id } from '../model/types'
 import { newId } from '../model/ids'
 
+/** Light between two songs: none, dim and warm, in the next song's colour, or on the audience. */
+export const TRANSITION_KINDS = ['noir', 'tamisee', 'couleur', 'public'] as const
+export type TransitionKind = (typeof TRANSITION_KINDS)[number]
+
 /** What happens between a song and the next one. */
 export interface Transition {
-  kind: 'noir'
+  kind: TransitionKind
   /** From the end of a song's sound to the start of the next one. */
   sec: number
 }
@@ -77,7 +81,8 @@ export function parseSetlist(text: string): Setlist {
     if (typeof s.id === 'string' && s.id && !ids.has(s.id)) song.id = s.id
     ids.add(song.id)
     if (typeof s.title === 'string' && s.title) song.title = s.title
-    const sec = isRecord(s.transition) ? s.transition.sec : null
+    const { kind, sec } = isRecord(s.transition) ? s.transition : {}
+    song.transition.kind = TRANSITION_KINDS.find((k) => k === kind) ?? 'noir'
     if (typeof sec === 'number' && Number.isFinite(sec))
       song.transition.sec = clampTransitionSec(sec)
     songs.push(song)

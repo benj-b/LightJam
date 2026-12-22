@@ -212,6 +212,26 @@ function clipShots(c: Ctx, clip: Clip, index: number, count: number): void {
 }
 
 /**
+ * Shots at `sec` seconds after the song stopped at `beat`: those already fired end their course,
+ * no other starts. Same `out` as `pyroShotsAt`.
+ */
+export function pyroShotsAfter(
+  project: Project,
+  fixtureId: Id,
+  beat: Beat,
+  sec: number,
+  out: PyroShot[]
+): PyroShot[] {
+  if (sec <= 0) return pyroShotsAt(project, fixtureId, beat, out)
+  const grid = project.song ? project.song.grid : null
+  pyroShotsAt(project, fixtureId, beatAt(grid, seconds(grid, beat) + sec), out)
+  let kept = 0
+  for (const shot of out) if (shot.since >= sec) out[kept++] = shot
+  out.length = kept
+  return out
+}
+
+/**
  * Shots of `fixtureId` visible at `beat` (firing or in their tail), oldest first, written into
  * `out` (cleared first). Reads the `tir` clips of the fixture's own tracks and of the tracks of
  * the groups containing it. The shot objects are recycled by the next call with the same `out`:

@@ -8,7 +8,9 @@ import { evaluateFixtureState } from '@core/effects/evaluate'
 import { isPyro, type PyroKind } from '@core/effects/pyro'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
+import { stageInterlude, stageLight } from '../setlist/stageInterlude'
 import { beamProps, createBeamProps } from './beamProps'
+import { mixWaiting } from './waitingLight'
 import { Beam, type BeamBounds, type BeamHandle } from './Beam'
 import { TRUSS_BOTTOM_OFFSET, backWallZ } from './venueLayout'
 import { TYPE_PRIORITY, createBeamSlot, type BeamRegistry } from './lightPool'
@@ -220,6 +222,8 @@ function LightFixture({
     const beat = uiStore.getState().playheadBeat
     const time = state.clock.elapsedTime
     const s = evaluateFixtureState(project, fixture.id, beat)
+    const interlude = stageInterlude()
+    if (interlude) mixWaiting(s, fixture, interlude, stageLight().wait)
     const sc = scratch.current
     const p = beamProps(s, type, time, sc.props)
 
