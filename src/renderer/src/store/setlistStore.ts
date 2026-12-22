@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
-import type { Fixture, Id } from '@core/model/types'
+import type { Fixture, Id, Member, RGB, Stage } from '@core/model/types'
 import {
   clampTransitionSec,
   newSetlistSong,
@@ -11,7 +11,15 @@ import {
 
 /** What was read of a song's file. */
 export type SongInfo =
-  | { status: 'ok'; durationSec: number; fixtures: Fixture[] }
+  | {
+      status: 'ok'
+      durationSec: number
+      stage: Stage
+      fixtures: Fixture[]
+      members: Member[]
+      /** Main colour of the song. */
+      color: RGB
+    }
   | { status: 'absent' | 'sans-morceau' }
   | { status: 'illisible'; message: string }
 

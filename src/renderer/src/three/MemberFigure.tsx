@@ -4,6 +4,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { Outlines } from '@react-three/drei'
 import type { Finish, Instrument, Member } from '@core/model/types'
 import {
+  createRestingDance,
   hashString,
   musicianPose,
   type DanceContextTracker,
@@ -13,12 +14,16 @@ import {
 import {
   newPlayingPose,
   playingPose,
+  relaxHands,
+  walkingHands,
   type PlayingInput,
   type PlayingPose,
   type V3
 } from '@core/anim/playing'
 import { solveElbow } from '@core/anim/arm'
 import { projectStore } from '../store/projectStore'
+import { walkAt } from '@core/setlist/walk'
+import { interludeNow, stageInterlude, stageLight } from '../setlist/stageInterlude'
 import { uiStore } from '../store/uiStore'
 import { SELECTION_COLOR } from './FixtureModel'
 import { sameMemberLook } from './sceneEquality'
@@ -72,6 +77,8 @@ const X_AXIS = new THREE.Vector3(1, 0, 0)
 const Z_AXIS = new THREE.Vector3(0, 0, 1)
 
 const noRaycast = (): void => {}
+/** What the band does between two songs (`musicianPose` input). */
+const resting = createRestingDance()
 
 /** Keyboard on its X stand, centred on the origin; the player stands on its -z side. */
 function KeyboardModel(): React.JSX.Element {
@@ -143,6 +150,7 @@ function placeHand(
 interface Scratch {
   input: MusicianPoseInput
   dance: Pose
+  rest: Pose
   bandLean: BandLean
   lean: Lean
   playIn: PlayingInput | null
@@ -162,12 +170,15 @@ interface Scratch {
   strapQuat: THREE.Quaternion
   bendQuat: THREE.Quaternion
   quat: THREE.Quaternion
+  /** Turn of a walking body, in the member's frame. */
+  turn: THREE.Quaternion
 }
 
 function newScratch(): Scratch {
   return {
     input: { beat: 0, energy: 'moyenne', free: false, instrument: 'autre', seed: 0 },
     dance: { lift: 0, sway: 0, armsUp: 0, headBob: 0 },
+    rest: { lift: 0, sway: 0, armsUp: 0, headBob: 0 },
     bandLean: { pitch: 0, bend: 0, lift: 1 },
     lean: { hip: 0, cs: 1, ss: 0, cb: 1, sb: 0 },
     playIn: null,
@@ -186,7 +197,8 @@ function newScratch(): Scratch {
     strapPos: new THREE.Vector3(),
     strapQuat: new THREE.Quaternion(),
     bendQuat: new THREE.Quaternion(),
-    quat: new THREE.Quaternion()
+    quat: new THREE.Quaternion(),
+    turn: new THREE.Quaternion()
   }
 }
 
@@ -256,6 +268,8 @@ function MemberFigureImpl({
   const armR = useArmRefs()
   const stickL = useRef<THREE.Group>(null)
   const stickR = useRef<THREE.Group>(null)
+  const legL = useRef<THREE.Group>(null)
+  const legR = useRef<THREE.Group>(null)
   const shinR = useRef<THREE.Mesh>(null)
   const footR = useRef<THREE.Group>(null)
   const pedalBoard = useRef<THREE.Group>(null)
@@ -310,9 +324,28 @@ function MemberFigureImpl({
     f.playIn.ctx = ctx
     f.playIn.stage = stage
     f.playIn.seed = seed
-    const play = playingPose(f.playIn, f.play)
+    const { idle } = stageLight()
+    const play = relaxHands(playingPose(f.playIn, f.play), idle)
     const played = play.instrument
-    if (drummer && play.atSecond >= 0.5 !== standing) setStanding(!standing)
+    const way = stageInterlude()?.walks.get(member.id)
+    const walk = way && interludeNow() < way.until ? walkAt(way, interludeNow()) : null
+    const upright = play.atSecond >= 0.5 || walk !== null
+    if (drummer && upright !== standing) setStanding(upright)
+    // Turn of the body in the member's frame, and swing of its legs.
+    let yaw = 0
+    let leg = 0
+    if (way && walk) {
+      const dx = walk.x - member.position.x
+      const dz = walk.z - member.position.z
+      const c = Math.cos(member.rotationY)
+      const s = Math.sin(member.rotationY)
+      play.offset.x = dx * c - dz * s
+      play.offset.z = dx * s + dz * c
+      yaw = walk.yaw - member.rotationY
+      leg = walk.leg
+      play.micInHand = way.mic
+      walkingHands(play, walk.moving, leg)
+    }
 
     // Dance on top (unchanged poses), for the instrument played now.
     const { input, dance: pose } = f
@@ -324,25 +357,45 @@ function MemberFigureImpl({
     input.sec = ctx.sec
     musicianPose(input, pose)
     // Headbang, on top of the usual nod.
-    const { pitch, bend, lift } = bandLean(ctx, played, mic !== null, pose.headBob, f.bandLean)
-    const liftY = pose.lift * lift * Math.min(LIFT_SCALE[played] ?? 1, mic ? SINGER_LIFT : 1)
+    const band = bandLean(ctx, played, mic !== null, pose.headBob, f.bandLean)
+    if (idle > 0) {
+      const calm = resting(interludeNow())
+      input.free = calm.free
+      input.sec = calm.sec
+      musicianPose(input, f.rest)
+      pose.lift *= 1 - idle
+      pose.sway += (f.rest.sway - pose.sway) * idle
+      band.pitch *= 1 - idle
+      band.bend *= 1 - idle
+    }
+    const { pitch, bend, lift } = band
+    // The hips come down as the legs part, so that the feet stay on the floor.
+    const liftY =
+      pose.lift * lift * Math.min(LIFT_SCALE[played] ?? 1, mic ? SINGER_LIFT : 1) +
+      (walk ? walk.y - member.position.y - hip * (1 - Math.cos(leg)) : 0)
     const body = bodyRef.current
     const upper = upperRef.current
     const head = headRef.current
-    if (body) body.position.set(play.offset.x, liftY, play.offset.z)
+    if (body) {
+      body.position.set(play.offset.x, liftY, play.offset.z)
+      body.rotation.y = yaw
+    }
+    if (legL.current) legL.current.rotation.x = -leg
+    if (legR.current) legR.current.rotation.x = leg
     // The upper body leans about the hips, so the feet stay planted.
     if (upper) upper.rotation.set(bend, 0, pose.sway)
     if (head) head.rotation.x = pitch
 
     // Arms, in the body group's frame.
     const lean = setLean(f.lean, hip, pose.sway, bend)
-    const onStand = played === 'batterie' || played === 'clavier'
+    const onStand = !walk && (played === 'batterie' || played === 'clavier')
+    f.turn.setFromAxisAngle(UP, yaw)
     leaned(f.shoulderL, shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, lean)
     leaned(f.shoulderR, -shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, lean)
     placeHand(
       f.handL,
       play.left,
-      onStand || (played === 'chant' && !play.micInHand),
+      onStand || (!walk && played === 'chant' && !play.micInHand),
       liftY,
       lean
     )
@@ -388,11 +441,12 @@ function MemberFigureImpl({
         leaned(f.mouth, m[0], m[1], m[2], lean)
         const h = f.handL
         f.vec.set(f.mouth[0] - h[0], f.mouth[1] - h[1], f.mouth[2] - h[2]).normalize()
-        micBody.quaternion.setFromUnitVectors(UP, f.vec)
+        micBody.quaternion.setFromUnitVectors(UP, f.vec).premultiply(f.turn)
         // Hand (body frame) → member frame.
         micBody.position
           .set(h[0], h[1], h[2])
           .addScaledVector(f.vec, MIC_GRIP)
+          .applyQuaternion(f.turn)
           .add(f.vec.set(play.offset.x, liftY, play.offset.z))
       } else {
         const p = singerMic.points.head
@@ -406,10 +460,14 @@ function MemberFigureImpl({
     const g2 = secondGuitar.current
     if (g1 || g2) {
       leaned(f.dir, STRAP[0], STRAP[1], STRAP[2], lean)
-      f.strapPos.set(f.dir[0] + play.offset.x, f.dir[1] + liftY, f.dir[2] + play.offset.z)
+      f.strapPos.set(f.dir[0], f.dir[1], f.dir[2]).applyQuaternion(f.turn)
+      f.strapPos.x += play.offset.x
+      f.strapPos.y += liftY
+      f.strapPos.z += play.offset.z
       f.strapQuat
         .setFromAxisAngle(Z_AXIS, STRAP_ROLL + pose.sway)
         .premultiply(f.bendQuat.setFromAxisAngle(X_AXIS, bend))
+        .premultiply(f.turn)
       const k = play.atSecond
       // A strapped main instrument goes onto the stand when a second guitar / bass is taken.
       if (g1) {
@@ -481,17 +539,22 @@ function MemberFigureImpl({
               )}
             </group>
           ) : (
-            <Limb
-              key={s}
-              from={[s * shape.legHalf, hip, 0]}
-              to={[s * 0.12, 0.08, 0.01]}
-              radius={0.075}
-              material={materials.bottom}
-              castShadow
-            />
+            // Turned about the hip while walking.
+            <group key={s} ref={s > 0 ? legL : legR} position={[0, hip, 0]}>
+              <Limb
+                from={[s * shape.legHalf, 0, 0]}
+                to={[s * 0.12, 0.08 - hip, 0.01]}
+                radius={0.075}
+                material={materials.bottom}
+                castShadow
+              />
+              <mesh position={[s * 0.12, 0.04 - hip, 0.06]} material={shoes} raycast={noRaycast}>
+                <boxGeometry args={[0.1, 0.08, 0.24]} />
+              </mesh>
+            </group>
           )
         )}
-        {seated ? (
+        {seated && (
           <>
             {/* Right shin and foot on the kick pedal (re-aimed every frame) */}
             <mesh ref={shinR} material={materials.bottom} castShadow>
@@ -510,17 +573,6 @@ function MemberFigureImpl({
               <boxGeometry args={[0.1, 0.08, 0.24]} />
             </mesh>
           </>
-        ) : (
-          [-1, 1].map((s) => (
-            <mesh
-              key={`shoe${s}`}
-              position={[s * 0.12, 0.04, 0.06]}
-              material={shoes}
-              raycast={noRaycast}
-            >
-              <boxGeometry args={[0.1, 0.08, 0.24]} />
-            </mesh>
-          ))
         )}
 
         {/* Upper body, leaning about the hips */}

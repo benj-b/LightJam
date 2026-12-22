@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
+import { stageInterlude, stageLight } from '../setlist/stageInterlude'
 import {
+  AUDIENCE_LIGHT_LEVEL,
   HOUSE_LIGHT,
   houseLightLevel,
   pickPoolBeams,
@@ -118,13 +120,22 @@ const HOUSE_FADE = 0.6
  * Dim house/work light (cool hemisphere and a faint fill from the audience). It keeps the stage,
  * decor and musicians readable when the rig is dark and dims as the show lights come up.
  */
-export function HouseLights({ registry }: { registry: BeamRegistry }): React.JSX.Element {
+export function HouseLights({
+  registry,
+  lamps
+}: {
+  registry: BeamRegistry
+  /** Real lights are drawn, those over the audience included. */
+  lamps: boolean
+}): React.JSX.Element {
   const hemi = useRef<THREE.HemisphereLight>(null)
   const fill = useRef<THREE.DirectionalLight>(null)
   const level = useRef(1)
 
   useFrame((_, delta) => {
-    const target = houseLightLevel(rigLevel(registry))
+    const own = houseLightLevel(rigLevel(registry))
+    const audience = stageInterlude()?.kind === 'public' ? stageLight().wait : 0
+    const target = own + (AUDIENCE_LIGHT_LEVEL[lamps ? 'lamps' : 'alone'] - own) * audience
     level.current += (target - level.current) * (1 - Math.exp(-delta / HOUSE_FADE))
     if (hemi.current) hemi.current.intensity = HOUSE_LIGHT.hemisphere * level.current
     if (fill.current) fill.current.intensity = HOUSE_LIGHT.fill * level.current

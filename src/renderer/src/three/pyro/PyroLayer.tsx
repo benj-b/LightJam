@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import type { Fixture, Quality, RGB, Stage } from '@core/model/types'
-import { isPyro, pyroShotsAt, type PyroKind, type PyroShot } from '@core/effects/pyro'
+import { isPyro, type PyroKind } from '@core/effects/pyro'
 import { projectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
 import { FLAME_LIGHTS, PYRO_PARTICLES } from '../quality'
@@ -15,6 +15,7 @@ import {
   PYRO_NOZZLE_Y,
   type PyroEnv
 } from './particles'
+import { createStageShots, stageShots } from './stageShots'
 import { noRaycast } from '../selection'
 
 /** Newest shots drawn per unit (overlapping tails of an « En alternance » clip). */
@@ -310,7 +311,7 @@ interface Props {
 
 /**
  * Every special effect of the stage: flames, sparks, CO₂ and confettis, computed each frame
- * from `pyroShotsAt` at the playhead (time since each shot, no state), into preallocated
+ * from `stageShots` at the playhead (time since each shot, no state), into preallocated
  * buffers. Flames also drive a few warm point lights.
  */
 function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX.Element | null {
@@ -355,7 +356,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
   const lights = useRef<(THREE.PointLight | null)[]>([])
 
   const scratch = useRef({
-    shots: [] as PyroShot[],
+    stageList: createStageShots(),
     particle: createPyroParticle(),
     env: { ceiling: 0, main: NO_SONG_COLOR } as PyroEnv,
     color: new THREE.Color(),
@@ -383,9 +384,11 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
       sc.zs = new Float32Array(n)
       sc.ys = new Float32Array(n)
     }
-    const { shots, particle: p, env } = sc
+    const { stageList, particle: p, env } = sc
+    const { shots } = stageList
     env.ceiling = stage.trussHeight - RIG_MARGIN
-    env.main = project.song ? project.song.mainColor : NO_SONG_COLOR
+    const main = project.song ? project.song.mainColor : NO_SONG_COLOR
+    env.main = main
     const { flames, sparks, sparkHeads, co2, confetti } = buffers
     flames.count = 0
     sparks.count = 0
@@ -398,7 +401,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     const nf = counts.flammes
     for (let u = 0; u < units.flammes.length; u++) {
       const f = units.flammes[u]
-      pyroShotsAt(project, f.id, beat, shots)
+      stageShots(project, beat, f.id, stageList)
       let glow = 0
       let height = 0
       for (let s = Math.max(0, shots.length - MAX_SHOTS); s < shots.length; s++) {
@@ -423,7 +426,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     // Sparks: a streak along the velocity and a small glowing head.
     const ns = counts.etincelles
     for (const f of units.etincelles) {
-      pyroShotsAt(project, f.id, beat, shots)
+      stageShots(project, beat, f.id, stageList)
       for (let s = Math.max(0, shots.length - MAX_SHOTS); s < shots.length; s++) {
         for (let i = 0; i < ns; i++) {
           pyroParticle('etincelles', shots[s], i, ns, env, p)
@@ -451,7 +454,7 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     const nc = counts.co2
     const co2Mid = (PYRO_NOZZLE_Y.co2 + co2JetTop(env)) / 2
     for (const f of units.co2) {
-      pyroShotsAt(project, f.id, beat, shots)
+      stageShots(project, beat, f.id, stageList)
       if (shots.length === 0) continue
       // Sampled halfway up the jet (lower under a low rig).
       beamTint(registry, f.position.x, co2Mid, f.position.z, sc.tint)
@@ -473,8 +476,10 @@ function PyroLayerImpl({ fixtures, quality, stage, registry }: Props): React.JSX
     const mat = confetti.instanceMatrix.array as Float32Array
     const col = (confetti.instanceColor as THREE.InstancedBufferAttribute).array as Float32Array
     for (const f of units.confettis) {
-      pyroShotsAt(project, f.id, beat, shots)
+      stageShots(project, beat, f.id, stageList)
       for (let s = Math.max(0, shots.length - MAX_SHOTS); s < shots.length; s++) {
+        // The papers keep the colour of the song that threw them.
+        env.main = s < stageList.old ? (stageList.oldMain ?? main) : main
         for (let i = 0; i < nk; i++) {
           pyroParticle('confettis', shots[s], i, nk, env, p)
           if (p.a <= 0) continue

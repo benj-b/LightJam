@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPyro, pyroClipSettings, PYRO_TAIL_SEC, pyroShotsAt, type PyroShot } from '@core/effects/pyro'
+import { isPyro, pyroClipSettings, PYRO_TAIL_SEC, pyroShotsAfter, pyroShotsAt, type PyroShot } from '@core/effects/pyro'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Clip, Fixture, FixtureTypeId, Project, Song, TempoMarker } from '@core/model/types'
@@ -236,5 +236,19 @@ describe('pyroClipSettings', () => {
 
   it('without any special effect on the track, every setting is shown', () => {
     expect(pyroClipSettings([])).toEqual({ keys: ['hauteur', 'couleurs', 'mode'], height: { min: 1, max: 4 } })
+  })
+})
+
+describe('pyroShotsAfter: once the song has stopped', () => {
+  const after = (p: Project, beat: number, sec: number): PyroShot[] => pyroShotsAfter(p, 'F', beat, sec, []).map((s) => ({ ...s }))
+
+  it('a shot ends its course, and no other one starts', () => {
+    const p = single('flammes', [tir('a', 4, 1), tir('b', 6, 1)])
+    const at = shots(p, 'F', 4.5)[0]
+    expect(after(p, 4.5, 0)).toEqual([at])
+    expect(after(p, 4.5, 0.3)[0].since).toBeCloseTo(at.since + 0.3)
+    // Beat 6 passes: « b » was still to come.
+    expect(after(p, 4.5, 0.8)).toEqual([])
+    expect(after(p, 4.5, 60)).toEqual([])
   })
 })

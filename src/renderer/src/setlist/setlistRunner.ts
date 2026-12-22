@@ -1,21 +1,21 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import type { SetlistSong } from '@core/setlist/setlist'
+import type { Project } from '@core/model/types'
+import { ARRIVE_SEC, DIP_SEC, dipFrom, OUT_SEC, type Interlude } from '@core/setlist/interlude'
+import { sceneChanges } from '@core/setlist/sceneChange'
+import type { SetlistSong, TransitionKind } from '@core/setlist/setlist'
+import { firstBeat, lastBeat, planWalks } from '@core/setlist/walk'
 import { getTransport, type Transport } from '../audio/transport'
 import { projectStore, type ProjectState, type ProjectStore } from '../store/projectStore'
 import { setlistStore, type SetlistStore } from '../store/setlistStore'
 import { setlistWaits, uiStore, type UiState, type UiStore } from '../store/uiStore'
-import { publishSong, readSong, type ReadSong } from './readSong'
-
-/** Time the picture takes to go dark (also the transition of the curtain in setlist.css). */
-export const FADE_MS = 800
+import { publishSong, readSong, SKIP_REASONS, type ReadSong } from './readSong'
+import { interludeNow, setInterlude, stageInterlude, stageLight } from './stageInterlude'
 
 export interface SetlistView {
-  /** `noir`: between two songs, the next one being loaded. `fin`: going dark after the last. */
-  phase: 'arret' | 'noir' | 'joue' | 'pause' | 'fin'
+  /** `entracte`: before a song, being loaded. `fin`: going dark after the last. */
+  phase: 'arret' | 'entracte' | 'joue' | 'pause' | 'fin'
   /** Song playing, about to, or the last one; null when stopped. */
   index: number | null
-  /** The picture is dark. */
-  curtain: boolean
   /** Songs passed over since the last start, and why. */
   skipped: string[]
 }
@@ -42,12 +42,6 @@ interface Deps {
 type Aside = Pick<ProjectState, 'project' | 'audio' | 'past' | 'future' | 'dirty' | 'filePath'> &
   Pick<UiState, 'playheadBeat' | 'loop'>
 
-const WHY = {
-  absent: 'fichier introuvable',
-  illisible: 'fichier illisible',
-  'sans-morceau': 'pas de morceau dans ce fichier'
-} as const
-
 /**
  * Plays the songs of the setlist one after the other. Each takes the place of the open project
  * in its store, without `loadFrom`: neither the tab, nor the file name, nor the unsaved mark are
@@ -63,13 +57,84 @@ export function createSetlistRunner({
   const view = createStore<SetlistView>()(() => ({
     phase: 'arret',
     index: null,
-    curtain: false,
     skipped: []
   }))
   let songs: SetlistSong[] = []
   let aside: Aside | null = null
   /** Renewed by each start, skip and stop: what an older one was waiting for is dropped. */
   let turn = 0
+
+  /** The stage as the last song played left it. */
+  let left: { project: Project; beat: number } | null = null
+
+  const change = (patch: Partial<Interlude>): void => {
+    const current = stageInterlude()
+    if (current) setInterlude({ ...current, ...patch })
+  }
+
+  /** The song on stage is over: the light and the musicians wait for the next one. */
+  const breakOff = (kind: TransitionKind, next: SetlistSong | undefined): void => {
+    const current = stageInterlude()
+    // Skipping a song before it starts: the same wait goes on.
+    if (current && current.start === null) return
+    const { project: shown } = project.getState()
+    const { playheadBeat, setPlayhead } = ui.getState()
+    const beat = shown.song ? Math.min(playheadBeat, lastBeat(shown.song)) : playheadBeat
+    if (beat !== playheadBeat) setPlayhead(beat)
+    left = { project: shown, beat }
+    const info = next && setlist.getState().infos[next.id]
+    const zero = performance.now()
+    setInterlude(
+      {
+        kind,
+        color: info?.status === 'ok' ? info.color : null,
+        darkFrom: kind === 'noir' ? 0 : null,
+        changed: null,
+        start: null,
+        walks: new Map(),
+        left
+      },
+      () => (performance.now() - zero) / 1000
+    )
+  }
+
+  /** Puts a song on stage: in the dark if that shows. False when another turn began meanwhile. */
+  const enter = async (
+    next: Project,
+    startSec: number,
+    dropped: () => boolean,
+    swap: () => void
+  ): Promise<boolean> => {
+    const plan = (at: number): ReturnType<typeof planWalks> =>
+      left ? planWalks(left, next, at, startSec - ARRIVE_SEC) : { walks: new Map(), jumps: false }
+    const noir = stageInterlude()?.kind === 'noir'
+    let ready = OUT_SEC
+    if (!noir) {
+      const now = interludeNow()
+      // A black already there (the song before was passed over) is not cut short.
+      const { dark } = stageLight()
+      const shows =
+        dark > 0 ||
+        sceneChanges(project.getState().project, next) ||
+        plan(Math.max(OUT_SEC, now)).jumps
+      const from = dipFrom(now, dark)
+      change({ darkFrom: shows ? from : null, changed: null })
+      if (shows) ready = Math.max(ready, from + DIP_SEC)
+    }
+    await until(performance.now() + (ready - interludeNow()) * 1000)
+    if (dropped()) return false
+    swap()
+    if (next.song) ui.getState().setPlayhead(firstBeat(next.song))
+    const changed = interludeNow()
+    const lit = stageInterlude()?.darkFrom === null
+    change({
+      ...(lit ? {} : { left: null }),
+      changed,
+      color: next.song?.mainColor ?? null,
+      walks: noir ? new Map() : plan(changed).walks
+    })
+    return true
+  }
 
   const until = (ms: number): Promise<void> =>
     new Promise((resolve) => setTimeout(resolve, Math.max(0, ms - performance.now())))
@@ -102,55 +167,58 @@ export function createSetlistRunner({
     ui.getState().setPlayhead(playheadBeat)
     ui.getState().setLoop(loop)
     ui.getState().setSetlist(false)
-    view.setState({ curtain: false })
+    setInterlude(null)
+    left = null
   }
 
-  /** Goes dark, then plays the first song from `index` that can be, not before `startMs`. */
+  /** Plays the first song from `index` that can be, not before `startMs`. */
   const playFrom = async (index: number, startMs: number): Promise<void> => {
     const mine = ++turn
     const dropped = (): boolean => mine !== turn
-    const dark = performance.now() + FADE_MS
-    view.setState({ curtain: true })
+    const startSec = interludeNow() + (startMs - performance.now()) / 1000
     for (let i = index; i < songs.length; i++) {
       const song = songs[i]
-      view.setState({ phase: 'noir', index: i })
+      view.setState({ phase: 'entracte', index: i })
       const unreadable = { status: 'illisible', message: 'Impossible de lire le fichier.' } as const
       const file = await read(song.path).catch(() => unreadable)
       if (dropped()) return
       publishSong(setlist, song, file)
       if (file.status !== 'ok') {
-        pass(song, WHY[file.status])
+        pass(song, SKIP_REASONS[file.status])
         continue
       }
-      await until(dark)
-      if (dropped()) return
       const quality = project.getState().project.ui.quality
-      project.setState({
-        project: { ...file.project, ui: { ...file.project.ui, quality } },
-        audio: file.audio,
-        past: [],
-        future: []
-      })
+      const next = { ...file.project, ui: { ...file.project.ui, quality } }
+      const swap = (): void =>
+        project.setState({ project: next, audio: file.audio, past: [], future: [] })
+      if (!(await enter(next, startSec, dropped, swap))) return
       const ready = await soundReady()
       if (dropped()) return
       if (!ready) {
-        pass(song, 'son illisible')
+        pass(song, SKIP_REASONS.muet)
         continue
       }
       await until(startMs)
       if (dropped()) return
       transport.play()
-      view.setState({ phase: 'joue', curtain: false })
+      change({ start: interludeNow() })
+      view.setState({ phase: 'joue' })
       return
     }
     view.setState({ phase: 'fin', index: songs.length - 1 })
-    await until(dark)
+    const lit = stageInterlude()?.kind !== 'noir'
+    if (lit) change({ darkFrom: dipFrom(interludeNow(), stageLight().dark), changed: null })
+    await until(performance.now() + (lit ? OUT_SEC : OUT_SEC - interludeNow()) * 1000)
     if (!dropped()) stop()
   }
 
   /** The song at `index` is over, or cut short: the next one after the time set. */
-  const goOn = (index: number): void =>
-    void playFrom(index + 1, performance.now() + songs[index].transition.sec * 1000)
+  const goOn = (index: number): void => {
+    const next = songs[index + 1]
+    const { kind, sec } = songs[index].transition
+    breakOff(next ? kind : 'noir', next)
+    void playFrom(index + 1, performance.now() + sec * 1000)
+  }
 
   ui.subscribe((s, prev) => {
     const { phase, index } = view.getState()
@@ -172,7 +240,9 @@ export function createSetlistRunner({
       u.clearSelection()
       u.setSetlist(true)
       view.setState({ skipped: [] })
-      void playFrom(index, performance.now() + FADE_MS)
+      setInterlude(null)
+      breakOff('noir', songs[index])
+      void playFrom(index, performance.now() + OUT_SEC * 1000)
     },
     togglePause() {
       const { phase } = view.getState()
@@ -187,7 +257,7 @@ export function createSetlistRunner({
     next() {
       const { index } = view.getState()
       if (index === null || index >= songs.length - 1) return
-      view.setState({ phase: 'noir' })
+      view.setState({ phase: 'entracte' })
       transport.pause()
       goOn(index)
     },

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStore } from 'zustand'
 import type { Id } from '@core/model/types'
 import { compareRigs, rigSummary, type RigDiff } from '@core/setlist/compat'
-import { TRANSITION_SEC, type SetlistSong } from '@core/setlist/setlist'
+import { TRANSITION_SEC, type SetlistSong, type TransitionKind } from '@core/setlist/setlist'
+import { moves } from '@core/setlist/walk'
 import { getTransport } from '../../audio/transport'
 import { keepScreenOn } from '../../live/keepScreenOn'
 import {
@@ -17,9 +18,11 @@ import { getSetlistRunner, type SetlistView } from '../../setlist/setlistRunner'
 import { useProjectStore } from '../../store/projectStore'
 import { setlistStore, useSetlistStore, type SongInfo } from '../../store/setlistStore'
 import { setlistWaits, uiStore, useUiStore } from '../../store/uiStore'
-import { NumberField } from '../panels/fields'
+import { NumberField, SelectField } from '../panels/fields'
 import { isEditableTarget, isModalOpen } from '../timeline/actions'
 import { fileLabel } from '../windowTitle'
+import { ConcertExport } from './ConcertExport'
+import { concertSeconds } from './concertSeconds'
 import { formatClock } from './renderFormat'
 import { StageSlot } from './StageSlot'
 import '../panels/panels.css'
@@ -36,17 +39,26 @@ const DIFF_LABELS: Record<RigDiff['kind'], string> = {
 
 const PHASE_LABELS: Record<SetlistView['phase'], string> = {
   arret: '',
-  noir: 'Va commencer',
+  entracte: 'Va commencer',
   joue: 'En cours',
   pause: 'En pause',
   fin: 'Fin du concert'
 }
+
+const TRANSITIONS: readonly (readonly [TransitionKind, string])[] = [
+  ['noir', 'Noir'],
+  ['tamisee', 'Lumière tamisée'],
+  ['couleur', 'Couleur du morceau suivant'],
+  ['public', 'Lumière sur le public']
+]
 
 /** The « Setlist » tab: the songs of a concert, played one after the other. */
 export function SetlistTab(): React.JSX.Element {
   const runner = getSetlistRunner()
   const view = useStore(runner.view)
   const running = useUiStore((s) => s.setlist)
+  const exporting = useUiStore((s) => s.exporting)
+  const [exportOpen, setExportOpen] = useState(false)
 
   useEffect(() => {
     if (uiStore.getState().playing) getTransport().pause()
@@ -71,12 +83,16 @@ export function SetlistTab(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || isModalOpen()) return
       if (isEditableTarget(e.target)) return
-      if (e.key === 'Escape') return runner.stop()
+      if (uiStore.getState().exporting) return
+      if (e.key === 'Escape') {
+        if (!uiStore.getState().setlist) setExportOpen(false)
+        return runner.stop()
+      }
       if (e.key !== ' ') return
       if (e.target instanceof Element && e.target.closest('button:not(:disabled)')) return
       e.preventDefault()
       if (uiStore.getState().setlist) runner.togglePause()
-      else runner.start()
+      else if (!exportOpen) runner.start()
     }
     window.addEventListener('click', onClick)
     window.addEventListener('keydown', onKey)
@@ -84,23 +100,26 @@ export function SetlistTab(): React.JSX.Element {
       window.removeEventListener('click', onClick)
       window.removeEventListener('keydown', onKey)
     }
-  }, [runner])
+  }, [runner, exportOpen])
 
   return (
     <div className="setlist-tab">
-      <SetlistPanel view={view} running={running} />
-      <div className="setlist-show">
-        <StageSlot showCameraButtons className="setlist-stage">
-          <div className="setlist-curtain" data-dark={view.curtain} aria-hidden="true" />
-        </StageSlot>
-        <Controls view={view} running={running} />
-      </div>
+      <SetlistPanel view={view} running={running || exporting} />
+      {exportOpen && !running ? (
+        <ConcertExport onClose={() => setExportOpen(false)} />
+      ) : (
+        <div className="setlist-show">
+          <StageSlot showCameraButtons className="setlist-stage" />
+          <Controls view={view} running={running} onExport={() => setExportOpen(true)} />
+        </div>
+      )}
     </div>
   )
 }
 
 interface PartProps {
   view: SetlistView
+  /** The setlist plays, or is being exported: it cannot change. */
   running: boolean
 }
 
@@ -119,16 +138,6 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
       })
     )
   }, [songs, infos, reference])
-
-  // The songs that cannot be played are passed over, with their time in the dark.
-  let total = 0
-  let gap = 0
-  for (const s of songs) {
-    const info = infos[s.id]
-    if (info?.status !== 'ok') continue
-    total += gap + info.durationSec
-    gap = s.transition.sec
-  }
 
   const files: [string, () => void, boolean][] = [
     ['Nouvelle', () => void newSetlist(report), false],
@@ -172,6 +181,10 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
               index={i}
               count={songs.length}
               info={infos[song.id]}
+              next={songs
+                .slice(i + 1)
+                .map((s) => infos[s.id])
+                .find((n) => n?.status === 'ok')}
               diffs={diffs.get(song.id) ?? []}
               stale={openPath !== null && openPath === song.path}
               current={view.index === i}
@@ -192,7 +205,8 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
       </div>
       {songs.length > 0 && (
         <p className="setlist-total pn-dim">
-          {songs.length} morceau{songs.length > 1 ? 'x' : ''}, {formatClock(total)} en tout
+          {songs.length} morceau{songs.length > 1 ? 'x' : ''},{' '}
+          {formatClock(concertSeconds(songs, infos))} en tout
         </p>
       )}
     </aside>
@@ -204,6 +218,8 @@ interface RowProps {
   index: number
   count: number
   info: SongInfo | undefined
+  /** The next song that can be played. */
+  next: SongInfo | undefined
   diffs: RigDiff[]
   /** The song is open in the app, with changes that are not saved. */
   stale: boolean
@@ -218,6 +234,7 @@ function SongRow({
   index,
   count,
   info,
+  next,
   diffs,
   stale,
   current,
@@ -297,8 +314,15 @@ function SongRow({
       )}
       {!last && (
         <div className="setlist-gap">
+          <SelectField
+            label={`Après ${title}`}
+            value={song.transition.kind}
+            options={TRANSITIONS}
+            disabled={running}
+            onChange={(kind) => setTransition(id, { kind })}
+          />
           <NumberField
-            label={`Noir après ${title} (secondes)`}
+            label="Durée (secondes)"
             value={song.transition.sec}
             min={TRANSITION_SEC.min}
             max={TRANSITION_SEC.max}
@@ -306,9 +330,34 @@ function SongRow({
             disabled={running}
             onCommit={(sec) => setTransition(id, { sec })}
           />
+          <Moves song={song} info={info} next={next} />
         </div>
       )}
     </li>
+  )
+}
+
+/** Who changes place before the next song. */
+function Moves({
+  song,
+  info,
+  next
+}: Pick<RowProps, 'song' | 'info' | 'next'>): React.JSX.Element | null {
+  const { transition } = song
+  const { names, seen } = useMemo(
+    () =>
+      info?.status === 'ok' && next?.status === 'ok'
+        ? moves(info, next, transition)
+        : { names: [], seen: true },
+    [info, next, transition]
+  )
+  if (names.length === 0) return null
+  const why = transition.kind === 'noir' ? ' (dans le noir)' : ' (trop court pour les voir marcher)'
+  return (
+    <p className="pn-dim">
+      {names.length > 1 ? 'Changent' : 'Change'} de place : {names.join(', ')}
+      {seen ? '' : why}
+    </p>
   )
 }
 
@@ -336,9 +385,13 @@ function Status({
 }
 
 /** Under the stage: what plays, what follows, and the buttons. */
-function Controls({ view, running }: PartProps): React.JSX.Element {
+function Controls({
+  view,
+  running,
+  onExport
+}: PartProps & { onExport(): void }): React.JSX.Element {
   const runner = getSetlistRunner()
-  const songs = useSetlistStore((s) => s.songs)
+  const { songs, infos } = useSetlistStore((s) => s)
   const waits = useUiStore(setlistWaits)
   const { phase, index, skipped } = view
   const song = index === null ? undefined : songs[index]
@@ -364,7 +417,7 @@ function Controls({ view, running }: PartProps): React.JSX.Element {
           <button
             type="button"
             className="pn-button"
-            disabled={phase === 'noir' || phase === 'fin'}
+            disabled={phase === 'entracte' || phase === 'fin'}
             onClick={runner.togglePause}
           >
             {phase === 'pause' ? 'Reprendre' : 'Pause'}
@@ -377,15 +430,26 @@ function Controls({ view, running }: PartProps): React.JSX.Element {
           </button>
         </>
       ) : (
-        <button
-          type="button"
-          className="pn-button setlist-start"
-          disabled={songs.length === 0 || waits !== null}
-          title={waits ?? undefined}
-          onClick={() => runner.start()}
-        >
-          Lancer
-        </button>
+        <>
+          <button
+            type="button"
+            className="pn-button"
+            disabled={waits !== null || !songs.some((s) => infos[s.id]?.status === 'ok')}
+            title={waits ?? undefined}
+            onClick={onExport}
+          >
+            Exporter le concert…
+          </button>
+          <button
+            type="button"
+            className="pn-button setlist-start"
+            disabled={songs.length === 0 || waits !== null}
+            title={waits ?? undefined}
+            onClick={() => runner.start()}
+          >
+            Lancer
+          </button>
+        </>
       )}
     </div>
   )

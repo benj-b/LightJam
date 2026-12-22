@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type * as THREE from 'three'
 import { Canvas, useThree } from '@react-three/fiber'
+import type { Project } from '@core/model/types'
 import { DanceContextTracker } from '@core/anim/dance'
 import { secondsToBeat } from '@core/time/beatGrid'
 import { projectStore, useProjectStore } from '../store/projectStore'
@@ -18,10 +19,15 @@ export interface ExportStageApi {
   canvas: HTMLCanvasElement
   /**
    * Renders the show at song time `t` (seconds), synchronously. Throws `GPU_RESET_ERROR` when
-   * the WebGL context is lost (three would skip the render without a word).
+   * the WebGL context is lost (three would skip the render without a word). `clock`: time in the
+   * video, when it is not that of the song (a concert): what moves by itself goes on with it.
    */
-  renderAt(t: number): void
+  renderAt(t: number, clock?: number): void
+  /** Resolves once the scene shows the stage, rig and band of `scene`, just put in the store. */
+  settled(scene: Scene): Promise<void>
 }
+
+type Scene = Pick<Project, 'stage' | 'fixtures' | 'members'>
 
 interface Props {
   /** Size of the rendered image, in pixels (the canvas has a pixel ratio of 1). */
@@ -40,6 +46,8 @@ const QUALITY = 'haute'
 const noSelect = (): void => {}
 
 interface DriverProps {
+  /** What this render of the scene shows. */
+  scene: Scene
   width: number
   height: number
   fps: number
@@ -54,13 +62,15 @@ interface DriverProps {
 function ExportDriver(props: DriverProps): null {
   const get = useThree((s) => s.get)
   const latest = useRef(props)
+  const waiting = useRef<(() => void)[]>([])
   useLayoutEffect(() => {
     latest.current = props
+    for (const look of waiting.current.splice(0)) look()
   })
 
   useEffect(() => {
     let alive = true
-    /** Time of the previous frame (null before the first one). */
+    /** Clock of the previous frame (null before the first one). */
     let previous: number | null = null
 
     /** One R3F tick at `t` with the given delta: runs every useFrame, then renders. */
@@ -73,7 +83,18 @@ function ExportDriver(props: DriverProps): null {
 
     const api: ExportStageApi = {
       canvas: get().gl.domElement,
-      renderAt(t) {
+      settled: (scene) =>
+        new Promise((resolve) => {
+          const look = (): void => {
+            const { stage, fixtures, members } = latest.current.scene
+            const same =
+              stage === scene.stage && fixtures === scene.fixtures && members === scene.members
+            if (same) resolve()
+            else waiting.current.push(look)
+          }
+          look()
+        }),
+      renderAt(t, clock = t) {
         if (!alive) return
         const { width, height, fps, camera } = latest.current
         const s = get()
@@ -95,8 +116,8 @@ function ExportDriver(props: DriverProps): null {
         // The floor reflection renders in a useFrame, before the renderer updates the camera.
         cam.updateMatrixWorld()
 
-        for (const delta of exportTicks(previous, t, fps)) tick(t, delta)
-        previous = t
+        for (const delta of exportTicks(previous, clock, fps)) tick(clock, delta)
+        previous = clock
       }
     }
     latest.current.onReady(api)
@@ -146,7 +167,14 @@ export function ExportStage({
           onSelectFixture={noSelect}
           onSelectMember={noSelect}
         />
-        <ExportDriver width={width} height={height} fps={fps} camera={camera} onReady={onReady} />
+        <ExportDriver
+          scene={{ stage, fixtures, members }}
+          width={width}
+          height={height}
+          fps={fps}
+          camera={camera}
+          onReady={onReady}
+        />
       </Canvas>
     </div>
   )

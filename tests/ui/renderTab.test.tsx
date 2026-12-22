@@ -67,6 +67,7 @@ vi.mock('../../src/renderer/src/export/encoder', () => ({
 }))
 
 vi.mock('../../src/renderer/src/export/renderVideo', () => ({
+  defaultDeps: {},
   renderVideo: vi.fn(
     (opts: RenderVideoOptions) =>
       new Promise<RenderResult>((resolve, reject) => {

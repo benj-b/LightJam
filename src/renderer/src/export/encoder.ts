@@ -45,6 +45,13 @@ export async function checkEncodable(
   }
 }
 
+/** Sound read block after block, in order. In audio frames, at `EXPORT_SAMPLE_RATE`. */
+export interface AudioFeed {
+  /** How many there are; may grow until the last one is read. */
+  frames(): number
+  read(from: number, count: number): AudioBuffer
+}
+
 export interface VideoEncoderOptions {
   /** Canvas holding frame `i` when `addFrame(i)` is called. */
   canvas: HTMLCanvasElement | OffscreenCanvas
@@ -52,7 +59,7 @@ export interface VideoEncoderOptions {
   height: number
   fps: number
   /** Audio of the exported range, starting at video time 0; null for a silent video. */
-  audio: AudioBuffer | null
+  audio: AudioBuffer | AudioFeed | null
   /** Handle of the file opened by main (`exportChooseFile`). */
   sinkId: number
 }
@@ -87,6 +94,11 @@ function audioSlice(buffer: AudioBuffer, from: number, frames: number): AudioBuf
   return out
 }
 
+const feedOf = (sound: AudioBuffer | AudioFeed): AudioFeed =>
+  'read' in sound
+    ? sound
+    : { frames: () => sound.length, read: (from, count) => audioSlice(sound, from, count) }
+
 /**
  * MP4 encoder (H.264 + AAC) written to main as it goes. The MP4 is not fragmented: its index
  * (`moov`) goes at the end, and the `mdat` header is patched at its position when finishing.
@@ -103,7 +115,8 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
   })
   const video = new CanvasSource(o.canvas, { codec: 'avc', quality: quality() })
   output.addVideoTrack(video, { frameRate: o.fps })
-  const audio = o.audio ? new AudioBufferSource({ codec: 'aac', quality: quality() }) : null
+  const sound = o.audio ? feedOf(o.audio) : null
+  const audio = sound ? new AudioBufferSource({ codec: 'aac', quality: quality() }) : null
   if (audio) output.addAudioTrack(audio)
 
   let state: 'running' | 'finishing' | 'finished' | 'cancelled' = 'running'
@@ -117,15 +130,14 @@ export function createVideoEncoder(o: VideoEncoderOptions): ExportEncoder {
   // Awaited by every step; a cancel before the first step must not leave it unhandled.
   started.catch(() => undefined)
 
-  /** Adds the audio up to `untilSec` (clamped to the buffer), in blocks. */
+  /** Adds the audio up to `untilSec` (clamped to what there is), in blocks. */
   async function feedAudio(untilSec: number): Promise<void> {
-    if (!audio || !o.audio) return
-    const buffer = o.audio
-    const until = Math.min(buffer.length, Math.ceil(untilSec * buffer.sampleRate))
-    const block = AUDIO_BLOCK_SEC * buffer.sampleRate
+    if (!audio || !sound) return
+    const until = Math.min(sound.frames(), Math.ceil(untilSec * EXPORT_SAMPLE_RATE))
+    const block = AUDIO_BLOCK_SEC * EXPORT_SAMPLE_RATE
     while (audioFed < until) {
       const frames = Math.min(block, until - audioFed)
-      await audio.add(audioSlice(buffer, audioFed, frames))
+      await audio.add(sound.read(audioFed, frames))
       audioFed += frames
     }
   }

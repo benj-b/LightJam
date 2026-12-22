@@ -107,13 +107,35 @@ describe('the Setlist tab', () => {
     fireEvent.dragOver(rows()[0], drop)
     fireEvent.drop(rows()[0], drop)
     expect(titles()).toEqual(['Alpha', 'Beta'])
-    const field = screen.getByLabelText('Noir après Alpha (secondes)')
+    const field = within(rows()[0]).getByLabelText('Durée (secondes)')
     fireEvent.change(field, { target: { value: '7,5' } })
     fireEvent.blur(field)
     expect(setlistStore.getState().songs[0].transition.sec).toBe(7.5)
-    expect(screen.queryByLabelText('Noir après Beta (secondes)')).toBeNull()
+    expect(within(rows().at(-1)!).queryByLabelText('Durée (secondes)')).toBeNull()
     fireEvent.click(button('Retirer Alpha'))
     expect(titles()).toEqual(['Beta'])
+  })
+
+  it('each gap has its light; those who move are named, and told when they cannot be seen', async () => {
+    const band = (x: number) => (p: ReturnType<typeof showProject>): void => {
+      p.members = [{
+        id: 'lea', name: 'Léa', instrument: 'guitare', sings: false, second: null, rotationY: 0,
+        position: { x, y: 0, z: -3 }, look: {}
+      } as never]
+    }
+    for (const [name, x] of [['Alpha', -2], ['Beta', 2]] as const) {
+      const p = showProject({ title: name })
+      band(x)(p)
+      files.set(`C:\\${name}.show`, serializeShow(p, { name: 'a.wav', bytes: new Uint8Array([1]) }))
+    }
+    await withSongs('Alpha', 'Beta')
+    const row = rows()[0]
+    expect(within(row).getByText('Change de place : Léa (dans le noir)')).toBeTruthy()
+    fireEvent.change(within(row).getByLabelText('Après Alpha'), { target: { value: 'tamisee' } })
+    expect(setlistStore.getState()).toMatchObject({ dirty: true, songs: [{ transition: { kind: 'tamisee', sec: 4 } }, {}] })
+    expect(within(row).getByText('Change de place : Léa')).toBeTruthy()
+    act(() => setlistStore.getState().setTransition(setlistStore.getState().songs[0].id, { sec: 1 }))
+    expect(within(row).getByText('Change de place : Léa (trop court pour les voir marcher)')).toBeTruthy()
   })
 
   it('a .show dropped here joins the list; the open project stays', async () => {

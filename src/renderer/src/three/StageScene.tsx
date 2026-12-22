@@ -10,6 +10,7 @@ import { FixtureModel } from './FixtureModel'
 import { PyroLayer } from './pyro/PyroLayer'
 import { MemberFigure } from './MemberFigure'
 import { Crowd } from './Crowd'
+import { AudienceLights, Blackout } from './InterludeLayer'
 
 type Select = (id: string, additive: boolean) => void
 type Press = (id: string, e: ThreeEvent<PointerEvent>) => void
@@ -60,7 +61,7 @@ export function StageScene({
     <>
       <color attach="background" args={[background]} />
       <fogExp2 attach="fog" args={[background, 0.006 + 0.018 * stage.haze]} />
-      <HouseLights registry={registry} />
+      <HouseLights registry={registry} lamps={pool.lights > 0} />
       {outdoor && <Stars radius={120} depth={40} count={2500} factor={3} fade speed={0.3} />}
 
       <Venue stage={stage} fixtures={fixtures} settings={settings} />
@@ -90,12 +91,14 @@ export function StageScene({
       ))}
       {/* After the fixtures so that they read their beams of the current frame. */}
       <PyroLayer fixtures={fixtures} quality={quality} stage={stage} registry={registry} />
+      <AudienceLights stage={stage} registry={registry} />
       <LightPool
         key={quality}
         registry={registry}
         lights={pool.lights}
         shadowCasters={pool.shadowCasters}
       />
+      <Blackout />
     </>
   )
 }
