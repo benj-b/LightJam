@@ -23,10 +23,18 @@ Refaire ailleurs ce qu'on a déjà réglé : une courbe dessinée à la main, ou
 - Dans le même projet, un bloc dont l'appareil a été supprimé n'est pas collé ailleurs.
 - Un contenu illisible ou d'une autre version est ignoré, sans planter.
 
+## Une partie entière (ajouté le 2026-12-22, « Oui, ajoute-la »)
+- Clic droit sur une section : « Copier l'éclairage », puis « Remplacer par l'éclairage copié » sur une autre section, du même morceau ou d'un autre. Aussi avec Ctrl+C et Ctrl+V sur la section choisie.
+- **Tout ce qui éclaire la partie est copié**, sur toutes les pistes ; blocs et courbes à cheval sont coupés à ses bords.
+- **Coller remplace** l'éclairage de la section d'arrivée, une seule annulation remet tout. Partie plus courte : répétée jusqu'au bout. Plus longue : coupée.
+- Ctrl+V sans autre section choisie : à la tête de lecture, pour la durée copiée.
+- Le noir d'un temps avant la section suivante appartient à celle-ci : il n'est ni copié, ni effacé.
+- Dans un autre projet, les projecteurs sans équivalent dans le projet d'origine gardent leur éclairage.
+
 ## Approches
 1. **Presse-papiers de Windows, relu au retour dans la fenêtre (choisi)** : simple, les menus savent tout de suite s'il y a de quoi coller.
 2. Texte lisible dans le presse-papiers : collerait du charabia dans les autres logiciels.
 3. Plusieurs fenêtres dans une seule appli : gros changement de l'enregistrement et de la fermeture, sans gain ici.
 
 ## Hors sujet
-Copier des sections entières avec leur structure, copier une couleur entre fenêtres, déplacer plusieurs points à la fois, Alt + glisser sur un point.
+Copier la section elle-même (nom, tempo), copier une couleur entre fenêtres, déplacer plusieurs points à la fois, Alt + glisser sur un point.

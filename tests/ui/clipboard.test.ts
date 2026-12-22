@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  copySectionLighting,
   copySelection,
   duplicateClipAt,
   duplicateSelection,
-  pasteClipboard
+  pasteClipboard,
+  pasteOnSection
 } from '../../src/renderer/src/ui/timeline/clipboard'
 import { createProjectStore, type ProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createUiStore, type UiStore } from '../../src/renderer/src/store/uiStore'
@@ -492,5 +494,96 @@ describe('paste into another project', () => {
     copySelection(from, ui)
     pasteClipboard(to, ui, 8)
     expect(ui.getState().notice).toBeNull()
+  })
+})
+
+describe('the lighting of a whole section', () => {
+  /** Sections S1 [0, 16), S2 [16, 32), S3 [32, 48): one level clip each on tracks A and B. */
+  function parts(): ReturnType<typeof setup> {
+    const s = setup()
+    s.st.getState().splitSection(16)
+    s.st.getState().splitSection(32)
+    ;[0, 16, 32].forEach((start, i) => {
+      s.st.getState().addClip(s.a, 'intensity', { ...clip(`a${i}`, start, 16), params: { level: (i + 1) / 10 } })
+      s.st.getState().addClip(s.b, 'intensity', { ...clip(`b${i}`, start, 16), params: { level: (i + 5) / 10 } })
+    })
+    return s
+  }
+  const section = (st: ProjectStore, i: number): Id => st.getState().project.song!.sections[i].id
+  const levels = (st: ProjectStore, track: Id): unknown[] =>
+    allClips(st).filter((x) => x.trackId === track).sort((x, y) => x.clip.start - y.clip.start).map((x) => [x.clip.start, x.clip.length, x.clip.params.level])
+  const chooseSection = (ui: UiStore, id: Id): void => ui.getState().select([{ kind: 'section', id }])
+
+  it('copied and put on another section, in place of its own; one undo step', () => {
+    const { st, ui, a, b } = parts()
+    expect(copySectionLighting(st, ui, section(st, 0))).toBe(true)
+    const before = st.getState().project
+    const past = st.getState().past.length
+    expect(pasteOnSection(st, ui, section(st, 2))).toBe(true)
+    expect(levels(st, a)).toEqual([[0, 16, 0.1], [16, 16, 0.2], [32, 16, 0.1]])
+    expect(levels(st, b)).toEqual([[0, 16, 0.5], [16, 16, 0.6], [32, 16, 0.5]])
+    expect(st.getState().past).toHaveLength(past + 1)
+    expect(ui.getState().notice).toBeNull()
+    st.getState().undo()
+    expect(st.getState().project).toEqual(before)
+  })
+
+  it('Ctrl+C on a selected section, Ctrl+V on another one', () => {
+    const { st, ui, a } = parts()
+    chooseSection(ui, section(st, 1))
+    expect(copySelection(st, ui)).toBe(true)
+    chooseSection(ui, section(st, 0))
+    expect(pasteClipboard(st, ui, 40)).toBe(true)
+    expect(levels(st, a)).toEqual([[0, 16, 0.2], [16, 16, 0.2], [32, 16, 0.3]])
+  })
+
+  it('Ctrl+V with the copied section still selected, or none: at the playhead', () => {
+    for (const keep of [true, false]) {
+      const { st, ui, a } = parts()
+      chooseSection(ui, section(st, 0))
+      copySelection(st, ui)
+      if (!keep) ui.getState().clearSelection()
+      expect(pasteClipboard(st, ui, 24)).toBe(true)
+      expect(levels(st, a)).toEqual([[0, 16, 0.1], [16, 8, 0.2], [24, 16, 0.1], [40, 8, 0.3]])
+    }
+  })
+
+  it('selected blocks win over a selected section, and several sections are not copied', () => {
+    const { st, ui } = parts()
+    ui.getState().select([{ kind: 'section', id: section(st, 0) }, { kind: 'clip', id: 'a1' }])
+    copySelection(st, ui)
+    expect(ui.getState().timelineClipboard!.part).toBeUndefined()
+    expect(ui.getState().timelineClipboard!.clips).toHaveLength(1)
+    ui.getState().setTimelineClipboard(null)
+    ui.getState().select([0, 1].map((i) => ({ kind: 'section', id: section(st, i) })))
+    expect(copySelection(st, ui)).toBe(false)
+  })
+
+  it('never goes on a single lane, and blocks never go on a section', () => {
+    const { st, ui, a } = parts()
+    copySectionLighting(st, ui, section(st, 0))
+    expect(pasteClipboard(st, ui, 4, { trackId: a, param: 'intensity' })).toBe(false)
+    selectClips(ui, 'a0')
+    copySelection(st, ui)
+    expect(pasteOnSection(st, ui, section(st, 2))).toBe(false)
+  })
+
+  it('forgets the selected blocks it replaced', () => {
+    const { st, ui } = parts()
+    copySectionLighting(st, ui, section(st, 0))
+    selectClips(ui, 'a2')
+    pasteOnSection(st, ui, section(st, 2))
+    expect(ui.getState().selection).toEqual([])
+  })
+
+  it('no light in common: nothing changes, and the notice says so', () => {
+    const { st, ui } = parts()
+    copySectionLighting(st, ui, section(st, 0))
+    const other = parts().st
+    const p = other.getState().project
+    other.getState().loadFrom({ ...p, id: 'autre', program: { tracks: [] } }, null, null)
+    expect(pasteOnSection(other, ui, section(other, 0))).toBe(false)
+    expect(other.getState().past).toHaveLength(0)
+    expect(ui.getState().notice).toMatch(/^Rien n'a été collé/)
   })
 })

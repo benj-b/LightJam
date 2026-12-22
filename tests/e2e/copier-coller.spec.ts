@@ -132,5 +132,22 @@ test('blocks and curve points go from one LightJam window to the other', async (
   await switchTo(b)
   await b.keyboard.press('Control+v')
   await expect(colors).toHaveCount(before + 2)
+
+  // The lighting of a whole section, from A to B.
+  await a.locator('.tl-section').first().click({ button: 'right', position: { x: BEAT * 6, y: 8 } })
+  if (process.env.COPIER_SHOT) await a.screenshot({ path: process.env.COPIER_SHOT.replace('.png', '-c.png') })
+  await a.getByRole('menuitem', { name: "Copier l'éclairage" }).click()
+  await switchTo(b)
+  const replace = b.getByRole('menuitem', { name: "Remplacer par l'éclairage copié" })
+  await expect(async () => {
+    await b.keyboard.press('Escape')
+    await b.locator('.tl-section').first().click({ button: 'right', position: { x: BEAT * 6, y: 8 } })
+    await expect(replace).toBeEnabled({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
+  await replace.click()
+  // A's hand-drawn curve took the place of B's blocks; the extra colours pasted above are gone.
+  await expect(par.locator('.tl-kf-point').first()).toBeVisible()
+  await expect(par.locator('.tl-clip')).toHaveCount(0)
+  await expect(colors).toHaveCount(1)
   expect(errors).toEqual([])
 })

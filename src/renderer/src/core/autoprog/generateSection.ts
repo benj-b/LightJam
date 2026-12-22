@@ -44,7 +44,7 @@ function laneRange(range: SectionWriteRange, param: ParamId): BeatRange {
 }
 
 /** Pieces of `clips` inside [from, to), cut at its bounds. */
-function inside(clips: Clip[], { start: from, end: to }: BeatRange): Clip[] {
+export function inside(clips: Clip[], { start: from, end: to }: BeatRange): Clip[] {
   const out: Clip[] = []
   for (const c of clips) {
     const start = Math.max(c.start, from)
@@ -131,7 +131,7 @@ const within = (beat: Beat, { start, end }: BeatRange): boolean =>
   beat >= start - EPS && beat < end - EPS
 
 /** True when the track drives a confetti cannon (alone or through its group). */
-function drivesConfetti(project: Project, track: Track): boolean {
+export function drivesConfetti(project: Project, track: Track): boolean {
   const ids =
     track.target.kind === 'fixture'
       ? [track.target.id]

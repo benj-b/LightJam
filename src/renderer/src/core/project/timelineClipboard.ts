@@ -1,4 +1,5 @@
 import type {
+  Beat,
   Clip,
   Fixture,
   FixtureRole,
@@ -10,6 +11,7 @@ import type {
   Project,
   Track
 } from '../model/types'
+import { AUTO_SALVO } from '../autoprog/pyro'
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
 
@@ -43,12 +45,16 @@ export interface TimelineClipboard {
   tracks: ClipboardTrack[]
   clips: ClipboardClip[]
   keyframes: ClipboardKeyframe[]
+  /** Set when it is the whole lighting of a section: where it was, and how long. */
+  part?: { start: Beat; length: Beat }
 }
 
 type Target = Track['target']
 
 const FORMAT = 'lightjam-timeline'
 const VERSION = 1
+/** Beats: longer than any song. */
+const MAX_PART = 100_000
 
 const PARAMS: readonly ParamId[] = [
   'intensity',
@@ -159,7 +165,8 @@ function findAlike(
       if (found.has(t.id)) continue
       const params = [...clips, ...keyframes].filter((x) => x.trackId === t.id).map((x) => x.param)
       const fits = (x: ClipboardTrack): boolean =>
-        alike(t, x) && params.some((param) => supportsParam(project, x.target, param))
+        alike(t, x) &&
+        (params.length === 0 || params.some((param) => supportsParam(project, x.target, param)))
       let to: ClipboardTrack[]
       if (t.target.kind === 'group') {
         const group = groups.find(fits)
@@ -176,6 +183,24 @@ function findAlike(
       )
     }
   }
+}
+
+/** The params of a copy: a copied generated salvo is hand-placed, so it loses the autoprog marker. */
+export function copiedParams(clip: Clip): Clip['params'] {
+  if (!(AUTO_SALVO in clip.params)) return clip.params
+  const params = { ...clip.params }
+  delete params[AUTO_SALVO]
+  return params
+}
+
+/** Where an item goes, from `findTargets`: only to the lights that have its setting. */
+export function targetsFor(
+  project: Project,
+  found: Map<Id, Target[]>
+): (trackId: Id, param: ParamId) => Target[] {
+  const own = new Set(project.program.tracks.map((t) => t.id))
+  return (trackId, param) =>
+    (found.get(trackId) ?? []).filter((t) => own.has(trackId) || supportsParam(project, t, param))
 }
 
 /** The clipboard as text, for the other LightJam windows. */
@@ -267,6 +292,11 @@ export function parseClipboard(text: string): TimelineClipboard | null {
     if (onLane(x) && isKeyframe(x.param, x.keyframe))
       keyframes.push({ trackId: x.trackId, param: x.param, keyframe: x.keyframe })
   }
-  if (clips.length + keyframes.length === 0) return null
-  return { projectId: raw.projectId, tracks, clips, keyframes }
+  const board = { projectId: raw.projectId, tracks, clips, keyframes }
+  if (raw.part === undefined) return clips.length + keyframes.length > 0 ? board : null
+  // An unlit part is worth pasting: it puts the lights out.
+  const { part } = raw
+  if (!isRaw(part) || !isBeat(part.start) || !isNumber(part.length)) return null
+  if (part.length < 1 || part.length > MAX_PART) return null
+  return { ...board, part: { start: part.start, length: part.length } }
 }

@@ -1,15 +1,16 @@
-import type { Beat, Clip, Id, ParamId, Track } from '@core/model/types'
+import type { Beat, Id, ParamId, Section, Track } from '@core/model/types'
 import { newId } from '@core/model/ids'
-import { AUTO_SALVO } from '@core/autoprog/pyro'
 import { beatsPerBarAt } from '@core/time/beatGrid'
 import {
+  copiedParams,
   describeTrack,
   findTargets,
-  supportsParam,
+  targetsFor,
   type ClipboardClip,
   type ClipboardKeyframe,
   type TimelineClipboard
 } from '@core/project/timelineClipboard'
+import { copyPart, pastePart, sectionTarget, type PartTarget } from '@core/project/partLighting'
 import type { ProjectStore } from '../../store/projectStore'
 import type { SelectionItem, UiStore } from '../../store/uiStore'
 
@@ -44,14 +45,6 @@ const sizeOf = ({ clips, keyframes }: Items): number => clips.length + keyframes
 const startOf = ({ clips, keyframes }: Items): Beat =>
   Math.min(...clips.map((c) => c.clip.start), ...keyframes.map((k) => k.keyframe.beat))
 
-/** The params of a copy: a copied generated salvo is hand-placed, so it loses the autoprog marker. */
-function copiedParams(clip: Clip): Clip['params'] {
-  if (!(AUTO_SALVO in clip.params)) return clip.params
-  const params = { ...clip.params }
-  delete params[AUTO_SALVO]
-  return params
-}
-
 /** The lights an item copied from a lane goes to; none: it is left out. */
 type Place = (trackId: Id, param: ParamId) => Track['target'][]
 
@@ -59,8 +52,9 @@ type Place = (trackId: Id, param: ParamId) => Track['target'][]
  * Adds a copy of each item, `shift` beats later, with a new id, as one undo step; the copies
  * become the selection. Pasted points replace those already there between the first and the
  * last of them, so that the lane gets the copied curve; those of `keep` stay. Missing tracks
- * are made. Returns how many items were placed; 0, with no undo entry, when none was. Every path (paste, « Coller ici », duplicate, Alt+drag) comes
- * here, so no copy keeps the generated-salvo marker.
+ * are made. Returns how many items were placed; 0, with no undo entry, when none was. Every
+ * path (paste, « Coller ici », duplicate, Alt+drag) comes here, so no copy keeps the
+ * generated-salvo marker.
  */
 function addCopies(
   project: ProjectStore,
@@ -135,10 +129,31 @@ function inPlace(project: ProjectStore): Place {
   return (trackId) => tracks.filter((t) => t.id === trackId).map((t) => t.target)
 }
 
-/** Copies the selected clips and curve points. False, clipboard unchanged, without any. */
+/** The only selected section, when no other one is. */
+function selectedSection(project: ProjectStore, ui: UiStore): Section | null {
+  const chosen = ui.getState().selection.filter((s) => s.kind === 'section')
+  if (chosen.length !== 1) return null
+  return project.getState().project.song?.sections.find((s) => s.id === chosen[0].id) ?? null
+}
+
+/** « Copier l'éclairage » of a section: everything that lights it, on every track. */
+export function copySectionLighting(project: ProjectStore, ui: UiStore, sectionId: Id): boolean {
+  const { project: p } = project.getState()
+  if (!p.song?.sections.some((s) => s.id === sectionId)) return false
+  ui.getState().setTimelineClipboard(copyPart(p, sectionId))
+  return true
+}
+
+/**
+ * Copies the selected clips and curve points; without any, the lighting of the selected
+ * section. False, clipboard unchanged, when nothing can be copied.
+ */
 export function copySelection(project: ProjectStore, ui: UiStore): boolean {
   const items = selectedItems(project, ui)
-  if (sizeOf(items) === 0) return false
+  if (sizeOf(items) === 0) {
+    const section = selectedSection(project, ui)
+    return section !== null && copySectionLighting(project, ui, section.id)
+  }
   const { project: p } = project.getState()
   const used = new Set([...items.clips, ...items.keyframes].map((x) => x.trackId))
   const tracks = p.program.tracks.filter((t) => used.has(t.id)).map((t) => describeTrack(p, t))
@@ -148,10 +163,10 @@ export function copySelection(project: ProjectStore, ui: UiStore): boolean {
 
 /**
  * Whether what was copied can all go on one lane of `param`: the same setting everywhere, and
- * points of a single curve.
+ * points of a single curve. The lighting of a section never does.
  */
 export function fitsLane(clipboard: TimelineClipboard | null, param: ParamId): boolean {
-  if (!clipboard) return false
+  if (!clipboard || clipboard.part) return false
   const { clips, keyframes } = clipboard
   return (
     [...clips, ...keyframes].every((x) => x.param === param) &&
@@ -159,14 +174,16 @@ export function fitsLane(clipboard: TimelineClipboard | null, param: ParamId): b
   )
 }
 
+const NO_LIGHT = "ce projet n'a pas d'appareil qui corresponde."
+const NOTHING_PASTED = `Rien n'a été collé : ${NO_LIGHT}`
+
 /** « 3 éléments n'ont pas été collés… », or null when everything was pasted. */
 function pasteNotice(pasted: number, total: number): string | null {
-  const why = "ce projet n'a pas d'appareil qui corresponde."
   const left = total - pasted
   if (left === 0) return null
-  if (pasted === 0) return `Rien n'a été collé : ${why}`
-  if (left === 1) return `1 élément n'a pas été collé : ${why}`
-  return `${left} éléments n'ont pas été collés : ${why}`
+  if (pasted === 0) return NOTHING_PASTED
+  if (left === 1) return `1 élément n'a pas été collé : ${NO_LIGHT}`
+  return `${left} éléments n'ont pas été collés : ${NO_LIGHT}`
 }
 
 /**
@@ -176,6 +193,9 @@ function pasteNotice(pasted: number, total: number): string | null {
  * place are left out, and the notice says so. With `lane`, all go on that lane, which they
  * must fit. One undo step; the copies become the selection. Returns false, changing nothing,
  * when nothing was pasted.
+ *
+ * The lighting of a section replaces what is there: on the selected section when it is another
+ * one, else from `at`, for as long as it lasted.
  */
 export function pasteClipboard(
   project: ProjectStore,
@@ -186,16 +206,49 @@ export function pasteClipboard(
   const clipboard = ui.getState().timelineClipboard
   if (!clipboard || (lane && !fitsLane(clipboard, lane.param))) return false
   const { project: p } = project.getState()
-  const own = inPlace(project)
-  const targets = lane ? null : findTargets(p, clipboard)
-  const place: Place = (trackId, param) => {
-    if (lane) return own(lane.trackId, param)
-    const isOwn = own(trackId, param).length > 0
-    return (targets?.get(trackId) ?? []).filter((t) => isOwn || supportsParam(p, t, param))
+  if (clipboard.part) {
+    const { start, length } = clipboard.part
+    const section = selectedSection(project, ui)
+    const isSource =
+      clipboard.projectId === p.id && section && Math.abs(section.start - start) < EPS
+    if (section && !isSource) return pasteOnSection(project, ui, section.id)
+    const from = Math.max(0, at)
+    return replaceLighting(project, ui, {
+      start: from,
+      end: from + length,
+      intensityEnd: from + length
+    })
   }
+  const own = inPlace(project)
+  const usual = targetsFor(p, findTargets(p, clipboard))
+  const place: Place = (trackId, param) => (lane ? own(lane.trackId, param) : usual(trackId, param))
   const pasted = addCopies(project, ui, clipboard, Math.max(0, at) - startOf(clipboard), place)
   ui.getState().setNotice(pasteNotice(pasted, sizeOf(clipboard)))
   return pasted > 0
+}
+
+/**
+ * « Remplacer par l'éclairage copié »: the lighting of the copied section takes the place of that
+ * of `sectionId`, repeated or cut to its length. One undo step. False, changing nothing, when no
+ * section was copied or no light is alike.
+ */
+export function pasteOnSection(project: ProjectStore, ui: UiStore, sectionId: Id): boolean {
+  const { project: p } = project.getState()
+  if (!p.song?.sections.some((s) => s.id === sectionId)) return false
+  return replaceLighting(project, ui, sectionTarget(p, sectionId))
+}
+
+function replaceLighting(project: ProjectStore, ui: UiStore, to: PartTarget): boolean {
+  const clipboard = ui.getState().timelineClipboard
+  if (!clipboard?.part) return false
+  const { program, pasted } = pastePart(project.getState().project, clipboard, to)
+  ui.getState().setNotice(program ? pasteNotice(pasted, sizeOf(clipboard)) : NOTHING_PASTED)
+  if (!program) return false
+  project.getState().setProgram(program)
+  // The blocks and points it replaced are gone.
+  const { selection } = ui.getState()
+  ui.getState().select(selection.filter((s) => s.kind !== 'clip' && s.kind !== 'keyframe'))
+  return true
 }
 
 /**

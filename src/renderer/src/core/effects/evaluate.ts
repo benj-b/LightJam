@@ -26,7 +26,7 @@ function lerp(a: ParamValue, b: ParamValue, u: number): ParamValue {
 }
 
 /** Keyframe value at `beat`; undefined before the first keyframe (or without keyframes). */
-function keyframeValue(keyframes: Keyframe[], beat: Beat): ParamValue | undefined {
+export function keyframeValue(keyframes: Keyframe[], beat: Beat): ParamValue | undefined {
   let prev: Keyframe | undefined
   let next: Keyframe | undefined
   for (const k of keyframes) {

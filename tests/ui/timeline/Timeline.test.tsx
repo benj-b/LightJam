@@ -400,6 +400,20 @@ describe('Timeline', () => {
     expect(sections[0].free).toBe(true)
   })
 
+  it('section context menu: copy its lighting, put it on another section', () => {
+    render(<Timeline />)
+    const item = (id: string, name: string): HTMLButtonElement => {
+      fireEvent.contextMenu(el(`[data-section-id="${id}"]`), { clientX: 24 * 4, clientY: 5 })
+      return screen.getByRole('menuitem', { name }) as HTMLButtonElement
+    }
+    expect(item('S2', "Remplacer par l'éclairage copié").disabled).toBe(true)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(item('S1', "Copier l'éclairage"))
+    fireEvent.click(item('S2', "Remplacer par l'éclairage copié"))
+    // S1 lasts 16 beats, S2 32: twice.
+    expect(lane(0, 'intensity').clips.map((c) => [c.start, c.length])).toEqual([[4, 4], [20, 4], [36, 4]])
+  })
+
   it('drags a section boundary with snapping', () => {
     render(<Timeline />)
     const handle = el('[data-boundary="S2"]')
