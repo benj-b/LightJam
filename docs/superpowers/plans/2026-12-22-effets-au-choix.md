@@ -32,10 +32,10 @@
 
 **Produces:** `type AutoEffectId`; `Song.autoExcluded?: AutoEffectId[]`; `AUTO_EFFECT_GROUPS: {label; effects: {id: AutoEffectId; label}[]}[]`; `isAutoEffectId(v)`; store `setAutoEffects(ids: AutoEffectId[], allowed: boolean): void`
 
-- [ ] Failing tests (spec behaviour, Review Focus 1–5), implement, commit
+- [x] Failing tests (spec behaviour, Review Focus 1–5), implement, commit
 
 ### Task 2: Song panel
 
 **Files:** Create `ui/panels/AutoEffects.tsx`; Modify `ui/panels/Inspector.tsx`, `ui/panels/panels.css`; Test `tests/ui/autoEffects.test.tsx`, `tests/e2e/effets.spec.ts`
 
-- [ ] Failing tests, implement, look at the panel, `npm test`, `npm run build:win`, `npm run test:e2e`, commit
+- [x] Failing tests, implement, look at the panel, `npm test`, `npm run build:win`, `npm run test:e2e`, commit
