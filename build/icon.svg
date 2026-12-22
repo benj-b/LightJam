@@ -1,0 +1,28 @@
+<!-- LightJam: a guitar pick that is also the beam of a spotlight. `npm run icon` draws the PNG files from it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2d3a" />
+      <stop offset="1" stop-color="#0d0e14" />
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6e0" />
+      <stop offset="0.35" stop-color="#ffc05c" />
+      <stop offset="1" stop-color="#ff8a1f" />
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.56" r="0.5">
+      <stop offset="0" stop-color="#ff9a2e" stop-opacity="0.5" />
+      <stop offset="1" stop-color="#ff9a2e" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#night)" />
+  <rect width="1024" height="1024" rx="228" fill="url(#glow)" />
+  <path d="M512 150 C560 150 588 184 616 236 L806 590 C868 706 824 800 700 838 C584 874 440 874 324 838 C200 800 156 706 218 590 L408 236 C436 184 464 150 512 150 Z" fill="url(#beam)" />
+  <g fill="#15161d">
+    <rect x="318" y="612" width="60" height="116" rx="30" />
+    <rect x="400" y="536" width="60" height="232" rx="30" />
+    <rect x="482" y="430" width="60" height="370" rx="30" />
+    <rect x="564" y="536" width="60" height="232" rx="30" />
+    <rect x="646" y="612" width="60" height="116" rx="30" />
+  </g>
+</svg>

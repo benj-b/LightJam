@@ -18,7 +18,7 @@ Conception : [specs/2026-12-22-version-mac-design.md](specs/2026-12-22-version-m
 - GitHub a débloqué le compte le 22/12 au soir (il était verrouillé pour une histoire de facturation).
 - **Mac à puce Apple :** l'installateur se fabrique, s'installe, et tous les tests de l'appli passent sur l'appli installée. Trois échecs au premier essai : deux venaient du test du menu Édition, un d'une durée de son attendue trop juste. L'encodeur AAC du Mac ajoute quelques paquets vides ; un test vérifie maintenant que le son de la vidéo tombe sur ses temps.
 - **Version d'essai publiée :** [v1.0.0-mac](https://github.com/benj-b/LightJam/releases/tag/v1.0.0-mac), fabriquée depuis `main` (9c07311).
-- **Mac Intel :** l'appli s'installe et démarre. Sa 3D n'a pas pu être essayée : les Mac Intel de GitHub sont des machines virtuelles sans WebGL. Sans 3D, LightJam montre « Une erreur inattendue est survenue », ce qui n'explique rien : un message plus clair serait bienvenu.
+- **Mac Intel :** l'appli s'installe et démarre. Sa 3D n'a pas pu être essayée : les Mac Intel de GitHub sont des machines virtuelles sans WebGL. Sans 3D, LightJam le dit depuis la livraison « Finitions ».
 
 ## À essayer sur un vrai Mac
 Les étapes d'installation du README ; ⌘C, ⌘V et ⌘Q ; la fluidité de la 3D ; le son ; l'export vidéo ; une setlist venue de Windows.

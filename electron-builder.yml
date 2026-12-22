@@ -21,7 +21,7 @@ win:
     - target: nsis
       arch:
         - x64
-  icon: build/icon.ico
+  icon: build/icon.png
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
@@ -33,7 +33,7 @@ mac:
     - target: pkg
       arch:
         - universal
-  icon: build/icon.icns
+  icon: build/icon-mac.png
   category: public.app-category.music
   # The oldest macOS Electron 44 runs on.
   minimumSystemVersion: '13.0'
