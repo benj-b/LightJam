@@ -1,24 +1,19 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
-import { OrbitControls, Stars } from '@react-three/drei'
+import { OrbitControls } from '@react-three/drei'
 import { DanceContextTracker } from '@core/anim/dance'
 import { projectStore, useProjectStore } from '../store/projectStore'
 import { uiStore, useUiStore } from '../store/uiStore'
 import { LIGHT_POOL, QUALITY_SETTINGS } from './quality'
 import { BeamRegistry } from './lightPool'
-import { HouseLights, LightPool } from './SceneLights'
 import {
   cameraPresets,
   type CameraPreset,
   type CameraPresetId,
   type CameraView
 } from './cameraPresets'
-import { Venue } from './Venue'
-import { FixtureModel } from './FixtureModel'
-import { PyroLayer } from './pyro/PyroLayer'
-import { MemberFigure } from './MemberFigure'
-import { Crowd } from './Crowd'
+import { StageScene } from './StageScene'
 import { StageDragLayer, type StageDragApi } from './StageDragLayer'
 import { RotationHandle } from './RotationHandle'
 import type { DragPreview } from './stageDrag'
@@ -72,6 +67,8 @@ interface Props {
   showCameraButtons?: boolean
   /** Members and fixtures can be dragged with the mouse (Scène tab only). */
   editable?: boolean
+  /** Not on screen (no tab shows it): nothing is drawn until it is shown again. */
+  paused?: boolean
 }
 
 const noSelect = (): void => {}
@@ -86,7 +83,8 @@ const commitTypedField = (): void => (document.activeElement as HTMLElement | nu
 export function StageView({
   compact = false,
   showCameraButtons = false,
-  editable = false
+  editable = false,
+  paused = false
 }: Props): React.JSX.Element {
   const quality = useProjectStore((s) => s.project.ui.quality)
   const stage = useProjectStore((s) => s.project.stage)
@@ -237,13 +235,12 @@ export function StageView({
     return fixtures.map((f) => (f.id === preview.id ? { ...f, position: preview.position } : f))
   }, [fixtures, preview])
 
-  const outdoor = stage.venue === 'plein-air'
-  const background = outdoor ? '#050814' : '#040509'
   const dpr = compact ? Math.min(settings.dpr, 1) : settings.dpr
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <Canvas
+        frameloop={paused ? 'never' : 'always'}
         dpr={dpr}
         shadows={pool.shadowCasters > 0 ? 'percentage' : false}
         camera={{
@@ -259,45 +256,26 @@ export function StageView({
           if (!e.shiftKey) uiStore.getState().clearSelection()
         }}
       >
-        <color attach="background" args={[background]} />
-        <fogExp2 attach="fog" args={[background, 0.006 + 0.018 * stage.haze]} />
-        <HouseLights registry={registry} />
-        {outdoor && <Stars radius={120} depth={40} count={2500} factor={3} fade speed={0.3} />}
-
-        <Venue stage={stage} fixtures={shownFixtures} settings={settings} />
-        {stage.crowdEnabled && <Crowd stage={stage} quality={quality} dance={dance} />}
-        {shownMembers.map((m) => (
-          <MemberFigure
-            key={m.id}
-            member={m}
-            selected={selected.has(`member:${m.id}`)}
-            onSelect={editable ? noSelect : selectMember}
-            onPress={editable ? pressMember : undefined}
-            dance={dance}
-          />
-        ))}
-        {handleMember && (
-          <RotationHandle member={handleMember} onPress={(e) => pressHandle(handleMember.id, e)} />
-        )}
-        {shownFixtures.map((f) => (
-          <FixtureModel
-            key={f.id}
-            fixture={f}
-            selected={selected.has(`fixture:${f.id}`)}
-            beamSegments={settings.beamSegments}
-            hazeNoise={quality !== 'basse'}
-            registry={registry}
-            onSelect={editable ? noSelect : selectFixture}
-            onPress={editable ? pressFixture : undefined}
-          />
-        ))}
-        {/* After the fixtures so that they read their beams of the current frame. */}
-        <PyroLayer fixtures={shownFixtures} quality={quality} stage={stage} registry={registry} />
-        <LightPool
-          key={quality}
+        <StageScene
+          quality={quality}
+          stage={stage}
+          fixtures={shownFixtures}
+          members={shownMembers}
           registry={registry}
-          lights={pool.lights}
-          shadowCasters={pool.shadowCasters}
+          dance={dance}
+          selected={selected}
+          onSelectFixture={editable ? noSelect : selectFixture}
+          onSelectMember={editable ? noSelect : selectMember}
+          onPressFixture={editable ? pressFixture : undefined}
+          onPressMember={editable ? pressMember : undefined}
+          afterMembers={
+            handleMember && (
+              <RotationHandle
+                member={handleMember}
+                onPress={(e) => pressHandle(handleMember.id, e)}
+              />
+            )
+          }
         />
 
         <OrbitControls

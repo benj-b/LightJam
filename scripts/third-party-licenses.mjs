@@ -14,6 +14,7 @@ const ROOTS = [
   'zustand',
   'fflate',
   'fft.js',
+  'mediabunny',
   // Main process
   '@electron-toolkit/utils'
 ]
@@ -42,6 +43,9 @@ const seen = new Map()
 const queue = ROOTS.map((name) => ({ name, from: root }))
 while (queue.length > 0) {
   const { name, from } = queue.shift()
+  // Type declarations only (`@types/*`, with their own dependencies): used by the build, never
+  // shipped.
+  if (name.startsWith('@types/')) continue
   const dir = findPackage(name, from)
   if (!dir) {
     // Optional or platform-specific dependency that is not installed: not shipped either.

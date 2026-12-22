@@ -9,6 +9,14 @@ const api: LightJamApi = {
   saveShow: (bytes, path, defaultName) => ipcRenderer.invoke('show:save', bytes, path, defaultName),
   pickAudio: () => ipcRenderer.invoke('audio:pick'),
   setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),
+  setExporting: (exporting) => ipcRenderer.send('app:set-exporting', exporting),
+  onAbortExport: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('app:abort-export', listener)
+    return () => {
+      ipcRenderer.removeListener('app:abort-export', listener)
+    }
+  },
   onCloseRequested: (cb) => {
     const listener = (): void => {
       // Tells main the renderer handles the close: otherwise main asks by itself.
@@ -21,7 +29,12 @@ const api: LightJamApi = {
     }
   },
   confirmClose: () => ipcRenderer.send('app:confirm-close'),
-  askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes')
+  askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes'),
+  exportChooseFile: (defaultName) => ipcRenderer.invoke('export:choose-file', defaultName),
+  exportWrite: (id, position, bytes) => ipcRenderer.invoke('export:write', id, position, bytes),
+  exportClose: (id) => ipcRenderer.invoke('export:close', id),
+  exportAbort: (id) => ipcRenderer.invoke('export:abort', id),
+  exportReveal: (id) => ipcRenderer.invoke('export:reveal', id)
 }
 
 // Only the application API is exposed (context isolation is on, the preload is sandboxed).

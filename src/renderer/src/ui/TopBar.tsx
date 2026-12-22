@@ -28,8 +28,11 @@ const TABS: { id: TabId; soon?: boolean }[] = [
   { id: 'studio' },
   { id: 'programmation' },
   { id: 'live', soon: true },
-  { id: 'rendu', soon: true }
+  { id: 'rendu' }
 ]
+
+/** Tabs that need a song (they are disabled without one). */
+const NEEDS_SONG: readonly TabId[] = ['rendu']
 
 const QUALITY_LABELS: Record<Quality, string> = {
   basse: 'Basse',
@@ -78,6 +81,8 @@ interface MenuItem {
 function FileMenu({ busy, ...c }: Props): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  // An export blocks every file command.
+  const exporting = useUiStore((s) => s.exporting)
 
   useEffect(() => {
     if (!open) return
@@ -113,11 +118,13 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
         className="tb-btn"
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={exporting}
+        title={exporting ? 'Export vidéo en cours' : undefined}
         onClick={() => setOpen((o) => !o)}
       >
         Fichier
       </button>
-      {open && (
+      {open && !exporting && (
         <div className="tb-menu-list" role="menu" aria-label="Fichier">
           {items.map((it, i) =>
             it === 'separator' ? (
@@ -147,6 +154,8 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
 
 function Tabs(): React.JSX.Element {
   const active = useUiStore((s) => s.activeTab)
+  const exporting = useUiStore((s) => s.exporting)
+  const hasSong = useProjectStore((s) => s.project.song !== null)
   return (
     <nav className="tb-tabs" role="tablist" aria-label="Espaces de travail">
       {TABS.map(({ id, soon }) =>
@@ -171,6 +180,14 @@ function Tabs(): React.JSX.Element {
             role="tab"
             className="tb-tab"
             aria-selected={active === id}
+            disabled={exporting || (NEEDS_SONG.includes(id) && !hasSong)}
+            title={
+              exporting
+                ? 'Export vidéo en cours'
+                : NEEDS_SONG.includes(id) && !hasSong
+                  ? "Importe un morceau d'abord"
+                  : undefined
+            }
             onClick={() => uiStore.getState().setTab(id)}
           >
             {TAB_LABELS[id]}
@@ -185,6 +202,7 @@ function Transport(): React.JSX.Element {
   const playing = useUiStore((s) => s.playing)
   const audioStatus = useUiStore((s) => s.audioStatus)
   const loop = useUiStore((s) => s.loop)
+  const exporting = useUiStore((s) => s.exporting)
   const grid = useProjectStore((s) => s.project.song?.grid ?? null)
 
   // Created up front so that the song audio is decoded whatever the tab.
@@ -199,7 +217,7 @@ function Transport(): React.JSX.Element {
         className="tb-btn"
         aria-label="Revenir au début"
         title="Revenir au début"
-        disabled={!grid}
+        disabled={!grid || exporting}
         onClick={() => getTransport().seek(0)}
       >
         ⏮
@@ -215,7 +233,7 @@ function Transport(): React.JSX.Element {
               ? 'Pause (Espace)'
               : 'Lecture (Espace)'
         }
-        disabled={audioStatus !== 'ready'}
+        disabled={audioStatus !== 'ready' || exporting}
         onClick={() => getTransport().toggle()}
       >
         {playing ? '⏸' : '▶'}
@@ -225,7 +243,7 @@ function Transport(): React.JSX.Element {
         className="tb-btn"
         aria-pressed={loop !== null}
         title="Boucle sur la section en cours"
-        disabled={!grid}
+        disabled={!grid || exporting}
         onClick={() => toggleSectionLoop(projectStore, uiStore)}
       >
         Boucle
@@ -276,6 +294,7 @@ function Readouts({ grid }: { grid: BeatGrid | null }): React.JSX.Element {
 
 function QualitySelect(): React.JSX.Element {
   const quality = useProjectStore((s) => s.project.ui.quality)
+  const exporting = useUiStore((s) => s.exporting)
   const id = useId()
   return (
     <span className="tb-quality">
@@ -283,6 +302,7 @@ function QualitySelect(): React.JSX.Element {
       <select
         id={id}
         value={quality}
+        disabled={exporting}
         onChange={(e) => {
           projectStore.getState().setQuality(e.target.value as Quality)
           // Do not keep focus: Space must keep toggling playback.
@@ -300,8 +320,9 @@ function QualitySelect(): React.JSX.Element {
 }
 
 function History(): React.JSX.Element {
-  const canUndo = useProjectStore((s) => s.past.length > 0)
-  const canRedo = useProjectStore((s) => s.future.length > 0)
+  const exporting = useUiStore((s) => s.exporting)
+  const canUndo = useProjectStore((s) => s.past.length > 0) && !exporting
+  const canRedo = useProjectStore((s) => s.future.length > 0) && !exporting
   return (
     <div className="tb-history" role="group" aria-label="Historique">
       <button

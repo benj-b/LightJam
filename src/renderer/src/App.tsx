@@ -34,6 +34,7 @@ import { StageHost } from './ui/tabs/StageSlot'
 import { SceneTab } from './ui/tabs/SceneTab'
 import { StudioTab } from './ui/tabs/StudioTab'
 import { ProgrammingTab } from './ui/tabs/ProgrammingTab'
+import { RenderTab } from './ui/tabs/RenderTab'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
 
@@ -62,6 +63,15 @@ function App(): React.JSX.Element {
     window.api.setDirty(projectStore.getState().dirty)
     return projectStore.subscribe((s, prev) => {
       if (s.dirty !== prev.dirty) window.api.setDirty(s.dirty)
+    })
+  }, [])
+
+  // Forward the export flag to the main process (it keeps the computer awake, and closing the
+  // window asks first).
+  useEffect(() => {
+    window.api.setExporting(uiStore.getState().exporting)
+    return uiStore.subscribe((s, prev) => {
+      if (s.exporting !== prev.exporting) window.api.setExporting(s.exporting)
     })
   }, [])
 
@@ -140,7 +150,7 @@ function App(): React.JSX.Element {
 
   const handleDrop = useCallback(
     async (file: File): Promise<void> => {
-      if (busy.current || isModalOpen()) return
+      if (busy.current || isModalOpen() || uiStore.getState().exporting) return
       const name = baseName(file.name).toLowerCase()
       if (name.endsWith('.show')) {
         showOpenResult(await openDroppedProject(file, setError))
@@ -195,7 +205,8 @@ function App(): React.JSX.Element {
     await handleImportClick()
   }
 
-  // File, history and clip clipboard shortcuts (ignored while typing or while a modal is open).
+  // File, history and clip clipboard shortcuts (ignored while typing, while a modal is open and
+  // during a video export).
   // The only handler for them: they work on every tab, with or without a song.
   const shortcuts = useRef({ handleNew, handleOpen })
   useEffect(() => {
@@ -204,7 +215,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
-      if (isEditableTarget(e.target) || isModalOpen()) return
+      if (isEditableTarget(e.target) || isModalOpen() || uiStore.getState().exporting) return
       const key = e.key.toLowerCase()
       const history = projectStore.getState()
       if (key === 'z') {
@@ -320,6 +331,8 @@ function App(): React.JSX.Element {
           <StudioTab />
         ) : tab === 'programmation' ? (
           <ProgrammingTab />
+        ) : tab === 'rendu' ? (
+          <RenderTab />
         ) : (
           <SceneTab onImportSong={() => void handleImportClick()} />
         )}

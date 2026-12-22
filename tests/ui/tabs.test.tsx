@@ -42,6 +42,8 @@ const api = {
   saveShow: vi.fn(),
   pickAudio: vi.fn(),
   setDirty: vi.fn(),
+  setExporting: vi.fn(),
+  onAbortExport: vi.fn(() => () => {}),
   onCloseRequested: vi.fn(() => () => {}),
   confirmClose: vi.fn(),
   askSaveChanges: vi.fn()

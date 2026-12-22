@@ -50,6 +50,7 @@
     "fflate": "^0.8.4",
     "fft.js": "^4.0.4",
     "jsdom": "^29.1.1",
+    "mediabunny": "^1.66.8",
     "prettier": "^3.9.10",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

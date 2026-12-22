@@ -326,6 +326,9 @@ interface SelectFieldProps<T extends string> {
   options: readonly (readonly [T, string])[]
   onChange(value: T): void
   param?: string
+  /** Options shown but not selectable. */
+  disabledOptions?: readonly T[]
+  disabled?: boolean
 }
 
 export function SelectField<T extends string>({
@@ -333,14 +336,21 @@ export function SelectField<T extends string>({
   value,
   options,
   onChange,
-  param
+  param,
+  disabledOptions,
+  disabled
 }: SelectFieldProps<T>): React.JSX.Element {
   return (
     <label className="pn-field">
       <span className="pn-label">{label}</span>
-      <select data-param={param} value={value} onChange={(e) => onChange(e.target.value as T)}>
+      <select
+        data-param={param}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value as T)}
+      >
         {options.map(([v, text]) => (
-          <option key={v} value={v}>
+          <option key={v} value={v} disabled={disabledOptions?.includes(v)}>
             {text}
           </option>
         ))}
