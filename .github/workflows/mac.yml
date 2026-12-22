@@ -57,6 +57,10 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: macos-15-intel
     timeout-minutes: 20
+    env:
+      # The Intel Macs of GitHub are virtual machines where Chromium has no WebGL, not even in
+      # software: only the installation and the start can be tried there.
+      LIGHTJAM_NO_3D: 1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -69,8 +73,7 @@ jobs:
           name: installateur
           path: dist
       - run: sudo installer -pkg dist/*.pkg -target /
-      - run: npx electron-vite build
-      - run: npx playwright test systeme packaged window
+      - run: npx playwright test packaged
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

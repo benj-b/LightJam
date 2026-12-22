@@ -68,8 +68,11 @@ test('the Édition menu acts on the show', async () => {
       ({ BrowserWindow, Menu }, c) => {
         const edit = Menu.getApplicationMenu()?.items.find((m) => m.label === 'Édition')
         // Only a Mac has the menu; elsewhere, what it sends.
-        if (edit) edit.submenu!.items.find((i) => i.label === c.label)!.click()
-        else BrowserWindow.getAllWindows()[0].webContents.send('app:edit', c.command)
+        if (edit) {
+          const item = edit.submenu!.items.find((i) => i.label === c.label)!
+          // What Electron gives for the mouse.
+          item.click({ triggeredByAccelerator: false }, BrowserWindow.getAllWindows()[0])
+        } else BrowserWindow.getAllWindows()[0].webContents.send('app:edit', c.command)
       },
       { label, command }
     )
