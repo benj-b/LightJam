@@ -191,6 +191,17 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
     expect(s.sections[0].kind).toBe('intro')
   })
 
+  it('keeps a known « Foule » choice and drops an unknown one (automatic)', () => {
+    const r = raw()
+    const s = song()
+    const sec = (id: string, crowd: unknown): object => ({ id, name: 'Pont', kind: 'pont', start: 0, end: 4, free: false, crowd })
+    s.sections = [sec('a', 'calme'), sec('b', 'x'), sec('c', null)]
+    r.song = s
+    const out = migrate(r).song!.sections
+    expect(out[0].crowd).toBe('calme')
+    expect('crowd' in out[1] || 'crowd' in out[2]).toBe(false)
+  })
+
   it('invalid shapes give a ShowFileError, never a crash', () => {
     const cases: ((r: Record<string, unknown>) => void)[] = [
       (r) => { r.members = 'x' },

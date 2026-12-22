@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useFrame } from '@react-three/fiber'
@@ -7,16 +7,25 @@ import { VENUE_PRESETS } from '@core/model/defaults'
 import {
   crowdCount,
   crowdLayout,
-  crowdPose,
   hashSeed,
   mulberry32,
-  type CrowdPoseInput,
-  type DanceContextTracker,
-  type Pose
+  seededUnit,
+  type DanceContextTracker
 } from '@core/anim/dance'
+import {
+  MAX_SURFERS,
+  crowdField,
+  crowdMove,
+  newCrowdMove,
+  newSurfer,
+  surferAt,
+  surferCount,
+  type CrowdField
+} from '@core/anim/crowdMoves'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import { MODEL_HEIGHT, personScale, pickClothing, pickHair, pickLegs } from './crowdLook'
+import { finishGlow, glowGeometry, glowMaterial, setGlow } from './crowdGlow'
 
 const CROWD_SEED = 0x5eed
 
@@ -30,6 +39,12 @@ const ARM_RADIUS = 0.045
 const ARM_LENGTH = 0.54
 const HEAD_RADIUS = 0.11
 const HEAD_Y = MODEL_HEIGHT - HEAD_RADIUS
+/** Pivot of the head pitch. */
+const NECK_Y = 1.55
+/** Light in a raised hand, from the shoulder along the arm. */
+const PHONE_REACH = 0.64
+/** Middle of the body, the point a carried person is held by. */
+const BODY_Y = 0.9
 /** Arm angle from hanging down: at rest (a gap from the torso), and raised overhead, radians. */
 const ARM_REST = 0.1
 const ARM_UP = 2.8
@@ -89,41 +104,84 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0)
 const noRaycast = (): void => {}
 
 interface Layout {
-  n: number
-  x: Float32Array
-  z: Float32Array
-  yaw: Float32Array
+  field: CrowdField
   scale: Float32Array
-  seed: Uint32Array
 }
 
 function buildLayout(stage: Stage, quality: Quality): Layout {
-  const positions = crowdLayout(
-    crowdCount(stage.venue, quality),
-    stage,
-    VENUE_PRESETS[stage.venue].audienceDepth,
-    CROWD_SEED
-  )
+  const { audienceDepth } = VENUE_PRESETS[stage.venue]
+  const positions = crowdLayout(crowdCount(stage.venue, quality), stage, audienceDepth, CROWD_SEED)
   const n = positions.length
-  const layout: Layout = {
-    n,
-    x: new Float32Array(n),
-    z: new Float32Array(n),
-    yaw: new Float32Array(n),
-    scale: new Float32Array(n),
-    seed: new Uint32Array(n)
-  }
+  const x = new Float32Array(n)
+  const z = new Float32Array(n)
+  const yaw = new Float32Array(n)
+  const scale = new Float32Array(n)
+  const seed = new Uint32Array(n)
   const rand = mulberry32(CROWD_SEED + 1)
   const stageCentreZ = -stage.depth / 2
   positions.forEach((p, i) => {
-    layout.x[i] = p.x
-    layout.z[i] = p.z
+    x[i] = p.x
+    z[i] = p.z
     // Facing the centre of the stage (−z), with a little personal variation.
-    layout.yaw[i] = Math.atan2(-p.x, stageCentreZ - p.z) + (rand() - 0.5) * 0.5
-    layout.scale[i] = personScale(rand())
-    layout.seed[i] = hashSeed(CROWD_SEED, i)
+    yaw[i] = Math.atan2(-p.x, stageCentreZ - p.z) + (rand() - 0.5) * 0.5
+    scale[i] = personScale(rand())
+    seed[i] = hashSeed(CROWD_SEED, i)
   })
-  return layout
+  return { field: crowdField(stage, audienceDepth, x, z, yaw, seed), scale }
+}
+
+/** Matrices of the frame loop, and the meshes they go to. */
+interface Drawing {
+  torso: THREE.InstancedMesh
+  head: THREE.InstancedMesh
+  leftArm: THREE.InstancedMesh
+  rightArm: THREE.InstancedMesh
+  euler: THREE.Euler
+  root: THREE.Matrix4
+  upper: THREE.Matrix4
+  local: THREE.Matrix4
+  /** After `drawUpper`: the right arm. */
+  world: THREE.Matrix4
+}
+
+/** Upper body, head and arms of instance `i`, standing on `d.root`. */
+function drawUpper(
+  d: Drawing,
+  i: number,
+  sway: number,
+  bend: number,
+  headBob: number,
+  nod: number,
+  left: number,
+  right: number
+): void {
+  const { root, upper, local, world } = d
+  // The upper body leans about the hips (0, HIP_Y, 0): sway, then forward bend.
+  local.makeRotationFromEuler(d.euler.set(bend, 0, sway))
+  const e = local.elements
+  local.setPosition(-HIP_Y * e[4], HIP_Y * (1 - e[5]), -HIP_Y * e[6])
+  upper.multiplyMatrices(root, local)
+  d.torso.setMatrixAt(i, upper)
+
+  const above = HEAD_Y - NECK_Y
+  local
+    .makeRotationX(nod)
+    .setPosition(
+      0,
+      NECK_Y + above * Math.cos(nod) - headBob * HEAD_BOB_DROP,
+      above * Math.sin(nod) + headBob * HEAD_BOB_FORWARD
+    )
+  world.multiplyMatrices(upper, local)
+  d.head.setMatrixAt(i, world)
+
+  // Raised arms pump a little on the beat.
+  const reach = ARM_UP - ARM_REST - 0.25 * headBob
+  local.makeRotationZ(ARM_REST + left * reach).setPosition(SHOULDER_X, SHOULDER_Y, 0)
+  world.multiplyMatrices(upper, local)
+  d.leftArm.setMatrixAt(i, world)
+  local.makeRotationZ(-(ARM_REST + right * reach)).setPosition(-SHOULDER_X, SHOULDER_Y, 0)
+  world.multiplyMatrices(upper, local)
+  d.rightArm.setMatrixAt(i, world)
 }
 
 interface Props {
@@ -134,9 +192,9 @@ interface Props {
 }
 
 /**
- * Audience silhouettes in front of the stage, dancing to the playhead with an energy driven by
- * the mood and the section (see `crowdPose`). Legs, torso, head and both arms are instanced
- * meshes with one matrix per person per frame. Never hit by raycasts (clicks go to fixtures and
+ * Audience silhouettes in front of the stage, moving to the playhead as the scene of the section
+ * asks (see `crowdMove`), plus the few people carried over them and the lights they hold. Legs,
+ * torso, head and both arms are instanced meshes with one matrix per person per frame. Never hit by raycasts (clicks go to fixtures and
  * members).
  */
 function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
@@ -148,6 +206,11 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     [venue, width, depth, quality]
   )
 
+  const n = layout.field.n
+  const drawn = n + MAX_SURFERS
+  const glow = useMemo(() => glowGeometry(n), [n])
+  useEffect(() => () => glow.dispose(), [glow])
+
   const legsMesh = useRef<THREE.InstancedMesh>(null)
   const torsoMesh = useRef<THREE.InstancedMesh>(null)
   const head = useRef<THREE.InstancedMesh>(null)
@@ -155,12 +218,16 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
   const rightArm = useRef<THREE.InstancedMesh>(null)
 
   const scratch = useRef({
-    input: { beat: 0, energy: 'moyenne', free: false, moodEnergy: 0.5, seed: 0 } as CrowdPoseInput,
-    pose: { lift: 0, sway: 0, armsUp: 0, headBob: 0 } as Pose,
-    root: new THREE.Matrix4(),
-    upper: new THREE.Matrix4(),
-    local: new THREE.Matrix4(),
-    world: new THREE.Matrix4(),
+    move: newCrowdMove(),
+    surfers: Array.from({ length: MAX_SURFERS }, newSurfer),
+    lights: 0,
+    drawing: {
+      euler: new THREE.Euler(),
+      root: new THREE.Matrix4(),
+      upper: new THREE.Matrix4(),
+      local: new THREE.Matrix4(),
+      world: new THREE.Matrix4()
+    } as Drawing,
     position: new THREE.Vector3(),
     quaternion: new THREE.Quaternion(),
     scale: new THREE.Vector3(),
@@ -174,7 +241,7 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
   useLayoutEffect(() => {
     const rand = mulberry32(CROWD_SEED + 2)
     const color = new THREE.Color()
-    for (let i = 0; i < layout.n; i++) {
+    for (let i = 0; i < drawn; i++) {
       pickClothing(rand, color)
       torsoMesh.current?.setColorAt(i, color)
       leftArm.current?.setColorAt(i, color)
@@ -191,7 +258,7 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     ]) {
       if (m?.instanceColor) m.instanceColor.needsUpdate = true
     }
-  }, [layout])
+  }, [layout, drawn])
 
   useFrame(() => {
     const beat = uiStore.getState().playheadBeat
@@ -209,46 +276,50 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     sc.lastLayout = layout
 
     const ctx = dance.at(song, beat)
-    const { input, pose, root, upper, local, world } = sc
-    input.beat = beat
-    input.energy = ctx.energy
-    input.free = ctx.free
-    input.moodEnergy = ctx.moodEnergy
-    input.sec = ctx.sec
+    const { move, surfers, drawing } = sc
+    drawing.torso = t
+    drawing.head = h
+    drawing.leftArm = la
+    drawing.rightArm = ra
+    const { root, local, world } = drawing
+    const { field } = layout
+    for (let k = 0; k < surferCount(field.venue); k++) surferAt(field, k, ctx, surfers[k])
 
-    for (let i = 0; i < layout.n; i++) {
-      input.seed = layout.seed[i]
-      crowdPose(input, pose)
-
-      sc.position.set(layout.x[i], pose.lift, layout.z[i])
-      sc.quaternion.setFromAxisAngle(Y_AXIS, layout.yaw[i])
+    let lights = 0
+    for (let i = 0; i < n; i++) {
+      crowdMove(field, i, ctx, beat, surfers, move)
+      sc.position.set(field.x[i] + move.dx, move.lift, field.z[i] + move.dz)
+      sc.quaternion.setFromAxisAngle(Y_AXIS, field.yaw[i] + move.turn)
       sc.scale.setScalar(layout.scale[i])
       root.compose(sc.position, sc.quaternion, sc.scale)
       lg.setMatrixAt(i, root)
-
-      // The upper body leans about the hips: rotation by `sway` around (0, HIP_Y, 0).
-      const s = pose.sway
-      local.makeRotationZ(s).setPosition(HIP_Y * Math.sin(s), HIP_Y * (1 - Math.cos(s)), 0)
-      upper.multiplyMatrices(root, local)
-      t.setMatrixAt(i, upper)
-
-      local.makeTranslation(
-        0,
-        HEAD_Y - pose.headBob * HEAD_BOB_DROP,
-        pose.headBob * HEAD_BOB_FORWARD
-      )
-      world.multiplyMatrices(upper, local)
-      h.setMatrixAt(i, world)
-
-      // Raised arms pump a little on the beat.
-      const angle = ARM_REST + pose.armsUp * (ARM_UP - ARM_REST - 0.25 * pose.headBob)
-      local.makeRotationZ(angle).setPosition(SHOULDER_X, SHOULDER_Y, 0)
-      world.multiplyMatrices(upper, local)
-      la.setMatrixAt(i, world)
-      local.makeRotationZ(-angle).setPosition(-SHOULDER_X, SHOULDER_Y, 0)
-      world.multiplyMatrices(upper, local)
-      ra.setMatrixAt(i, world)
+      drawUpper(drawing, i, move.sway, move.bend, move.headBob, move.nod, move.armL, move.armR)
+      if (move.phone > 0) {
+        // `world` is still the right arm.
+        sc.position.set(0, -PHONE_REACH, 0).applyMatrix4(world)
+        setGlow(glow, lights++, sc.position, move.phone, seededUnit(field.seed[i], 8) < 0.3 ? 1 : 0)
+      }
     }
+    // Carried people: lying on their back, head toward the stage; the unused ones are not drawn.
+    for (let k = 0; k < MAX_SURFERS; k++) {
+      const s = surfers[k]
+      if (s.tilt > 0) {
+        const kick = Math.sin(Math.PI * ctx.felt + s.seed)
+        root.makeRotationX((-Math.PI / 2) * s.tilt).setPosition(s.x, s.y, s.z)
+        root.multiply(local.makeTranslation(0, -BODY_Y, 0))
+        lg.setMatrixAt(n + k, root)
+        drawUpper(drawing, n + k, 0.08 * kick, 0, 0, 0, 0.55 + 0.15 * kick, 0.55 - 0.15 * kick)
+      } else {
+        root.makeScale(0, 0, 0)
+        lg.setMatrixAt(n + k, root)
+        t.setMatrixAt(n + k, root)
+        h.setMatrixAt(n + k, root)
+        la.setMatrixAt(n + k, root)
+        ra.setMatrixAt(n + k, root)
+      }
+    }
+    finishGlow(glow, lights, sc.lights > 0)
+    sc.lights = lights
     lg.instanceMatrix.needsUpdate = true
     t.instanceMatrix.needsUpdate = true
     h.instanceMatrix.needsUpdate = true
@@ -256,40 +327,41 @@ function CrowdImpl({ stage, quality, dance }: Props): React.JSX.Element | null {
     ra.instanceMatrix.needsUpdate = true
   })
 
-  if (layout.n === 0) return null
+  if (n === 0) return null
   // A new layout (venue, width or quality) remounts the instanced meshes with the new count.
   return (
-    <group key={`${venue}:${width}:${depth}:${quality}:${layout.n}`}>
+    <group key={`${venue}:${width}:${depth}:${quality}:${n}`}>
       <instancedMesh
         ref={legsMesh}
-        args={[legs, bodyMaterial, layout.n]}
+        args={[legs, bodyMaterial, drawn]}
         raycast={noRaycast}
         frustumCulled={false}
       />
       <instancedMesh
         ref={torsoMesh}
-        args={[torso, bodyMaterial, layout.n]}
+        args={[torso, bodyMaterial, drawn]}
         raycast={noRaycast}
         frustumCulled={false}
       />
       <instancedMesh
         ref={head}
-        args={[headGeometry, headMaterial, layout.n]}
+        args={[headGeometry, headMaterial, drawn]}
         raycast={noRaycast}
         frustumCulled={false}
       />
       <instancedMesh
         ref={leftArm}
-        args={[armGeometry, bodyMaterial, layout.n]}
+        args={[armGeometry, bodyMaterial, drawn]}
         raycast={noRaycast}
         frustumCulled={false}
       />
       <instancedMesh
         ref={rightArm}
-        args={[armGeometry, bodyMaterial, layout.n]}
+        args={[armGeometry, bodyMaterial, drawn]}
         raycast={noRaycast}
         frustumCulled={false}
       />
+      <points geometry={glow} material={glowMaterial()} raycast={noRaycast} frustumCulled={false} />
     </group>
   )
 }

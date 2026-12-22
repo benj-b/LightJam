@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type {
   Clip,
+  CrowdMode,
   Fixture,
   FixtureGroup,
   FixtureRole,
@@ -26,6 +27,7 @@ import { MOODS } from '@core/analysis/mood'
 import { GENRES } from '@core/autoprog/genres'
 import { SECOND_INSTRUMENTS } from '@core/model/memberLook'
 import { playedInstrument } from '@core/anim/playing'
+import { CROWD_MODES, sectionScenes } from '@core/anim/crowdScenes'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { angleChanged, wrapAngle } from '@core/stage/placement'
@@ -681,6 +683,7 @@ function SectionInspector({
       >
         Régénérer cette section
       </button>
+      <SectionCrowdRow section={section} song={song} />
       <SectionPlaysRows section={section} members={members} />
       {!section.free && <SectionTempoRow section={section} song={song} />}
       <h3 className="pn-heading">Métrique</h3>
@@ -700,6 +703,35 @@ function SectionInspector({
       />
       <p className="pn-hint">S&apos;applique à partir du début de cette section.</p>
     </div>
+  )
+}
+
+/** « Foule » in a section: automatic (its result in brackets), or a chosen behaviour. */
+function SectionCrowdRow({ section, song }: { section: Section; song: Song }): React.JSX.Element {
+  const enabled = useProjectStore((s) => s.project.stage.crowdEnabled)
+  const scene = sectionScenes(song)[section.id]
+  const auto = scene?.auto ?? 'danse'
+  const autoLabel = CROWD_MODES.find((m) => m.id === auto)?.label
+  return (
+    <>
+      <SelectField<CrowdMode | 'auto'>
+        label="Foule"
+        value={section.crowd ?? 'auto'}
+        options={[
+          ['auto', `Automatique (${autoLabel})`],
+          ...CROWD_MODES.map((m) => [m.id, m.label] as [CrowdMode, string])
+        ]}
+        onChange={(v) =>
+          projectStore.getState().setSectionCrowd(section.id, v === 'auto' ? null : v)
+        }
+      />
+      {section.crowd === 'wall-of-death' && scene?.crowd !== 'wall-of-death' && (
+        <p className="pn-hint">
+          Pas assez de temps avant cette partie pour ouvrir la foule : ce sera un mosh pit.
+        </p>
+      )}
+      {!enabled && <p className="pn-hint">La foule est masquée (bibliothèque, onglet Lieu).</p>}
+    </>
   )
 }
 

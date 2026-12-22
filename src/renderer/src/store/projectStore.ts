@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
-  Beat, Clip, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
+  Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
   Program, Project, Quality, RGB, Section, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
@@ -58,6 +58,8 @@ export interface ProjectState {
   removeSection(id: Id): void
   setSectionFree(id: Id, free: boolean): void
   setSectionKind(id: Id, kind: SectionKind): void
+  /** What the crowd does in a section; null = automatic. */
+  setSectionCrowd(id: Id, mode: CrowdMode | null): void
   /** `null` goes back to the colour proposed for the genre and mood (automatic following). */
   setMainColor(rgb: RGB | null): void
   /** Draws a new program seed: the next regeneration gives another variant. */
@@ -476,6 +478,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const at = Math.round(atBeat)
           if (at <= sec.start || at >= sec.end) return cancel()
           const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
+          if (sec.crowd) right.crowd = sec.crowd
           sec.end = at
           sections.splice(i + 1, 0, right)
           inheritPlaysSecond(p, [sec.id], right.id)
@@ -505,6 +508,14 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const s = p.song?.sections.find((x) => x.id === id)
           if (!s || s.kind === kind) return cancel()
           s.kind = kind
+        })
+      },
+      setSectionCrowd: (id, mode) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s || (s.crowd ?? null) === mode) return cancel()
+          if (mode) s.crowd = mode
+          else delete s.crowd
         })
       },
       setMainColor: (rgb) => {

@@ -29,7 +29,10 @@ export interface FixtureGroup { id: Id; name: string; fixtureIds: Id[] }
 export type MoodId = 'energique' | 'sombre' | 'melancolique' | 'joyeux' | 'planant' | 'agressif' | 'romantique'
 export type SectionKind = 'intro' | 'couplet' | 'pre-refrain' | 'refrain' | 'pont' | 'breakdown' | 'solo' | 'silence' | 'outro' | 'autre'
 export type GenreId = 'metal' | 'rock' | 'pop' | 'electro' | 'hiphop' | 'jazz' | 'folk' | 'autre'
-export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean }
+/** What the crowd does in a section. */
+export type CrowdMode = 'danse' | 'headbang' | 'mosh-pit' | 'circle-pit' | 'wall-of-death' | 'lumieres' | 'calme'
+/** `crowd`: chosen by the user; absent = automatic, from the genre and the section (`sectionScenes`). */
+export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode }
 export interface MeterChange { atBeat: number; beatsPerBar: number; denominator: 2 | 4 | 8 }   // atBeat entier
 /** `feel` (ratio 0.5 or 2): felt tempo, the grid is unchanged. `tempo`: the section's beats follow the new tempo. */
 export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }

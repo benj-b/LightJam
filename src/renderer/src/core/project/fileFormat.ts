@@ -6,6 +6,7 @@ import { isSectionKind, kindFromName } from '../model/sectionKinds'
 import { isGenreId, suggestedMainColor } from '../autoprog/genres'
 import { MOODS } from '../analysis/mood'
 import { isPyro } from '../effects/pyro'
+import { isCrowdMode } from '../anim/crowdScenes'
 import { lookFromId, sanitizeLook, sanitizeSecond } from '../model/memberLook'
 
 export const CURRENT_SCHEMA_VERSION = 3
@@ -176,9 +177,11 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
     { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
-  ]).map((sec) => ({
+  ]).map(({ crowd, ...sec }) => ({
     ...sec,
-    kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : '')
+    kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : ''),
+    // Absent = automatic; an unknown choice falls back to it.
+    ...(isCrowdMode(crowd) ? { crowd } : {})
   }))
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE
   const mood = isMood(raw.mood) ? raw.mood : DEFAULT_MOOD

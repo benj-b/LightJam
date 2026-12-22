@@ -411,6 +411,25 @@ describe('projectStore v2 song settings', () => {
     expect(st.getState().project.song!.sections[0].kind).toBe('autre')
   })
 
+  it('setSectionCrowd chooses and clears the crowd mode, one undo step each; a split keeps it', () => {
+    const st = songStore()
+    const crowd = (i: number): unknown => st.getState().project.song!.sections[i].crowd
+    st.getState().setSectionCrowd('B', 'circle-pit')
+    expect(crowd(1)).toBe('circle-pit')
+    const steps = st.getState().past.length
+    st.getState().setSectionCrowd('B', 'circle-pit')
+    expect(st.getState().past).toHaveLength(steps)
+    st.getState().splitSection(20)
+    expect([crowd(1), crowd(2)]).toEqual(['circle-pit', 'circle-pit'])
+    st.getState().undo()
+    st.getState().setSectionCrowd('B', null)
+    expect('crowd' in st.getState().project.song!.sections[1]).toBe(false)
+    st.getState().undo()
+    expect(crowd(1)).toBe('circle-pit')
+    st.getState().undo()
+    expect(crowd(1)).toBeUndefined()
+  })
+
   it('updateSong follows genre and mood while the colour is not custom, in one undo step', () => {
     const st = songStore()
     st.getState().updateSong({ genre: 'metal' })
