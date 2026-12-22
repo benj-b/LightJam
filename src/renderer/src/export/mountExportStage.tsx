@@ -29,6 +29,8 @@ export function mountExportStage(o: MountStageOptions): Promise<MountedStage> {
     let mounted = true
     /** The first scene error after it was ready. */
     let failure: { error: unknown } | null = null
+    /** Rejects the waits for a scene that an error will never let settle. */
+    const broken = new Set<(e: unknown) => void>()
     /** The canvas watched for a lost context, once the scene is ready. */
     let watched: HTMLCanvasElement | null = null
     const onContextLost = (): void => fail(new Error(GPU_RESET_ERROR))
@@ -42,6 +44,7 @@ export function mountExportStage(o: MountStageOptions): Promise<MountedStage> {
     const fail = (e: unknown): void => {
       if (settled) {
         failure ??= { error: e }
+        broken.forEach((reject) => reject(e))
         return
       }
       settled = true
@@ -74,9 +77,25 @@ export function mountExportStage(o: MountStageOptions): Promise<MountedStage> {
           watched.addEventListener('webglcontextlost', onContextLost)
           const api: ExportStageApi = {
             canvas: scene.canvas,
-            renderAt: (t) => {
+            renderAt: (t, clock) => {
               check()
-              scene.renderAt(t)
+              scene.renderAt(t, clock)
+            },
+            settled: async (shown) => {
+              check()
+              let stop = (): void => {}
+              // A cancel ends the wait: the caller looks at the signal before going on.
+              const over = new Promise<void>((done, no) => {
+                const cancelled = (): void => done()
+                broken.add(no)
+                o.signal.addEventListener('abort', cancelled)
+                if (o.signal.aborted) done()
+                stop = () => {
+                  broken.delete(no)
+                  o.signal.removeEventListener('abort', cancelled)
+                }
+              })
+              await Promise.race([scene.settled(shown), over]).finally(stop)
             }
           }
           resolve({ api, unmount, check })

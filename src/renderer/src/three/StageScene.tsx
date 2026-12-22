@@ -61,7 +61,7 @@ export function StageScene({
     <>
       <color attach="background" args={[background]} />
       <fogExp2 attach="fog" args={[background, 0.006 + 0.018 * stage.haze]} />
-      <HouseLights registry={registry} />
+      <HouseLights registry={registry} lamps={pool.lights > 0} />
       {outdoor && <Stars radius={120} depth={40} count={2500} factor={3} fade speed={0.3} />}
 
       <Venue stage={stage} fixtures={fixtures} settings={settings} />

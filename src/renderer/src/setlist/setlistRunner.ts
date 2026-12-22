@@ -8,7 +8,7 @@ import { getTransport, type Transport } from '../audio/transport'
 import { projectStore, type ProjectState, type ProjectStore } from '../store/projectStore'
 import { setlistStore, type SetlistStore } from '../store/setlistStore'
 import { setlistWaits, uiStore, type UiState, type UiStore } from '../store/uiStore'
-import { publishSong, readSong, type ReadSong } from './readSong'
+import { publishSong, readSong, SKIP_REASONS, type ReadSong } from './readSong'
 import { interludeNow, setInterlude, stageInterlude } from './stageInterlude'
 
 export interface SetlistView {
@@ -41,12 +41,6 @@ interface Deps {
 /** What the songs take the place of, given back as it was. */
 type Aside = Pick<ProjectState, 'project' | 'audio' | 'past' | 'future' | 'dirty' | 'filePath'> &
   Pick<UiState, 'playheadBeat' | 'loop'>
-
-const WHY = {
-  absent: 'fichier introuvable',
-  illisible: 'fichier illisible',
-  'sans-morceau': 'pas de morceau dans ce fichier'
-} as const
 
 /**
  * Plays the songs of the setlist one after the other. Each takes the place of the open project
@@ -181,7 +175,7 @@ export function createSetlistRunner({
       if (dropped()) return
       publishSong(setlist, song, file)
       if (file.status !== 'ok') {
-        pass(song, WHY[file.status])
+        pass(song, SKIP_REASONS[file.status])
         continue
       }
       const quality = project.getState().project.ui.quality
@@ -192,7 +186,7 @@ export function createSetlistRunner({
       const ready = await soundReady()
       if (dropped()) return
       if (!ready) {
-        pass(song, 'son illisible')
+        pass(song, SKIP_REASONS.muet)
         continue
       }
       await until(startMs)

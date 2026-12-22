@@ -42,7 +42,7 @@ export function Blackout(): React.JSX.Element {
 /** Lamps over the audience: across the room, in rows from the stage to the back. */
 const ACROSS = [-0.55, 0, 0.55]
 const ROWS = [0.3, 0.75]
-const LAMP_CD = 260
+const LAMP_CD = 700
 
 /** « Lumière sur le public »: real lights taken from the pool, which the dim rig leaves free. */
 export function AudienceLights({

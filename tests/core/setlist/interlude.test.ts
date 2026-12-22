@@ -57,13 +57,12 @@ describe('whether the scene changes from a song to the next', () => {
     return p
   }
 
-  it('is not changed by what does not show: song, names, identifiers, addresses, lighting', () => {
+  it('is not changed by what does not show: song, names, addresses, lighting', () => {
     const other = scene((p) => {
       p.song!.title = 'Autre'
       p.name = 'x'
-      p.members[0].id = 'z'
       p.members[0].name = 'Zoé'
-      Object.assign(p.fixtures[0], { id: 'y', name: 'n', dmx: { universe: 2, address: 9 } })
+      Object.assign(p.fixtures[0], { name: 'n', dmx: { universe: 2, address: 9 } })
       p.ui.quality = 'basse'
     })
     expect(sceneChanges(scene(), other)).toBe(false)
@@ -83,6 +82,9 @@ describe('whether the scene changes from a song to the next', () => {
       (p) => (p.stage.haze = 0.9),
       (p) => (p.stage.crowdEnabled = !p.stage.crowdEnabled),
       (p) => (p.fixtures = []),
+      // Built anew by the 3D scene.
+      (p) => (p.fixtures[0].id = 'y'),
+      (p) => (p.members[0].id = 'z'),
       (p) => (p.fixtures[0].position.x = 2),
       (p) => (p.fixtures[0].aim.tilt = 5),
       (p) => (p.members[0].position.z = 1),

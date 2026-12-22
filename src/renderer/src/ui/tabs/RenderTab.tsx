@@ -1,53 +1,25 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Beat, CameraPose, Id, Section, Song } from '@core/model/types'
 import { beatToSeconds, secondsToBeat } from '@core/time/beatGrid'
 import { getTransport } from '../../audio/transport'
 import { projectStore, useProjectStore } from '../../store/projectStore'
-import { uiStore, useUiStore, type ExportSettings, type UiState } from '../../store/uiStore'
+import { uiStore, useUiStore, type UiState } from '../../store/uiStore'
 import { ExportStage, type ExportStageApi } from '../../three/ExportStage'
 import { cameraAt, exportShots, type ExportCamera, type TimeRange } from '../../export/shots'
-import { renderVideo, type RenderProgress } from '../../export/renderVideo'
-import { checkEncodable, EXPORT_CANCELLED } from '../../export/encoder'
+import { renderVideo } from '../../export/renderVideo'
 import { SelectField } from '../panels/fields'
-import { errorMessage, formatClock, videoSize } from './renderFormat'
+import { videoSize } from './renderFormat'
 import { FramingLayer } from './FramingLayer'
 import { ShotPanel, type FramingEnd } from './ShotPanel'
+import { usePreviewSize, useVideoExport } from './useVideoExport'
+import { VideoFields, VideoRun } from './VideoExport'
 import '../panels/panels.css'
 import './render.css'
 
-const FORMATS = [
-  ['horizontal', 'Horizontal 16:9'],
-  ['vertical', 'Vertical 9:16']
-] as const
-const RESOLUTIONS = [
-  ['720', '720p'],
-  ['1080', '1080p'],
-  ['2160', '4K']
-] as const
-const FPS = [
-  ['30', '30'],
-  ['60', '60']
-] as const
-const CAMERAS: readonly (readonly [ExportCamera, string])[] = [
-  ['realisateur', 'Réalisateur'],
-  ['plans', 'Mes plans'],
-  ['face', 'Face'],
-  ['cote', 'Côté'],
-  ['plongee', 'Plongée']
-]
 const RANGES = [
   ['song', 'Morceau entier'],
   ['loop', 'Boucle sélectionnée']
 ] as const
-
-/** Longest side of the preview image, in pixels (the real size is only used by the export). */
-const PREVIEW_MAX = 960
-/** Preview size before the tab is laid out (and in tests, which have no layout). */
-const PREVIEW_FALLBACK = 640
-/** Room around the preview frame, in pixels. */
-const PREVIEW_MARGIN = 24
-/** The preview shows the frame being exported at most this often, in milliseconds. */
-const EXPORT_PREVIEW_MS = 100
 
 /**
  * The loop clipped to the song, in seconds; null without a loop or when it lies wholly outside
@@ -92,57 +64,6 @@ function framedPose(
   return cameraAt(exportShots('realisateur', song, stage, whole), beatToSeconds(song.grid, beat))
 }
 
-type Phase =
-  | { kind: 'idle' }
-  /** Checking the size, then the save dialog. */
-  | { kind: 'preparing' }
-  | { kind: 'exporting'; progress: RenderProgress | null }
-  /** `revealFailed`: « Afficher dans le dossier » could not open the folder. */
-  | { kind: 'done'; fileName: string; id: number; revealFailed?: boolean }
-  | { kind: 'cancelled' }
-  | { kind: 'error'; message: string }
-  /** The size cannot be encoded on this machine (no file was created). */
-  | { kind: 'unsupported'; message: string }
-
-/** Size of the preview frame fitted in `box` (or a default size when it has no layout). */
-function fitPreview(
-  box: { width: number; height: number } | null,
-  width: number,
-  height: number
-): { width: number; height: number } {
-  const room =
-    box && box.width > PREVIEW_MARGIN * 2 && box.height > PREVIEW_MARGIN * 2
-      ? { width: box.width - PREVIEW_MARGIN * 2, height: box.height - PREVIEW_MARGIN * 2 }
-      : { width: PREVIEW_FALLBACK, height: PREVIEW_FALLBACK }
-  const k = Math.min(
-    room.width / width,
-    room.height / height,
-    PREVIEW_MAX / Math.max(width, height)
-  )
-  return {
-    width: Math.max(16, Math.floor(width * k)),
-    height: Math.max(16, Math.floor(height * k))
-  }
-}
-
-/** Layout size of an element, followed as it changes (null without ResizeObserver). */
-function useBoxSize(
-  ref: React.RefObject<HTMLElement | null>
-): { width: number; height: number } | null {
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      setSize((s) => (s && s.width === width && s.height === height ? s : { width, height }))
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [ref])
-  return size
-}
-
 /**
  * The « Rendu » tab: the video settings, a preview of the framing at the playhead, and the
  * export with its progress. During the export the rest of the app is blocked
@@ -157,15 +78,13 @@ export function RenderTab(): React.JSX.Element | null {
 function RenderPanel({ song }: { song: Song }): React.JSX.Element {
   const settings = useUiStore((s) => s.exportSettings)
   const loop = useUiStore((s) => s.loop)
-  const exporting = useUiStore((s) => s.exporting)
   const stage = useProjectStore((s) => s.project.stage)
-  const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
-  const abortRef = useRef<AbortController | null>(null)
   /** Off-screen element the export canvas is mounted in. */
   const exportHost = useRef<HTMLDivElement>(null)
   const previewBox = useRef<HTMLDivElement>(null)
   const exportPreview = useRef<HTMLCanvasElement>(null)
-  const lastCopy = useRef(0)
+  const video = useVideoExport(exportHost, exportPreview)
+  const { busy } = video
 
   const { width, height } = videoSize(settings.format, settings.resolution)
   const clippedLoop = loopRange(song, loop)
@@ -173,15 +92,8 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
   const range =
     rangeKind === 'loop' && clippedLoop ? clippedLoop : { start: 0, end: song.durationSec }
   const frames = Math.round((range.end - range.start) * settings.fps)
-  const busy = exporting || phase.kind === 'preparing' || phase.kind === 'exporting'
 
-  const box = useBoxSize(previewBox)
-  const preview = fitPreview(box, width, height)
-
-  // Leaving the tab (it cannot happen during an export) stops an export all the same.
-  useEffect(() => () => abortRef.current?.abort(), [])
-  // Main stops the export when the window closes (« Fermer » in its question).
-  useEffect(() => window.api.onAbortExport(() => abortRef.current?.abort()), [])
+  const preview = usePreviewSize(previewBox, width, height)
 
   const [framing, setFraming] = useState<Framing | null>(null)
   /** The framing under the mouse, during a gesture. */
@@ -220,125 +132,17 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
       .setSectionShots([section.id], end === 'start' ? { ...section.shot, from: to } : { from, to })
   }
 
-  const set = (patch: Partial<ExportSettings>): void => uiStore.getState().setExportSettings(patch)
-
-  /** The export canvas, copied into the preview (throttled). */
-  const showExportFrame = (force: boolean): void => {
-    const now = performance.now()
-    if (!force && now - lastCopy.current < EXPORT_PREVIEW_MS) return
-    const source = exportHost.current?.querySelector('canvas')
-    const target = exportPreview.current
-    const ctx = target?.getContext('2d')
-    if (!source || !target || !ctx) return
-    lastCopy.current = now
-    ctx.drawImage(source, 0, 0, target.width, target.height)
-  }
-
-  const startExport = async (): Promise<void> => {
-    if (busy) return
-    // The rest of the app is blocked from the click on (tabs, undo, file menu): the panel cannot
-    // go away while the size is checked or the dialog is open, so the export never runs hidden.
-    const controller = new AbortController()
-    abortRef.current = controller
-    uiStore.getState().setExporting(true)
-    setPhase({ kind: 'preparing' })
-    const { fps, camera } = settings
-    const { start, end } = range
-    try {
-      const problem = await checkEncodable(width, height, fps)
-      if (controller.signal.aborted) {
-        setPhase({ kind: 'cancelled' })
-        return
-      }
-      if (problem) {
-        setPhase({ kind: 'unsupported', message: problem })
-        return
-      }
-      const project = projectStore.getState().project
-      let file: { id: number; fileName: string } | null
-      try {
-        file = await window.api.exportChooseFile(song.title.trim() || project.name)
-      } catch (e) {
-        setPhase({ kind: 'error', message: errorMessage(e) })
-        return
-      }
-      if (!file) {
-        setPhase({ kind: 'idle' })
-        return
-      }
-      if (controller.signal.aborted) {
-        await window.api.exportAbort(file.id).catch(() => undefined)
-        setPhase({ kind: 'cancelled' })
-        return
-      }
-
-      lastCopy.current = 0
-      setPhase({ kind: 'exporting', progress: null })
-      const result = await renderVideo({
-        width,
-        height,
-        fps,
-        start,
-        end,
-        camera,
-        sinkId: file.id,
-        container: exportHost.current ?? undefined,
-        signal: controller.signal,
-        onProgress: (p) => {
-          showExportFrame(p.frame === p.total)
-          setPhase({ kind: 'exporting', progress: p })
-        }
-      })
-      setPhase(
-        result.status === 'done'
-          ? { kind: 'done', fileName: result.fileName, id: file.id }
-          : { kind: 'cancelled' }
-      )
-    } catch (e) {
-      // A cancel that reached the encoder while it was finishing, or an error caused by the
-      // cancel (main deleted the file when the window began to close).
-      if (controller.signal.aborted || (e instanceof Error && e.message === EXPORT_CANCELLED))
-        setPhase({ kind: 'cancelled' })
-      else setPhase({ kind: 'error', message: errorMessage(e) })
-    } finally {
-      abortRef.current = null
-      uiStore.getState().setExporting(false)
-    }
-  }
+  const startExport = (): Promise<void> =>
+    video.start(song.title.trim() || projectStore.getState().project.name, (job) =>
+      renderVideo({ ...job, start: range.start, end: range.end })
+    )
 
   return (
     <div className="render-tab">
       <aside className="pn render-panel" aria-label="Réglages de la vidéo">
         <div className="pn-body pn-form">
           <div className="pn-title">Vidéo</div>
-          <SelectField
-            label="Format"
-            value={settings.format}
-            options={FORMATS}
-            disabled={busy}
-            onChange={(format) => set({ format })}
-          />
-          <SelectField
-            label="Résolution"
-            value={String(settings.resolution) as '720' | '1080' | '2160'}
-            options={RESOLUTIONS}
-            disabled={busy}
-            onChange={(v) => set({ resolution: Number(v) as ExportSettings['resolution'] })}
-          />
-          <SelectField
-            label="Images par seconde"
-            value={String(settings.fps) as '30' | '60'}
-            options={FPS}
-            disabled={busy}
-            onChange={(v) => set({ fps: Number(v) as ExportSettings['fps'] })}
-          />
-          <SelectField
-            label="Caméra"
-            value={settings.camera}
-            options={CAMERAS}
-            disabled={busy}
-            onChange={(camera) => set({ camera })}
-          />
+          <VideoFields disabled={busy} />
           {settings.camera === 'plans' && (
             <ShotPanel
               song={song}
@@ -354,65 +158,18 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
             options={RANGES}
             disabledOptions={clippedLoop ? [] : ['loop']}
             disabled={busy}
-            onChange={(r) => set({ range: r })}
+            onChange={(r) => uiStore.getState().setExportSettings({ range: r })}
           />
-          <p className="pn-hint">
-            {`Vidéo de ${formatClock(frames / settings.fps)}, ${width}×${height}, ${settings.fps} images/s`}
-          </p>
-
-          <button
-            type="button"
-            className="pn-button render-export"
-            disabled={busy}
-            onClick={() => void startExport()}
-          >
-            Exporter la vidéo…
-          </button>
-
-          {phase.kind === 'exporting' && (
-            <div className="render-progress">
-              <progress max={phase.progress?.total ?? 1} value={phase.progress?.frame ?? 0} />
-              <p>{progressLine(phase.progress)}</p>
-              <button type="button" className="pn-button" onClick={() => abortRef.current?.abort()}>
-                Annuler
-              </button>
-            </div>
-          )}
-
-          <div role="status" className="render-status">
-            {phase.kind === 'done' && (
-              <>
-                <p>{`Vidéo enregistrée : ${phase.fileName}`}</p>
-                <div className="render-reveal">
-                  <button
-                    type="button"
-                    className="pn-button"
-                    onClick={() => {
-                      const done = phase
-                      window.api.exportReveal(done.id).catch(() => {
-                        setPhase((p) => (p === done ? { ...done, revealFailed: true } : p))
-                      })
-                    }}
-                  >
-                    Afficher dans le dossier
-                  </button>
-                  {phase.revealFailed && (
-                    <span className="pn-hint">{"Impossible d'ouvrir le dossier."}</span>
-                  )}
-                </div>
-              </>
-            )}
-            {phase.kind === 'cancelled' && <p>Export annulé</p>}
-            {phase.kind === 'error' && (
-              <p className="pn-danger">{`L'export a échoué : ${phase.message}`}</p>
-            )}
-            {phase.kind === 'unsupported' && <p className="pn-danger">{phase.message}</p>}
-          </div>
+          <VideoRun
+            video={video}
+            seconds={frames / settings.fps}
+            onStart={() => void startExport()}
+          />
         </div>
       </aside>
 
       <div ref={previewBox} className="render-preview" aria-label="Aperçu">
-        {phase.kind === 'exporting' ? (
+        {video.phase.kind === 'exporting' ? (
           <canvas
             ref={exportPreview}
             className="render-frame"
@@ -447,12 +204,6 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
       </div>
     </div>
   )
-}
-
-function progressLine(p: RenderProgress | null): string {
-  if (!p) return "Préparation de l'export…"
-  const percent = Math.floor((p.frame / p.total) * 100)
-  return `Image ${p.frame} / ${p.total} — ${percent} % — écoulé ${formatClock(p.elapsedSec)} — reste environ ${formatClock(p.remainingSec)}`
 }
 
 interface PreviewProps {

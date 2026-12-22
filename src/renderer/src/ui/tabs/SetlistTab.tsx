@@ -21,6 +21,8 @@ import { setlistWaits, uiStore, useUiStore } from '../../store/uiStore'
 import { NumberField, SelectField } from '../panels/fields'
 import { isEditableTarget, isModalOpen } from '../timeline/actions'
 import { fileLabel } from '../windowTitle'
+import { ConcertExport } from './ConcertExport'
+import { concertSeconds } from './concertSeconds'
 import { formatClock } from './renderFormat'
 import { StageSlot } from './StageSlot'
 import '../panels/panels.css'
@@ -55,6 +57,8 @@ export function SetlistTab(): React.JSX.Element {
   const runner = getSetlistRunner()
   const view = useStore(runner.view)
   const running = useUiStore((s) => s.setlist)
+  const exporting = useUiStore((s) => s.exporting)
+  const [exportOpen, setExportOpen] = useState(false)
 
   useEffect(() => {
     if (uiStore.getState().playing) getTransport().pause()
@@ -79,7 +83,11 @@ export function SetlistTab(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || isModalOpen()) return
       if (isEditableTarget(e.target)) return
-      if (e.key === 'Escape') return runner.stop()
+      if (uiStore.getState().exporting) return
+      if (e.key === 'Escape') {
+        if (!uiStore.getState().setlist) setExportOpen(false)
+        return runner.stop()
+      }
       if (e.key !== ' ') return
       if (e.target instanceof Element && e.target.closest('button:not(:disabled)')) return
       e.preventDefault()
@@ -96,17 +104,22 @@ export function SetlistTab(): React.JSX.Element {
 
   return (
     <div className="setlist-tab">
-      <SetlistPanel view={view} running={running} />
-      <div className="setlist-show">
-        <StageSlot showCameraButtons className="setlist-stage" />
-        <Controls view={view} running={running} />
-      </div>
+      <SetlistPanel view={view} running={running || exporting} />
+      {exportOpen && !running ? (
+        <ConcertExport onClose={() => setExportOpen(false)} />
+      ) : (
+        <div className="setlist-show">
+          <StageSlot showCameraButtons className="setlist-stage" />
+          <Controls view={view} running={running} onExport={() => setExportOpen(true)} />
+        </div>
+      )}
     </div>
   )
 }
 
 interface PartProps {
   view: SetlistView
+  /** The setlist plays, or is being exported: it cannot change. */
   running: boolean
 }
 
@@ -125,16 +138,6 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
       })
     )
   }, [songs, infos, reference])
-
-  // The songs that cannot be played are passed over, with their time in the dark.
-  let total = 0
-  let gap = 0
-  for (const s of songs) {
-    const info = infos[s.id]
-    if (info?.status !== 'ok') continue
-    total += gap + info.durationSec
-    gap = s.transition.sec
-  }
 
   const files: [string, () => void, boolean][] = [
     ['Nouvelle', () => void newSetlist(report), false],
@@ -202,7 +205,8 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
       </div>
       {songs.length > 0 && (
         <p className="setlist-total pn-dim">
-          {songs.length} morceau{songs.length > 1 ? 'x' : ''}, {formatClock(total)} en tout
+          {songs.length} morceau{songs.length > 1 ? 'x' : ''},{' '}
+          {formatClock(concertSeconds(songs, infos))} en tout
         </p>
       )}
     </aside>
@@ -381,9 +385,13 @@ function Status({
 }
 
 /** Under the stage: what plays, what follows, and the buttons. */
-function Controls({ view, running }: PartProps): React.JSX.Element {
+function Controls({
+  view,
+  running,
+  onExport
+}: PartProps & { onExport(): void }): React.JSX.Element {
   const runner = getSetlistRunner()
-  const songs = useSetlistStore((s) => s.songs)
+  const { songs, infos } = useSetlistStore((s) => s)
   const waits = useUiStore(setlistWaits)
   const { phase, index, skipped } = view
   const song = index === null ? undefined : songs[index]
@@ -422,15 +430,26 @@ function Controls({ view, running }: PartProps): React.JSX.Element {
           </button>
         </>
       ) : (
-        <button
-          type="button"
-          className="pn-button setlist-start"
-          disabled={songs.length === 0 || waits !== null}
-          title={waits ?? undefined}
-          onClick={() => runner.start()}
-        >
-          Lancer
-        </button>
+        <>
+          <button
+            type="button"
+            className="pn-button"
+            disabled={waits !== null || !songs.some((s) => infos[s.id]?.status === 'ok')}
+            title={waits ?? undefined}
+            onClick={onExport}
+          >
+            Exporter le concert…
+          </button>
+          <button
+            type="button"
+            className="pn-button setlist-start"
+            disabled={songs.length === 0 || waits !== null}
+            title={waits ?? undefined}
+            onClick={() => runner.start()}
+          >
+            Lancer
+          </button>
+        </>
       )}
     </div>
   )

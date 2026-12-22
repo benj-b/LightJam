@@ -40,6 +40,9 @@
 .render-status p {
   margin: 0;
 }
+.render-skipped {
+  color: #ffb866;
+}
 .render-reveal {
   display: flex;
   align-items: center;

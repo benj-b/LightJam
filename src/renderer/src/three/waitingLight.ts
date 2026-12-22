@@ -12,7 +12,7 @@ const WARM: RGB = { r: 1, g: 0.6, b: 0.28 }
 /** Level of the rig, and of the blinders: they face the audience. */
 const LEVELS: Record<TransitionKind, { rig: number; blinders: number }> = {
   noir: { rig: 0, blinders: 0 },
-  tamisee: { rig: 0.16, blinders: 0 },
+  tamisee: { rig: 0.22, blinders: 0 },
   couleur: { rig: 0.5, blinders: 0 },
   public: { rig: 0.1, blinders: 0.4 }
 }

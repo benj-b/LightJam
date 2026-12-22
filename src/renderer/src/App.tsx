@@ -10,7 +10,7 @@ import { isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
-import { blockedBy, duringFileWork, uiStore, useUiStore } from './store/uiStore'
+import { blockedBy, duringFileWork, exportOver, uiStore, useUiStore } from './store/uiStore'
 import { setlistStore } from './store/setlistStore'
 import { bindTabToProject } from './store/tabSync'
 import { bindSystemClipboard, whenClipboardReady } from './store/systemClipboard'
@@ -112,7 +112,9 @@ function App(): React.JSX.Element {
       closing.current = true
       // The open project comes back before it is asked about, or saved.
       if (uiStore.getState().setlist) getSetlistRunner().stop()
-      void confirmDiscardChanges(setError)
+      // An export that is being cancelled gives it back too.
+      void exportOver()
+        .then(() => confirmDiscardChanges(setError))
         .then((ok) => ok && confirmDiscardSetlist(setError))
         .then((ok) => {
           if (ok) window.api.confirmClose()

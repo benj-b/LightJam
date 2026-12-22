@@ -9,6 +9,14 @@ export type ReadSong =
   | { status: 'absent' | 'sans-morceau' }
   | { status: 'illisible'; message: string }
 
+/** Why a song is passed over (`muet`: its sound cannot be decoded). */
+export const SKIP_REASONS = {
+  absent: 'fichier introuvable',
+  illisible: 'fichier illisible',
+  'sans-morceau': 'pas de morceau dans ce fichier',
+  muet: 'son illisible'
+} as const
+
 /** What the setlist needs of a project; LightJam always writes it, a damaged file may lack it. */
 function isComplete({ song, fixtures }: Project): boolean {
   return (

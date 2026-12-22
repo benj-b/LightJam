@@ -186,6 +186,18 @@ export async function duringFileWork<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Resolves once no export runs. */
+export function exportOver(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!uiStore.getState().exporting) return resolve()
+    const off = uiStore.subscribe((s) => {
+      if (s.exporting) return
+      off()
+      resolve()
+    })
+  })
+}
+
 export function useUiStore<T>(selector: (s: UiState) => T): T {
   return useStore(uiStore, selector)
 }
