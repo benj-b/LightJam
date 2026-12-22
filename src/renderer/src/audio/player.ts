@@ -7,6 +7,9 @@ export interface Player {
   onEnded(cb: () => void): void
 }
 
+/** Between two tries to start a failed sound device again. */
+const RETRY_MS = 500
+
 export function createPlayer(makeContext: () => AudioContext = () => new AudioContext()): Player {
   let ctx: AudioContext | null = null
   let buffer: AudioBuffer | null = null
@@ -17,6 +20,27 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
   let pausedAt = 0
   let loadToken = 0
   const endedCallbacks: (() => void)[] = []
+  let retry: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * The device failed (an interface unplugged, the sound service restarted): the context stops
+   * there and stays stopped. Started again for as long as the song should be playing; it goes on
+   * from where it was.
+   */
+  const startAgain = (): void => {
+    if (retry !== null || !source || !ctx) return
+    ctx.resume().catch(() => {})
+    retry = setTimeout(() => {
+      retry = null
+      if (ctx?.state !== 'running') startAgain()
+    }, RETRY_MS)
+  }
+
+  const openContext = (): AudioContext => {
+    const opened = makeContext()
+    opened.addEventListener('error', startAgain)
+    return opened
+  }
 
   const stopSource = (): void => {
     const s = source
@@ -48,7 +72,7 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
       buffer = null
       pausedAt = 0
       const token = ++loadToken
-      ctx ??= makeContext()
+      ctx ??= openContext()
       // decodeAudioData detaches the buffer it is given: decode a copy, never the stored bytes.
       const decoded = await ctx.decodeAudioData(bytes.slice().buffer)
       if (token === loadToken) buffer = decoded

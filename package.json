@@ -13,6 +13,7 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build && npm run licenses",
+    "icon": "electron scripts/icon.mjs",
     "licenses": "node scripts/third-party-licenses.mjs out/THIRD_PARTY_LICENSES.txt",
     "postinstall": "install-electron && electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",

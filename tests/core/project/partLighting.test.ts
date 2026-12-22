@@ -150,6 +150,18 @@ describe('the lighting of a whole part', () => {
     expect(clips).toEqual([[15, 4], [31, 4], [47, 4]])
   })
 
+  it('a short part repeated fires its confetti once', () => {
+    const p = show([['couplet', 8], ['refrain', 32]])
+    const cannon = p.fixtures.find((f) => f.typeId === 'confettis')!
+    const flame = p.fixtures.find((f) => f.typeId === 'flammes')!
+    p.program.tracks = [cannon, flame].map((f) => ({ id: f.typeId, target: { kind: 'fixture', id: f.id }, expanded: false, lanes: [{ param: 'tir', keyframes: [], clips: [
+      { id: `${f.typeId}-a`, effectId: 'tir', start: 2, length: 1, params: {} }
+    ] }] }))
+    const [shots, flames] = transfer(p, 's0', p, 's1').program.tracks.map((t) => t.lanes[0].clips.map((c) => c.start))
+    expect(shots).toEqual([2, 10])
+    expect(flames).toEqual([2, 10, 18, 26, 34])
+  })
+
   it('damaged sizes are refused', () => {
     const raw = JSON.parse(clipboardText(copyPart(show([['couplet', 16]]), 's0')))
     for (const part of [{ start: 0, length: 0 }, { start: 0, length: 1e-9 }, { start: -4, length: 16 }, { start: 0 }, 'x', { start: 0, length: 1e12 }])

@@ -152,8 +152,13 @@ export function pastePart(
     if (targets.length > 0) pasted++
     for (const target of targets) {
       const { track, lane } = laneOf(target, param)
-      const copies = shifts.map((shift) => ({ ...clip, start: clip.start + shift }))
-      for (const c of clipsIn(copies, rangeOf(to, param), isShot(project, track, param))) {
+      const shot = isShot(project, track, param)
+      // The cannons are loaded once: a repeated part does not fire them again.
+      const copies = (shot ? shifts.slice(0, 1) : shifts).map((shift) => ({
+        ...clip,
+        start: clip.start + shift
+      }))
+      for (const c of clipsIn(copies, rangeOf(to, param), shot)) {
         lane.clips.push({ ...c, id: newId(), params: structuredClone(copiedParams(c)) })
       }
     }

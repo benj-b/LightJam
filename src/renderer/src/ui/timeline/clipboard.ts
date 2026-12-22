@@ -142,10 +142,16 @@ function selectedSection(project: ProjectStore, ui: UiStore): Section | null {
   return project.getState().project.song?.sections.find((s) => s.id === chosen[0].id) ?? null
 }
 
+const NOTHING_COPIED = "Rien n'a été copié : ce morceau n'a pas encore d'éclairage."
+
 /** « Copier l'éclairage » of a section: everything that lights it, on every track. */
 export function copySectionLighting(project: ProjectStore, ui: UiStore, sectionId: Id): boolean {
   const { project: p } = project.getState()
   if (!p.song?.sections.some((s) => s.id === sectionId)) return false
+  if (p.program.tracks.length === 0) {
+    ui.getState().setNotice(NOTHING_COPIED)
+    return false
+  }
   ui.getState().setTimelineClipboard(copyPart(p, sectionId))
   return true
 }

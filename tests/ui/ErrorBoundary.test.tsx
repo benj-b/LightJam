@@ -51,6 +51,21 @@ describe('ErrorBoundary (final review I5)', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('says that the 3D is missing when that is what stopped it', () => {
+    const NoGl = (): React.JSX.Element => {
+      throw new Error('THREE.WebGLRenderer: Error creating WebGL context.')
+    }
+    render(
+      <ErrorBoundary>
+        <NoGl />
+      </ErrorBoundary>
+    )
+    const said = screen.getByRole('alert').textContent
+    expect(said).toContain("LightJam n'arrive pas à afficher la 3D sur cet ordinateur")
+    expect(said).not.toContain('inattendue')
+    expect(screen.getByRole('button', { name: 'Recharger' })).toBeTruthy()
+  })
+
   it('reports a failed backup save', async () => {
     render(
       <ErrorBoundary onReload={() => {}}>

@@ -21,7 +21,7 @@ test('packaged app starts on the Scène tab', async () => {
     const page = await app.firstWindow()
     if (process.env.LIGHTJAM_NO_3D) {
       // The app starts and its page runs, up to the 3D this computer does not have.
-      await expect(page.getByRole('alert')).toContainText('Une erreur inattendue')
+      await expect(page.getByRole('alert')).toContainText("n'arrive pas à afficher la 3D")
       expect(await page.evaluate(() => typeof window.api.openShow)).toBe('function')
       return
     }
