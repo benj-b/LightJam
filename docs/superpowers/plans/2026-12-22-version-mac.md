@@ -21,8 +21,8 @@
 ### Task 1: Adapter l'appli
 **Files:** `src/renderer/src/ui/platform.ts`, `src/main/{macMenu,setlistFiles,index}.ts`, `TopBar.tsx`, `Timeline.tsx`, `TempoLane.tsx`, `SectionsLane.tsx`, `MidiTest.tsx`, `midiMonitor.ts`
 **Interfaces:** `isMac(): boolean` ; `keys(text: string): string` (« Ctrl+Maj+S » → « ⇧⌘S ») ; `systemName(): string` ; `rightClickOnMac(win): () => void` ; `macMenu(name): MenuItemConstructorOptions[]`
-- [ ] Tests : libellés, Ctrl+clic, menu, chemins des setlists
-- [ ] Code, tests verts, commit
+- [x] Tests : libellés, Ctrl+clic, menu, chemins des setlists
+- [x] Code, tests verts, commit
 
 ### Task 2: Fabriquer et tester
 **Files:** `electron-builder.yml`, `build/entitlements.mac.plist`, `.github/workflows/mac.yml`, `tests/e2e/*.spec.ts`, `tests/e2e/helpers.ts`

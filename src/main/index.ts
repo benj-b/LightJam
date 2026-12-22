@@ -16,7 +16,7 @@ import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
 import { createExportActivity } from './exportActivity'
 import { createTimelineClipboard } from './timelineClipboard'
-import { macMenu } from './macMenu'
+import { macMenu, type EditCommand, type EditTargets } from './macMenu'
 import { createShareGuard, packSetlist, unpackSetlist } from './setlistFiles'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -33,6 +33,8 @@ const exportSink = createExportSink({ open, unlink, rename, access })
 /** The renderer's « export running » flag: keeps the computer awake, and closing asks first. */
 const exportActivity = createExportActivity(powerSaveBlocker)
 const timelineClipboard = createTimelineClipboard(clipboard, ClipboardItem)
+/** Where the songs still missing from the open setlist were expected. */
+const missingSongs = new Map<string, string>()
 let dirty = false
 let closeConfirmed = false
 
@@ -88,7 +90,24 @@ async function askCloseDuringExport(win: BrowserWindow): Promise<boolean> {
   return response === 0
 }
 
+/** The Édition menu of the Mac: `undo:`, `copy:`… are the names macOS gives these commands. */
+const editTargets: EditTargets = {
+  page: (command) => {
+    const page = BrowserWindow.getFocusedWindow()?.webContents
+    if (!page?.isFocused()) return false
+    page.send('app:edit', command)
+    return true
+  },
+  system: (command) => Menu.sendActionToFirstResponder(`${command}:`)
+}
+
 function registerIpc(): void {
+  // The page had no use for a command of the menu: it is for the text field.
+  ipcMain.on('app:edit-text', (_e, command: unknown) => {
+    const known: unknown[] = ['undo', 'redo', 'copy', 'paste'] satisfies EditCommand[]
+    if (process.platform === 'darwin' && known.includes(command))
+      editTargets.system(command as EditCommand)
+  })
   ipcMain.on('app:set-dirty', (_e, value: boolean) => {
     dirty = value
   })
@@ -211,7 +230,7 @@ function registerSetlistIpc(): void {
         () => true,
         () => false
       )
-    const text = await unpackSetlist(await readFile(path, 'utf8'), path, shares, exists)
+    const text = await unpackSetlist(await readFile(path, 'utf8'), path, shares, exists, missingSongs)
     setlistPaths.allow(path)
     return { path, text }
   })
@@ -232,7 +251,7 @@ function registerSetlistIpc(): void {
       setlistPaths.allow(target)
       shares.grant(target)
     }
-    await writeFile(target, packSetlist(text, target), 'utf8')
+    await writeFile(target, packSetlist(text, target, missingSongs), 'utf8')
     return target
   })
 }
@@ -364,7 +383,7 @@ app.whenReady().then(() => {
   // available in development through the F12 shortcut of `optimizer.watchWindowShortcuts`.
   // A Mac needs one, for the shortcuts of text fields and ⌘Q.
   Menu.setApplicationMenu(
-    process.platform === 'darwin' ? Menu.buildFromTemplate(macMenu('LightJam')) : null
+    process.platform === 'darwin' ? Menu.buildFromTemplate(macMenu('LightJam', editTargets)) : null
   )
   registerIpc()
   createWindow()

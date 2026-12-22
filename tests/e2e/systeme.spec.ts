@@ -61,6 +61,25 @@ test('the shortcuts are written and work as on this system, and the show is draw
   await shot('rendu')
 })
 
+test('the Édition menu acts on the show', async () => {
+  const redo = page.getByRole('button', { name: 'Rétablir' })
+  const choose = (label: string, command: string): Promise<void> =>
+    app.evaluate(
+      ({ BrowserWindow, Menu }, c) => {
+        const edit = Menu.getApplicationMenu()?.items.find((m) => m.label === 'Édition')
+        // Only a Mac has the menu; elsewhere, what it sends.
+        if (edit) edit.submenu!.items.find((i) => i.label === c.label)!.click()
+        else BrowserWindow.getAllWindows()[0].webContents.send('app:edit', c.command)
+      },
+      { label, command }
+    )
+  await expect(redo).toBeDisabled()
+  await choose('Annuler', 'undo')
+  await expect(redo).toBeEnabled()
+  await choose('Rétablir', 'redo')
+  await expect(redo).toBeDisabled()
+})
+
 test('quitting asks to save first; « Annuler » keeps the app, closing the window ends it', async () => {
   await app.evaluate(({ dialog }) => {
     const g = globalThis as unknown as { __answer: number; __asked: number }

@@ -1,10 +1,32 @@
 import type { MenuItemConstructorOptions } from 'electron'
 
+/** What the Édition menu does to the show as well as to a text. */
+export type EditCommand = 'undo' | 'redo' | 'copy' | 'paste'
+
+export interface EditTargets {
+  /** Hands the command to the page; false when the page does not have the focus. */
+  page(command: EditCommand): boolean
+  /** Hands it to the text field that has the focus, a save panel's included. */
+  system(command: EditCommand): void
+}
+
 /**
  * The menu bar of the Mac. Without its Édition menu, ⌘C and ⌘V do nothing in text fields. No
- * Reload: it would lose unsaved work. The shortcuts the page handles itself never reach it.
+ * Reload: it would lose unsaved work. The page gets the keys first: a shortcut only reaches the
+ * menu when the page left it. A click comes here straight, so the page is asked then.
  */
-export function macMenu(name: string): MenuItemConstructorOptions[] {
+export function macMenu(name: string, edit: EditTargets): MenuItemConstructorOptions[] {
+  const item = (
+    command: EditCommand,
+    label: string,
+    accelerator: string
+  ): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    click: (_item, _win, event) => {
+      if (event.triggeredByAccelerator || !edit.page(command)) edit.system(command)
+    }
+  })
   return [
     {
       label: name,
@@ -21,12 +43,12 @@ export function macMenu(name: string): MenuItemConstructorOptions[] {
     {
       label: 'Édition',
       submenu: [
-        { role: 'undo', label: 'Annuler' },
-        { role: 'redo', label: 'Rétablir' },
+        item('undo', 'Annuler', 'Cmd+Z'),
+        item('redo', 'Rétablir', 'Shift+Cmd+Z'),
         { type: 'separator' },
         { role: 'cut', label: 'Couper' },
-        { role: 'copy', label: 'Copier' },
-        { role: 'paste', label: 'Coller' },
+        item('copy', 'Copier', 'Cmd+C'),
+        item('paste', 'Coller', 'Cmd+V'),
         { role: 'selectAll', label: 'Tout sélectionner' }
       ]
     },

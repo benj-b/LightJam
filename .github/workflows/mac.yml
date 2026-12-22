@@ -53,6 +53,8 @@ jobs:
   intel:
     name: Essayer (Intel)
     needs: installateur
+    # Even when a test failed on the first Mac: the installer may exist all the same.
+    if: ${{ !cancelled() }}
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:

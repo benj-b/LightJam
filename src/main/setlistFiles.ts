@@ -42,11 +42,19 @@ function mapSongs(text: string, map: (songs: Song[]) => void): string {
 
 /**
  * Adds to each song its path from the setlist file, so that a folder can be moved whole; with
- * `/` on every system, so that it can go from Windows to a Mac and back.
+ * `/` on every system, so that it can go from Windows to a Mac and back. A song of `missing`
+ * (see `unpackSetlist`) keeps the place it was expected at: its file may still come there.
  */
-export function packSetlist(text: string, file: string): string {
+export function packSetlist(
+  text: string,
+  file: string,
+  missing: ReadonlyMap<string, string> = new Map()
+): string {
   return mapSongs(text, (songs) => {
-    for (const s of songs) s.relative = relative(dirname(file), s.path).split(sep).join('/')
+    for (const s of songs) {
+      const place = missing.get(s.path) ?? s.path
+      s.relative = relative(dirname(file), place).split(sep).join('/')
+    }
   })
 }
 
@@ -59,18 +67,26 @@ function spellings(path: string): string[] {
   return [...new Set(slashes.flatMap((p) => [p, p.normalize('NFC'), p.normalize('NFD')]))]
 }
 
-/** Points each song to where it is now: beside the setlist as it was saved, else its old place. */
+/**
+ * Points each song to where it is now: beside the setlist as it was saved, else its old place.
+ * `missing` is filled with the songs found at neither, and where they were expected.
+ */
 export async function unpackSetlist(
   text: string,
   file: string,
   shares: { allows(path: string): boolean },
-  exists: (path: string) => Promise<boolean>
+  exists: (path: string) => Promise<boolean>,
+  missing: Map<string, string> = new Map()
 ): Promise<string> {
   const found = new Map<string, string>()
   const wanted = new Set<string>()
+  const old = new Map<string, string>()
   mapSongs(text, (songs) => {
     for (const s of songs)
-      if (typeof s.relative === 'string' && s.relative) wanted.add(s.relative)
+      if (typeof s.relative === 'string' && s.relative) {
+        wanted.add(s.relative)
+        old.set(s.path, s.relative)
+      }
   })
   for (const from of wanted)
     for (const spelling of spellings(from)) {
@@ -79,6 +95,10 @@ export async function unpackSetlist(
       found.set(from, path)
       break
     }
+  missing.clear()
+  for (const [path, from] of old)
+    if (!found.has(from) && !(shares.allows(path) && (await exists(path))))
+      missing.set(path, resolve(dirname(file), from.replaceAll('\\', '/')))
   return mapSongs(text, (songs) => {
     for (const s of songs) {
       const now = found.get(String(s.relative))

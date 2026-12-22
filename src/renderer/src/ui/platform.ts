@@ -33,3 +33,20 @@ export function rightClickOnMac(win: Window): () => void {
   win.addEventListener('pointerdown', onPress, true)
   return () => win.removeEventListener('pointerdown', onPress, true)
 }
+
+const EDIT_KEYS = { undo: 'z', redo: 'z', copy: 'c', paste: 'v' }
+
+/**
+ * Plays the shortcut of a command chosen in the Édition menu of a Mac, where the keyboard would
+ * send it. Says whether the page used it: it leaves the keys of a text field alone.
+ */
+export function playEdit(command: keyof typeof EDIT_KEYS): boolean {
+  const key = new KeyboardEvent('keydown', {
+    key: EDIT_KEYS[command],
+    metaKey: true,
+    shiftKey: command === 'redo',
+    bubbles: true,
+    cancelable: true
+  })
+  return !(document.activeElement ?? document.body).dispatchEvent(key)
+}

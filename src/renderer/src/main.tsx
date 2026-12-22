@@ -4,9 +4,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ErrorBoundary } from './ui/ErrorBoundary'
-import { rightClickOnMac } from './ui/platform'
+import { playEdit, rightClickOnMac } from './ui/platform'
 
 rightClickOnMac(window)
+window.api.onEdit(playEdit)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

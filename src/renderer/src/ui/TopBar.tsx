@@ -96,10 +96,11 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') setOpen(false)
     }
-    document.addEventListener('pointerdown', onPointer)
+    // Before the page: a press it keeps for itself closes the menu too.
+    window.addEventListener('pointerdown', onPointer, true)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('pointerdown', onPointer, true)
       document.removeEventListener('keydown', onKey)
     }
   }, [open])

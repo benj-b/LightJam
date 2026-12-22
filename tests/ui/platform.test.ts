@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent } from '@testing-library/react'
-import { keys, rightClickOnMac, systemName } from '../../src/renderer/src/ui/platform'
+import { keys, playEdit, rightClickOnMac, systemName } from '../../src/renderer/src/ui/platform'
 
 const on = (platform: string): void => {
   vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
@@ -17,6 +17,18 @@ describe('what the system changes', () => {
     on('MacIntel')
     expect(all.map(keys)).toEqual(['⌘N', '⇧⌘S', '⇧⌘Z', 'Zoomer (⌘ molette)', '⇧ clic', '⌫ pour effacer'])
     expect(systemName()).toBe('macOS')
+  })
+
+  it('the Édition menu plays the shortcut, and says when nobody took it', () => {
+    const seen: string[] = []
+    const onKey = (e: KeyboardEvent): void => {
+      seen.push(`${e.metaKey ? '⌘' : ''}${e.shiftKey ? '⇧' : ''}${e.key}`)
+      if (e.key !== 'c') e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    expect((['undo', 'redo', 'copy', 'paste'] as const).map(playEdit)).toEqual([true, true, false, true])
+    window.removeEventListener('keydown', onKey)
+    expect(seen).toEqual(['⌘z', '⌘⇧z', '⌘c', '⌘v'])
   })
 
   it('Ctrl+click on a Mac only opens the menu', () => {

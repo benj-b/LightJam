@@ -17,6 +17,11 @@ const api: LightJamApi = {
       ipcRenderer.removeListener('app:abort-export', listener)
     }
   },
+  onEdit: (cb) => {
+    ipcRenderer.on('app:edit', (_e, command) => {
+      if (!cb(command)) ipcRenderer.send('app:edit-text', command)
+    })
+  },
   onCloseRequested: (cb) => {
     const listener = (): void => {
       // Tells main the renderer handles the close: otherwise main asks by itself.
