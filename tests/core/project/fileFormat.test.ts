@@ -202,6 +202,20 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
     expect('crowd' in out[1] || 'crowd' in out[2]).toBe(false)
   })
 
+  it('keeps the known refused effects, once each; nothing refused: no list', () => {
+    const open = (autoExcluded: unknown): unknown => {
+      const r = raw()
+      r.song = { ...song(), autoExcluded }
+      return migrate(r).song!.autoExcluded
+    }
+    expect(open(['flash', 'x', 'flammes', 'flash', 3, 'niveau'])).toEqual(['flash', 'flammes'])
+    for (const none of [undefined, null, [], ['x'], 'flash', { 0: 'flash' }]) {
+      const r = raw()
+      r.song = { ...song(), autoExcluded: none }
+      expect('autoExcluded' in migrate(r).song!, JSON.stringify(none)).toBe(false)
+    }
+  })
+
   it('invalid shapes give a ShowFileError, never a crash', () => {
     const cases: ((r: Record<string, unknown>) => void)[] = [
       (r) => { r.members = 'x' },

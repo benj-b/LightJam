@@ -37,11 +37,15 @@ export interface MeterChange { atBeat: number; beatsPerBar: number; denominator:
 /** `feel` (ratio 0.5 or 2): felt tempo, the grid is unchanged. `tempo`: the section's beats follow the new tempo. */
 export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }
 export interface BeatGrid { beatTimes: number[]; meters: MeterChange[]; tempoMarkers: TempoMarker[] }
-export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur'; genre: GenreId; mainColor: RGB; mainColorCustom: boolean; programSeed: number; baseBpm: number }
+export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur'; genre: GenreId; mainColor: RGB; mainColorCustom: boolean; programSeed: number; baseBpm: number; autoExcluded?: AutoEffectId[] }   // autoExcluded : effets refusés à l'éclairage automatique, absent = aucun
 export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe' | 'tir'
 export type ParamValue = number | RGB | PanTilt
 export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' }
 export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage' | 'tir' | 'descente' | 'vague' | 'scintillement' | 'pair-impair' | 'respiration' | 'arc-en-ciel' | 'chenillard-couleurs' | 'alternance-couleurs' | 'huit' | 'ballyhoo' | 'eventail' | 'vague-tilt'
+/** What the user may refuse to the automatic lighting: effects, and kinds of special effects. */
+export type AutoEffectId =
+  | Exclude<EffectId, 'niveau' | 'montee' | 'descente' | 'couleur-fixe' | 'fondu-couleur' | 'position-fixe' | 'strobe-continu' | 'tir'>
+  | 'flammes' | 'etincelles' | 'co2' | 'confettis'
 export interface Clip { id: Id; effectId: EffectId; start: Beat; length: Beat; params: Record<string, number | string | RGB> }
 export interface Lane { param: ParamId; clips: Clip[]; keyframes: Keyframe[] }
 export interface Track { id: Id; target: { kind: 'fixture' | 'group'; id: Id }; lanes: Lane[]; expanded: boolean }
