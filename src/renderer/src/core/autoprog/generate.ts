@@ -20,6 +20,7 @@ import type {
 } from '../model/types'
 import { barAt, barStartBeat, beatsPerBarAt, feltBeat } from '../time/beatGrid'
 import { aimAt, DOUCHE_AIM_HEIGHT, SEATED_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
+import { allowedCell, allowedClips, type AllowCtx } from './allowed'
 import { sectionEnergyClasses, type EnergyClass } from './energy'
 import { paletteFor, type Palette } from './palette'
 import { pyroClips } from './pyro'
@@ -332,6 +333,11 @@ export function generateProgram(project: Project): Program {
   const classes = sectionEnergyClasses(song)
   const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
 
+  const refused: ReadonlySet<string> = new Set(song.autoExcluded)
+  const allowCtx = ({ role, alone }: Plan, { kind }: Section): AllowCtx => ({
+    refused, palette, style, role, alone, chorus: kind === 'refrain'
+  })
+
   const ranks = chorusRank(sections)
   const rig = new Set(project.fixtures.map((f) => f.role))
 
@@ -393,7 +399,7 @@ export function generateProgram(project: Project): Program {
       for (const plan of plans) {
         if (!plan.regular) continue
         const cell = RULES[plan.role][classes[section.id]]
-        for (const original of cell.clips) {
+        for (const original of allowedClips(cell.clips, allowCtx(plan, section))) {
           const spec = substitute(original, cell.freeLevel)
           if (spec) place(plan, spec, section.start, section.end, whole())
         }
@@ -419,11 +425,10 @@ export function generateProgram(project: Project): Program {
         place(plan, aimSpec(plan.fixture, guitarist, SOLO_AIM_HEIGHT), section.start, section.end, whole())
       }
       if (!plan.regular) continue
-      let cell: KindCell = KIND_RULES[section.kind][plan.role](style)
+      let cell: KindCell = allowedCell(KIND_RULES[section.kind][plan.role](style), allowCtx(plan, section))
       if (!section.free) {
-        const { role, alone } = plan
         const { kind } = section
-        cell = signedCell(cell, { song, palette, style, role, alone, rig, kind, rank: ranks.get(section.id) })
+        cell = signedCell(cell, { ...allowCtx(plan, section), song, rig, kind, rank: ranks.get(section.id) })
       }
       if (aimSolo && plan.role === 'mobile-spot') {
         const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'
@@ -450,7 +455,12 @@ export function generateProgram(project: Project): Program {
   // Section ends: accents on the last bar, then the blackout on the last beat.
   sections.forEach((section, i) => {
     const next = sections[i + 1]
-    const accent = endAccent(section, next, style)
+    let accent = endAccent(section, next, style)
+    if (accent === 'flash' && refused.has('flash')) {
+      // A rise instead, where the music goes up; nothing elsewhere.
+      const up = next?.kind === 'refrain' || next?.kind === 'breakdown'
+      accent = up && !section.free ? 'montee' : null
+    }
     if (!next || accent === null) return
     const barStart = lastBarStart(grid, section)
     if (section.kind !== 'silence' && barStart !== null) {
@@ -467,6 +477,7 @@ export function generateProgram(project: Project): Program {
         for (const plan of plans) {
           const lane = intensityLane(plan)
           if (!plan.regular || !lane || !FLASH_ROLES.has(plan.role)) continue
+          if (plan.role === 'strobe' && refused.has('strobe-kicks')) continue
           carve(lane, barStart, section.end)
           for (let b = barStart; b < section.end - EPS; b += 1) {
             const spec: ClipSpec = { effectId: 'flash', params: () => ({}) }
@@ -496,7 +507,7 @@ export function generateProgram(project: Project): Program {
       const lane = plan.track.lanes.find((l) => l.param === 'tir')
       if (!plan.pyro || !lane) continue
       for (const c of shots) {
-        if (c.kind !== plan.pyro) continue
+        if (c.kind !== plan.pyro || refused.has(c.kind)) continue
         lane.clips.push({
           id: newId(),
           effectId: 'tir',

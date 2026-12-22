@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
-  Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
+  AutoEffectId, Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
   Program, Project, Quality, RGB, Section, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
@@ -102,6 +102,8 @@ export interface ProjectState {
     opts?: { placeStartMarker?: boolean }
   ): void
   setProgram(p: Program): void
+  /** Allows or refuses effects to the automatic lighting; the lights change when regenerated. */
+  setAutoEffects(ids: AutoEffectId[], allowed: boolean): void
   regenerateProgram(): void
   /**
    * Inserts a section of `kind` over [startBeat, endBeat) (see `insertSection`: neighbours
@@ -523,6 +525,16 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!p.song) return cancel()
           p.song.mainColor = rgb ? { ...rgb } : suggestedMainColor(p.song.genre, p.song.mood)
           p.song.mainColorCustom = rgb !== null
+        })
+      },
+      setAutoEffects: (ids, allowed) => {
+        mutate((p) => {
+          if (!p.song) return cancel()
+          const before = p.song.autoExcluded ?? []
+          const after = allowed ? before.filter((e) => !ids.includes(e)) : [...new Set([...before, ...ids])]
+          if (after.length === before.length) return cancel()
+          if (after.length > 0) p.song.autoExcluded = after
+          else delete p.song.autoExcluded
         })
       },
       newProgramSeed: () => {

@@ -3,6 +3,7 @@ import type { GenreId, MoodId, Project, Quality, RGB, TabId } from '../model/typ
 import { newId } from '../model/ids'
 import { estimateBpm } from '../time/beatGrid'
 import { isSectionKind, kindFromName } from '../model/sectionKinds'
+import { isAutoEffectId } from '../autoprog/allowed'
 import { isGenreId, suggestedMainColor } from '../autoprog/genres'
 import { MOODS } from '../analysis/mood'
 import { isPyro } from '../effects/pyro'
@@ -186,10 +187,14 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE
   const mood = isMood(raw.mood) ? raw.mood : DEFAULT_MOOD
   const validColor = isRgb(raw.mainColor)
+  const { autoExcluded, ...rest } = raw
+  const excluded = Array.isArray(autoExcluded) ? [...new Set(autoExcluded.filter(isAutoEffectId))] : []
   const seed = raw.programSeed
   const bpm = raw.baseBpm
   return {
-    ...raw,
+    ...rest,
+    // Absent = every effect allowed.
+    ...(excluded.length > 0 ? { autoExcluded: excluded } : {}),
     genre,
     mainColor: validColor ? raw.mainColor : suggestedMainColor(genre, mood),
     mainColorCustom: validColor && raw.mainColorCustom === true,

@@ -1,18 +1,8 @@
 import { CALM_MOODS } from '../analysis/mood'
 import { EFFECTS } from '../effects/registry'
-import type { EffectId, FixtureRole, GenreId, Id, Section, SectionKind, Song } from '../model/types'
-import type { Palette } from './palette'
-import {
-  amp,
-  color,
-  level,
-  per,
-  pick,
-  type ClipSpec,
-  type ColorKey,
-  type GenreStyle,
-  type KindCell
-} from './styles'
+import type { FixtureRole, GenreId, Id, Section, SectionKind, Song } from '../model/types'
+import { allowedLook, distinct, fits, type AllowCtx } from './allowed'
+import { amp, color, level, per, pick, type ClipSpec, type ColorKey, type KindCell } from './styles'
 
 /**
  * What sets a genre apart, on top of the rules per kind of section (`KIND_RULES`): a few « looks »
@@ -276,13 +266,8 @@ const movements = (looks: Look[]): Look[] =>
   looks.map((l) => l.filter((s) => paramOf(s) === 'movement')).filter((l) => l.length > 0)
 
 /** What the signature of a track depends on in a section. */
-export interface SignatureCtx {
+export interface SignatureCtx extends AllowCtx {
   song: Song
-  palette: Palette
-  style: GenreStyle
-  role: FixtureRole
-  /** The track drives a single fixture. */
-  alone: boolean
   /** Roles present on stage. */
   rig: ReadonlySet<FixtureRole>
   kind: SectionKind
@@ -317,20 +302,6 @@ function looksFor({ song, role, rig, kind, rank }: SignatureCtx): Look[] {
   }
 }
 
-/** Effects that need several fixtures: alone, a light would just go off (all of them together). */
-const GROUP_ONLY: ReadonlySet<EffectId> = new Set<EffectId>(['pair-impair', 'scintillement'])
-
-/** False for a look that would do nothing good here. */
-function useful(look: Look, { palette, style, alone }: SignatureCtx): boolean {
-  return look.every((s) => {
-    if (alone && GROUP_ONLY.has(s.effectId)) return false
-    if (s.effectId !== 'alternance-couleurs' && s.effectId !== 'chenillard-couleurs') return true
-    // A white main colour gives the same white everywhere: nothing would change.
-    const p = s.params({ palette, style, phrase: 0, phrases: 1 })
-    return JSON.stringify(p.color) !== JSON.stringify(p.color2)
-  })
-}
-
 /** Every colour at once: a joyful pop or electro song whose colour was not chosen by hand. */
 function hasRainbow(song: Song): boolean {
   return (
@@ -350,7 +321,14 @@ const KEPT = { calm: 2, loud: 1 }
  */
 export function signedCell(cell: KindCell, ctx: SignatureCtx): KindCell {
   const { kind } = ctx
-  const looks = looksFor(ctx).filter((l) => useful(l, ctx))
+  const own = looksFor(ctx).filter((l) => l.every((s) => fits(s, ctx)))
+  const looks =
+    ctx.refused.size === 0
+      ? own
+      : distinct(
+          own.map((l) => allowedLook(l, ctx)).filter((l) => l !== null),
+          ctx
+        )
   if (looks.length === 0) return cell
   const loud = kind === 'refrain' || kind === 'breakdown'
   // A lane named by a look is drawn per phrase: its whole-section clip goes into the other motifs.
@@ -361,12 +339,13 @@ export function signedCell(cell: KindCell, ctx: SignatureCtx): KindCell {
     return [...motif, ...rest.filter((s) => !has.has(paramOf(s)))]
   }
   const usual = (cell.motifs.length > 0 ? cell.motifs : [[]]).map((m) => complete(m, moved))
+  const motifs = [
+    ...looks.map((l, i) => complete(l, usual[i % usual.length])),
+    ...usual.slice(0, loud ? KEPT.loud : KEPT.calm)
+  ]
   return {
     section: cell.section.filter((s) => !named.has(paramOf(s))),
-    motifs: [
-      ...looks.map((l, i) => complete(l, usual[i % usual.length])),
-      ...usual.slice(0, loud ? KEPT.loud : KEPT.calm)
-    ],
+    motifs: ctx.refused.size === 0 ? motifs : distinct(motifs, ctx),
     lead: loud && looks.length > 1 ? looks.length : undefined
   }
 }
