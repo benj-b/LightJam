@@ -247,17 +247,32 @@ test('the whole concert becomes one video, and the open project comes back', asy
   const sound = (await input.getPrimaryAudioTrack())!
   expect(await picture.computeDuration()).toBeCloseTo(20.8, 1)
   expect((await picture.computePacketStats()).packetCount).toBe(625)
-  expect(await sound.computeDuration()).toBeCloseTo(20.8, 1)
+  // The encoder of a Mac ends the sound with a few empty packets more.
+  const soundLength = await sound.computeDuration()
+  expect(soundLength).toBeGreaterThan(20.75)
+  expect(soundLength).toBeLessThan(20.9)
   if (process.env.SETLIST_SHOT) fs.copyFileSync(video, `${process.env.SETLIST_SHOT}-concert.mp4`)
 
   // The loudest sample of each tenth of a second.
-  const peaks = await page.evaluate(async (data) => {
+  const { peaks, clicks } = await page.evaluate(async (data) => {
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
     const samples = (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.buffer)).getChannelData(0)
-    return Array.from({ length: 208 }, (_, i) =>
-      samples.subarray(i * 4800, (i + 1) * 4800).reduce((m, s) => Math.max(m, Math.abs(s)), 0)
-    )
+    const loudest = (from: number, to: number): number =>
+      samples.subarray(from, to).reduce((m, s) => Math.max(m, Math.abs(s)), 0)
+    // Where the click of each beat of the first song starts, in seconds from the beat.
+    const clicks = Array.from({ length: 14 }, (_, i) => {
+      const beat = (i + 1) * 24000
+      const loud = loudest(beat - 4800, beat + 4800) / 4
+      const at = samples.subarray(beat - 4800, beat + 4800).findIndex((s) => Math.abs(s) > loud)
+      return (at - 4800) / 48000
+    })
+    return {
+      peaks: Array.from({ length: 208 }, (_, i) => loudest(i * 4800, (i + 1) * 4800)),
+      clicks
+    }
   }, fs.readFileSync(video).toString('base64'))
+  // The sound is in time with the picture, whatever the encoder puts before it.
+  for (const gap of clicks) expect(Math.abs(gap), `clics : ${clicks.join(' ')}`).toBeLessThan(0.01)
   // Silence between the songs; the second one has the same sound as the first, 12 s later.
   for (let i = 82; i < 119; i++) expect(peaks[i], `${i / 10} s`).toBeLessThan(0.01)
   expect(Math.max(...peaks.slice(0, 80))).toBeGreaterThan(0.2)
