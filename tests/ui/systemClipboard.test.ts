@@ -82,6 +82,31 @@ describe('clipboard shared between LightJam windows', () => {
     expect(run).toHaveBeenCalledOnce()
   })
 
+  it('a failed write does not bring the older copy back', async () => {
+    const s = system()
+    const a = open(s)
+    const b = open(s)
+    await flush()
+    a.getState().setTimelineClipboard(board('ancien'))
+    await flush()
+    focus()
+    await flush()
+    s.writeTimelineClipboard.mockRejectedValueOnce(new Error('pris'))
+    b.getState().setTimelineClipboard(board('neuf'))
+    await flush()
+    focus()
+    await flush()
+    expect(idOf(b)).toBe('neuf')
+  })
+
+  it('a window closed during a read takes nothing in', async () => {
+    const s = system(clipboardText(board('x')))
+    const ui = createUiStore()
+    bindSystemClipboard(ui, s, window)()
+    await flush()
+    expect(idOf(ui)).toBeUndefined()
+  })
+
   it('a paste right after the window switch waits for the other window\'s copy', async () => {
     const s = system()
     const ui = open(s)

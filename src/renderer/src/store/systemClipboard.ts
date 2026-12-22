@@ -22,19 +22,20 @@ export function whenClipboardReady(paste: () => void): void {
  * unbind function.
  */
 export function bindSystemClipboard(ui: UiStore, api: Api, win: Window): () => void {
-  /** The text both sides last agreed on: reading it again changes nothing. */
+  /** The text last read from the system clipboard or written to it: reading it again changes nothing. */
   let shared: string | null = null
   /** True while a copy made elsewhere enters the store: it is not written back. */
   let receiving = false
   /** Copies made here, to tell whether one happened during a read. */
   let copies = 0
   let writing: Promise<void> = Promise.resolve()
+  let closed = false
 
   const receive = async (): Promise<void> => {
     await writing
     const before = copies
     const text = await api.readTimelineClipboard()
-    if (text === null || text === shared || copies !== before) return
+    if (text === null || text === shared || copies !== before || closed) return
     const clipboard = parseClipboard(text)
     if (!clipboard) return
     shared = text
@@ -55,12 +56,16 @@ export function bindSystemClipboard(ui: UiStore, api: Api, win: Window): () => v
     if (receiving || s.timelineClipboard === prev.timelineClipboard || !s.timelineClipboard) return
     copies++
     const text = clipboardText(s.timelineClipboard)
-    shared = text
-    writing = api.writeTimelineClipboard(text).catch(() => {})
+    // Only once written: after a failure, the older text there stays known, and ignored.
+    writing = api.writeTimelineClipboard(text).then(
+      () => void (shared = text),
+      () => {}
+    )
   })
   win.addEventListener('focus', read)
   read()
   return () => {
+    closed = true
     off()
     win.removeEventListener('focus', read)
   }

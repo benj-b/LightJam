@@ -4,7 +4,7 @@ import { beatToX } from './geometry'
 import { startDrag, useTimeline } from './context'
 import { PARAM_RANGES } from './params'
 import { copySelection, duplicateSelection } from './clipboard'
-import { deleteSelection } from './actions'
+import { deleteSelection, SELECT_CURVE, selectKeyframes } from './actions'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 import { sameColor } from '../colorKeys'
@@ -15,13 +15,6 @@ const CURVE_LABELS: [Keyframe['curve'], string][] = [
   ['step', 'Palier'],
   ['ease', 'Adouci']
 ]
-
-export const SELECT_CURVE = 'Sélectionner toute la courbe'
-
-export function selectKeyframes(keyframes: Keyframe[], additive = false): void {
-  const items = keyframes.map((k) => ({ kind: 'keyframe' as const, id: k.id }))
-  uiStore.getState().select(items, additive)
-}
 
 function isRGB(v: ParamValue): v is RGB {
   return typeof v === 'object' && 'r' in v
@@ -90,6 +83,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
     const from = keyframes.find((x) => x.id === last?.id) ?? k
     const [a, b] = from.beat <= k.beat ? [from.beat, k.beat] : [k.beat, from.beat]
     selectKeyframes(
+      uiStore,
       keyframes.filter((x) => x.beat >= a && x.beat <= b),
       true
     )
@@ -113,13 +107,13 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
         setPreview(null)
         if (!moved) {
           if (upTo) selectUpTo(k)
-          else selectKeyframes([k], additive)
+          else selectKeyframes(uiStore, [k], additive)
           return
         }
         const r = at(dx, dy)
         if (r.beat !== k.beat || r.value !== k.value)
           projectStore.getState().updateKeyframe(k.id, r)
-        selectKeyframes([k])
+        selectKeyframes(uiStore, [k])
       },
       cancel: () => setPreview(null)
     })
@@ -153,7 +147,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
               e.stopPropagation()
               const st = projectStore.getState()
               // A point already selected keeps the selection: the menu acts on all of it.
-              if (!selected) selectKeyframes([k])
+              if (!selected) selectKeyframes(uiStore, [k])
               const clipboard = uiStore.getState().colorClipboard
               const value = k.value
               // A colour keyframe: copy its colour, or paste one (one `updateKeyframe`).
@@ -177,7 +171,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
               openMenu(e, [
                 { label: 'Copier', onSelect: () => copySelection(projectStore, uiStore) },
                 { label: 'Dupliquer', onSelect: () => duplicateSelection(projectStore, uiStore) },
-                { label: SELECT_CURVE, onSelect: () => selectKeyframes(keyframes) },
+                { label: SELECT_CURVE, onSelect: () => selectKeyframes(uiStore, keyframes) },
                 'separator' as const,
                 ...CURVE_LABELS.map(([curve, label]) => ({
                   label,

@@ -11,13 +11,13 @@ Refaire ailleurs ce qu'on a déjà réglé : une courbe dessinée à la main, ou
 - Maj + clic : sélectionne tous les points de la ligne entre le dernier choisi et celui-ci. Ctrl + clic : un par un.
 - Clic droit dans le vide d'une ligne : « Coller ici », et « Sélectionner toute la courbe » s'il y a des points.
 - **Coller une courbe la recopie telle quelle** : les points déjà présents entre le premier et le dernier point collés sont remplacés. Une seule annulation remet tout.
-- **Dupliquer des points** : la copie commence au temps suivant (courbe de moins d'une mesure) ou à la mesure suivante, jamais sur le dernier point.
+- **Dupliquer des points** : la copie commence au temps suivant (courbe de moins d'une mesure) ou à la mesure suivante, jamais sur le dernier point. Avec des blocs qui finissent au même endroit que la courbe, la copie commence juste après, et les deux courbes gardent leur forme.
 - « Coller ici » demande le même paramètre, et des points venant d'une seule ligne.
 
 ## D'une fenêtre à l'autre
 - Ouvrir LightJam deux fois marche déjà. Copier écrit aussi dans le presse-papiers de Windows, dans un format propre à LightJam ; la fenêtre où l'on revient le lit.
 - Copier du texte ailleurs n'efface pas les blocs copiés dans LightJam.
-- **Où vont les blocs** : même piste ; sinon mêmes appareils (morceaux faits avec « même scène ») ; sinon, dans un autre projet, les appareils qui ressemblent le plus : même nom et même type, puis même type et même rôle, puis même rôle, puis même type. Une piste d'origine va sur une seule piste d'arrivée. Un effet spécial ne va que sur un effet spécial du même type.
+- **Où vont les blocs** : même piste ; sinon mêmes appareils (morceaux faits avec « même scène ») ; sinon, dans un autre projet, les appareils qui ressemblent le plus : même nom et même type, puis même type et même rôle, puis même rôle, puis même type. Deux pistes d'origine ne vont jamais sur la même. Un projecteur piloté seul (solo, silence) va sur un seul projecteur, jamais sur un groupe entier ; un groupe va sur un groupe, sinon sur tous les projecteurs semblables qui ne sont pas groupés. Un effet spécial ne va que sur un effet spécial du même type.
 - Un réglage que l'appareil d'arrivée n'a pas (mouvement sur un PAR) n'est pas collé.
 - Ce qui n'a pas trouvé sa place est annoncé : « 3 éléments n'ont pas été collés : ce projet n'a pas d'appareil qui corresponde. »
 - Dans le même projet, un bloc dont l'appareil a été supprimé n'est pas collé ailleurs.

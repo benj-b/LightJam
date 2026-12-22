@@ -52,14 +52,14 @@ function copiedParams(clip: Clip): Clip['params'] {
   return params
 }
 
-/** `items` on the tracks `place` gives (null: left out), making the missing tracks. */
-type Place = (trackId: Id, param: ParamId) => Track['target'] | null
+/** The lights an item copied from a lane goes to; none: it is left out. */
+type Place = (trackId: Id, param: ParamId) => Track['target'][]
 
 /**
  * Adds a copy of each item, `shift` beats later, with a new id, as one undo step; the copies
  * become the selection. Pasted points replace those already there between the first and the
- * last of them, so that the lane gets the copied curve. Returns how many were added; 0, with
- * no undo entry, when none was. Every path (paste, « Coller ici », duplicate, Alt+drag) comes
+ * last of them, so that the lane gets the copied curve; those of `keep` stay. Missing tracks
+ * are made. Returns how many items were placed; 0, with no undo entry, when none was. Every path (paste, « Coller ici », duplicate, Alt+drag) comes
  * here, so no copy keeps the generated-salvo marker.
  */
 function addCopies(
@@ -67,19 +67,16 @@ function addCopies(
   ui: UiStore,
   items: Items,
   shift: Beat,
-  place: Place
+  place: Place,
+  keep: ReadonlySet<Id> = new Set()
 ): number {
   const put = <T extends { trackId: Id; param: ParamId }>(
     list: T[]
   ): (T & { target: Track['target'] })[] =>
-    list.flatMap((x) => {
-      const target = place(x.trackId, x.param)
-      return target ? [{ ...x, target }] : []
-    })
+    list.flatMap((x) => place(x.trackId, x.param).map((target) => ({ ...x, target })))
   const clips = put(items.clips)
   const keyframes = put(items.keyframes)
-  const count = clips.length + keyframes.length
-  if (count === 0) return 0
+  if (clips.length + keyframes.length === 0) return 0
 
   const added: SelectionItem[] = []
   project.getState().batch(() => {
@@ -119,20 +116,23 @@ function addCopies(
       const beats = copies.map((k) => k.beat)
       const from = Math.min(...beats) - EPS
       const to = Math.max(...beats) + EPS
-      lane.keyframes = [...lane.keyframes.filter((k) => k.beat < from || k.beat > to), ...copies]
+      const stays = lane.keyframes.filter((k) => k.beat < from || k.beat > to || keep.has(k.id))
+      lane.keyframes = [...stays, ...copies]
       lane.keyframes.sort((a, b) => a.beat - b.beat)
       added.push(...copies.map((k) => ({ kind: 'keyframe' as const, id: k.id })))
     }
     project.getState().setProgram(program)
   })
   ui.getState().select(added)
-  return count
+  const isPlaced = (x: { trackId: Id; param: ParamId }): boolean =>
+    place(x.trackId, x.param).length > 0
+  return [...items.clips, ...items.keyframes].filter(isPlaced).length
 }
 
 /** Back on their own lanes. */
 function inPlace(project: ProjectStore): Place {
   const { tracks } = project.getState().project.program
-  return (trackId) => tracks.find((t) => t.id === trackId)?.target ?? null
+  return (trackId) => tracks.filter((t) => t.id === trackId).map((t) => t.target)
 }
 
 /** Copies the selected clips and curve points. False, clipboard unchanged, without any. */
@@ -190,8 +190,8 @@ export function pasteClipboard(
   const targets = lane ? null : findTargets(p, clipboard)
   const place: Place = (trackId, param) => {
     if (lane) return own(lane.trackId, param)
-    const target = targets?.get(trackId)
-    return target && (own(trackId, param) || supportsParam(p, target, param)) ? target : null
+    const isOwn = own(trackId, param).length > 0
+    return (targets?.get(trackId) ?? []).filter((t) => isOwn || supportsParam(p, t, param))
   }
   const pasted = addCopies(project, ui, clipboard, Math.max(0, at) - startOf(clipboard), place)
   ui.getState().setNotice(pasteNotice(pasted, sizeOf(clipboard)))
@@ -199,14 +199,15 @@ export function pasteClipboard(
 }
 
 /**
- * How far to shift a duplicate: right after the clips; after a curve point, on the next beat
- * (the next bar once the selection lasts a bar), so that the copy never lands on that point.
+ * How far to shift a duplicate: right after the clips, or, when a curve point comes last, on
+ * the next beat (the next bar once the selection lasts a bar), so that the copy never lands
+ * on that point.
  */
 function duplicateShift(project: ProjectStore, items: Items): Beat {
   const start = startOf(items)
   const clipEnd = Math.max(start, ...items.clips.map((c) => c.clip.start + c.clip.length))
   const last = Math.max(-Infinity, ...items.keyframes.map((k) => k.keyframe.beat))
-  if (last < clipEnd - EPS) return clipEnd - start
+  if (items.clips.length > 0 && last < clipEnd + EPS) return clipEnd - start
   const { song } = project.getState().project
   const bar = song ? beatsPerBarAt(song.grid, start) : 4
   const span = last - start
@@ -216,12 +217,15 @@ function duplicateShift(project: ProjectStore, items: Items): Beat {
 
 /**
  * Copies the selected clips and points onto their own lanes, right after the selection; the
- * copies become the selection. The clipboard is untouched.
+ * copies become the selection. The clipboard is untouched. A curve that ends with the clips
+ * keeps its last point, under the first one of its copy.
  */
 export function duplicateSelection(project: ProjectStore, ui: UiStore): boolean {
   const items = selectedItems(project, ui)
   if (sizeOf(items) === 0) return false
-  return addCopies(project, ui, items, duplicateShift(project, items), inPlace(project)) > 0
+  const originals = new Set(items.keyframes.map((k) => k.keyframe.id))
+  const shift = duplicateShift(project, items)
+  return addCopies(project, ui, items, shift, inPlace(project), originals) > 0
 }
 
 /** Alt+drag: one copy of the clip at `start`, same length and lane, then selected. */

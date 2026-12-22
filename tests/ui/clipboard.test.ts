@@ -9,7 +9,11 @@ import { createProjectStore, type ProjectStore } from '../../src/renderer/src/st
 import { createUiStore, type UiStore } from '../../src/renderer/src/store/uiStore'
 import { constantGrid } from '@core/time/beatGrid'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
-import type { Clip, Id, Keyframe, ParamId } from '@core/model/types'
+import { lookFromId } from '@core/model/memberLook'
+import { generateProgram } from '@core/autoprog/generate'
+import { evaluateFixtureState } from '@core/effects/evaluate'
+
+import type { Clip, Id, Instrument, Keyframe, Member, ParamId, SectionKind } from '@core/model/types'
 import { AUTO_SALVO, isAutoSalvo } from '@core/autoprog/pyro'
 
 /** A song, two tracks (A and B), and the stores to edit them. */
@@ -350,8 +354,13 @@ describe('curve points', () => {
     s.st.getState().addClip(s.b, 'intensity', clip('c1', 0, 3))
     s.ui.getState().select([{ kind: 'clip', id: 'c1' }], true)
     duplicateSelection(s.st, s.ui)
-    expect(points(s.st, s.a)[3][0]).toBe(4)
-    expect(points(s.st, s.a)).toHaveLength(6)
+    // A curve that ends with the block: right after it, and both keep their shape.
+    expect(points(s.st, s.a)).toEqual([[0, 0], [1.5, 1], [3, 0.2], [3, 0], [4.5, 1], [6, 0.2]])
+    const last = curve()
+    last.st.getState().addClip(last.b, 'intensity', clip('c1', 0, 2))
+    last.ui.getState().select([{ kind: 'clip', id: 'c1' }], true)
+    duplicateSelection(last.st, last.ui)
+    expect(points(last.st, last.a)[3][0]).toBe(4)
   })
 
   it('« Coller ici »: same setting, and points of a single lane', () => {
@@ -401,6 +410,44 @@ describe('paste into another project', () => {
     expect(p.groups.find((g) => g.id === target)!.name).toBe(heads.name)
     expect(p.program.tracks.find((t) => t.id === pasted.trackId)!.lanes.find((l) => l.param === 'intensity')!.keyframes.map((k) => k.beat)).toEqual([1])
     expect(ui.getState().notice).toBeNull()
+  })
+
+  it('a whole song part, solo and silence included: the same light in both projects', () => {
+    const KINDS: SectionKind[] = ['couplet', 'solo', 'silence', 'refrain']
+    const show = (kinds: SectionKind[], lit: boolean): ProjectStore => {
+      const st = kitStore('pro')
+      const p = structuredClone(st.getState().project)
+      const member = (instrument: Instrument, x: number): Member => ({
+        id: instrument, name: instrument, instrument, position: { x, y: 0, z: -2 }, rotationY: 0, sings: false, second: null, look: lookFromId(instrument)
+      })
+      p.members = [member('guitare', 2), member('chant', 0)]
+      p.song = {
+        kind: 'compo', title: 't', artist: null, mood: 'energique', audioFileName: 'a.wav', durationSec: kinds.length * 16,
+        grid: constantGrid(120, kinds.length * 16),
+        sections: kinds.map((kind, i) => ({ id: `s${i}`, name: kind, kind, start: i * 32, end: (i + 1) * 32, free: false })),
+        energyPerBeat: Array.from({ length: kinds.length * 32 }, () => 0.6), kicks: [], mode: 'majeur', genre: 'rock',
+        mainColor: { r: 1, g: 0.3, b: 0 }, mainColorCustom: false, programSeed: 1, baseBpm: 120
+      }
+      if (lit) p.program = generateProgram(p)
+      else p.program = { tracks: [] }
+      st.getState().loadFrom(p, null, null)
+      return st
+    }
+    const from = show(KINDS, true)
+    const to = show(KINDS, false)
+    const ui = createUiStore()
+    const alone = from.getState().project.program.tracks.filter((t) => t.target.kind === 'fixture' && t.lanes.some((l) => l.clips.length > 0))
+    expect(alone.length).toBeGreaterThan(1)
+    selectClips(ui, ...allClips(from).map((x) => x.clip.id))
+    copySelection(from, ui)
+    expect(pasteClipboard(to, ui, Math.min(...allClips(from).map((x) => x.clip.start)))).toBe(true)
+    expect(ui.getState().notice).toBeNull()
+    const a = from.getState().project
+    const b = to.getState().project
+    a.fixtures.forEach((f, i) => {
+      for (let beat = 0.5; beat < KINDS.length * 32; beat += 3.25)
+        expect(evaluateFixtureState(b, b.fixtures[i].id, beat), `${f.name} ${beat}`).toEqual(evaluateFixtureState(a, f.id, beat))
+    })
   })
 
   it('makes the missing tracks, in the same undo step', () => {

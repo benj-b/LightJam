@@ -5,7 +5,8 @@ import { newId } from '@core/model/ids'
 import { useTimeline, type MenuEntry } from './context'
 import { ClipView } from './ClipView'
 import { fitsLane, pasteClipboard } from './clipboard'
-import { KeyframeLane, SELECT_CURVE, selectKeyframes } from './KeyframeLane'
+import { SELECT_CURVE, selectKeyframes } from './actions'
+import { KeyframeLane } from './KeyframeLane'
 import { evaluatedValue } from './params'
 import { projectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
@@ -85,7 +86,7 @@ export function LaneView({ track, param, lane }: Props): React.JSX.Element {
         onSelect: () => pasteClipboard(projectStore, uiStore, at, { trackId: track.id, param })
       },
       ...(points.length > 0
-        ? [{ label: SELECT_CURVE, onSelect: () => selectKeyframes(points) }]
+        ? [{ label: SELECT_CURVE, onSelect: () => selectKeyframes(uiStore, points) }]
         : [])
     ])
   }

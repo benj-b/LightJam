@@ -33,6 +33,8 @@ export interface ClipboardTrack {
   /** Role and type of its first light; null when it has none, or one this version ignores. */
   role: FixtureRole | null
   typeId: FixtureTypeId | null
+  /** A single light that belongs to a group (a solo, a spot on the singer). */
+  grouped: boolean
 }
 /** What « Copier » takes from the timeline. */
 export interface TimelineClipboard {
@@ -76,7 +78,9 @@ export function describeTrack(project: Project, { id, target }: Track): Clipboar
     target: { ...target },
     name: named.find((x) => x.id === target.id)?.name ?? '',
     role: first?.role ?? null,
-    typeId: first?.typeId ?? null
+    typeId: first?.typeId ?? null,
+    grouped:
+      target.kind === 'fixture' && project.groups.some((g) => g.fixtureIds.includes(target.id))
   }
 }
 
@@ -89,8 +93,7 @@ const same = (a: Target, b: Target): boolean => a.kind === b.kind && a.id === b.
 
 /** Ways two tracks are alike, closest first. Special effects only match their own kind. */
 const ALIKE: ((a: ClipboardTrack, b: ClipboardTrack) => boolean)[] = [
-  (a, b) => a.name === b.name && a.typeId === b.typeId && a.target.kind === b.target.kind,
-  (a, b) => a.typeId === b.typeId && a.role === b.role && a.target.kind === b.target.kind,
+  (a, b) => a.name === b.name && a.typeId === b.typeId,
   (a, b) => a.typeId === b.typeId && a.role === b.role,
   (a, b) => a.role === b.role && a.role !== 'pyro',
   (a, b) => a.typeId === b.typeId
@@ -98,48 +101,81 @@ const ALIKE: ((a: ClipboardTrack, b: ClipboardTrack) => boolean)[] = [
 
 /**
  * Where each copied track goes in `project`: its own track or lights when they are there;
- * in another project, else, the lights most like them, each taken once. The tracks that go
- * nowhere are left out.
+ * in another project, else, the lights most like them, each taken once. A single light goes to
+ * a single light, never to a whole group; a group goes to a group, else to all the lights
+ * alike outside the groups. The tracks that go nowhere are left out.
  */
-export function findTargets(project: Project, clipboard: TimelineClipboard): Map<Id, Target> {
+export function findTargets(project: Project, clipboard: TimelineClipboard): Map<Id, Target[]> {
   const exists = (t: Target): boolean =>
     (t.kind === 'group' ? project.groups : project.fixtures).some((x) => x.id === t.id)
-  const found = new Map<Id, Target>()
+  const found = new Map<Id, Target[]>()
   for (const t of clipboard.tracks) {
     const track = project.program.tracks.find((x) => x.id === t.id)
-    if (track) found.set(t.id, track.target)
-    else if (exists(t.target)) found.set(t.id, t.target)
+    if (track) found.set(t.id, [track.target])
+    else if (exists(t.target)) found.set(t.id, [t.target])
   }
-  if (clipboard.projectId === project.id) return order(found, clipboard)
-
-  // The groups, the lights outside them, then what else has a track of its own.
-  const grouped = new Set(project.groups.flatMap((g) => g.fixtureIds))
-  const targets: Target[] = [
-    ...project.groups.map((g) => ({ kind: 'group' as const, id: g.id })),
-    ...project.fixtures
-      .filter((f) => !grouped.has(f.id))
-      .map((f) => ({ kind: 'fixture' as const, id: f.id }))
-  ]
-  for (const { target } of project.program.tracks) {
-    if (exists(target) && !targets.some((t) => same(t, target))) targets.push(target)
+  if (clipboard.projectId !== project.id) {
+    const missing = clipboard.tracks.filter((t) => !found.has(t.id) && t.typeId !== null)
+    // The groups first: a light outside them must not land inside one that is pasted too.
+    findAlike(
+      project,
+      clipboard,
+      missing.filter((t) => t.target.kind === 'group'),
+      found
+    )
+    findAlike(
+      project,
+      clipboard,
+      missing.filter((t) => t.target.kind === 'fixture'),
+      found
+    )
   }
-  const free = targets
-    .filter((t) => ![...found.values()].some((f) => same(f, t)))
-    .map((target) => describeTrack(project, { id: '', target, lanes: [], expanded: false }))
-    .filter((t) => t.typeId !== null)
-  for (const alike of ALIKE) {
-    for (const t of clipboard.tracks) {
-      if (found.has(t.id) || t.typeId === null) continue
-      const i = free.findIndex((x) => alike(t, x))
-      if (i >= 0) found.set(t.id, free.splice(i, 1)[0].target)
-    }
-  }
-  return order(found, clipboard)
+  // In the order of the copied tracks.
+  return new Map(
+    clipboard.tracks.filter((t) => found.has(t.id)).map((t) => [t.id, found.get(t.id)!])
+  )
 }
 
-/** `found` in the order of the copied tracks. */
-function order(found: Map<Id, Target>, { tracks }: TimelineClipboard): Map<Id, Target> {
-  return new Map(tracks.filter((t) => found.has(t.id)).map((t) => [t.id, found.get(t.id)!]))
+/** Adds to `found` the lights of `project` most like each of `tracks` (all groups, or none). */
+function findAlike(
+  project: Project,
+  { clips, keyframes }: TimelineClipboard,
+  tracks: ClipboardTrack[],
+  found: Map<Id, Target[]>
+): void {
+  const taken = [...found.values()].flat()
+  const pastedGroups = project.groups.filter((g) => taken.some((t) => t.id === g.id))
+  const describe = (target: Target): ClipboardTrack =>
+    describeTrack(project, { id: '', target, lanes: [], expanded: false })
+  const isFree = (t: ClipboardTrack): boolean =>
+    t.typeId !== null && !taken.some((x) => same(x, t.target))
+  const groups = project.groups.map((g) => describe({ kind: 'group', id: g.id })).filter(isFree)
+  let lights = project.fixtures.map((f) => describe({ kind: 'fixture', id: f.id })).filter(isFree)
+  const inPastedGroup = (t: ClipboardTrack): boolean =>
+    pastedGroups.some((g) => g.fixtureIds.includes(t.target.id))
+
+  for (const alike of ALIKE) {
+    for (const t of tracks) {
+      if (found.has(t.id)) continue
+      const params = [...clips, ...keyframes].filter((x) => x.trackId === t.id).map((x) => x.param)
+      const fits = (x: ClipboardTrack): boolean =>
+        alike(t, x) && params.some((param) => supportsParam(project, x.target, param))
+      let to: ClipboardTrack[]
+      if (t.target.kind === 'group') {
+        const group = groups.find(fits)
+        if (group) groups.splice(groups.indexOf(group), 1)
+        to = group ? [group] : lights.filter((x) => !x.grouped && fits(x))
+      } else {
+        to = lights.filter((x) => fits(x) && (t.grouped || !inPastedGroup(x))).slice(0, 1)
+      }
+      if (to.length === 0) continue
+      lights = lights.filter((x) => !to.includes(x))
+      found.set(
+        t.id,
+        to.map((x) => x.target)
+      )
+    }
+  }
 }
 
 /** The clipboard as text, for the other LightJam windows. */
@@ -197,7 +233,8 @@ function readTrack(t: Raw): ClipboardTrack | null {
     typeId:
       typeof typeId === 'string' && Object.hasOwn(FIXTURE_TYPES, typeId)
         ? (typeId as FixtureTypeId)
-        : null
+        : null,
+    grouped: t.grouped === true
   }
 }
 

@@ -21,15 +21,18 @@ function project(kit: KitLevel = 'pro'): Project {
   p.program.tracks = groups.map((g, i) => ({ id: `${p.id}-t${i}`, target: { kind: 'group', id: g.id }, lanes: [], expanded: false }))
   return p
 }
-const nameOf = (p: Project, t: Track['target'] | undefined): string | undefined =>
+const nameOf = (p: Project, [t]: Track['target'][] = []): string | undefined =>
   t && (t.kind === 'group' ? p.groups.find((g) => g.id === t.id)?.name : p.fixtures.find((f) => f.id === t.id)?.name)
 
-/** A clipboard holding one level clip per track of `p`. */
+/** A clipboard holding one clip and one point per track of `p`. */
 function copyAll(p: Project): TimelineClipboard {
   return {
     projectId: p.id,
     tracks: p.program.tracks.map((t) => describeTrack(p, t)),
-    clips: p.program.tracks.map((t, i) => ({ trackId: t.id, param: 'intensity', clip: { id: `c${i}`, effectId: 'niveau', start: i, length: 2, params: { level: 0.5 } } })),
+    clips: p.program.tracks.map((t, i) => {
+      const lit = supportsParam(p, t.target, 'intensity')
+      return { trackId: t.id, param: lit ? 'intensity' : 'tir', clip: { id: `c${i}`, effectId: lit ? 'niveau' : 'tir', start: i, length: 2, params: { level: 0.5 } } }
+    }),
     keyframes: p.program.tracks.map((t, i) => ({ trackId: t.id, param: 'color', keyframe: { id: `k${i}`, beat: i, value: { r: 1, g: 0, b: 0 }, curve: 'linear' } }))
   }
 }
@@ -88,9 +91,9 @@ describe('where copied tracks go', () => {
   it('the same track, then the same lights (same rig, other song)', () => {
     const a = project()
     const c = copyAll(a)
-    expect([...findTargets(a, c).values()]).toEqual(a.program.tracks.map((t) => t.target))
+    expect([...findTargets(a, c).values()].flat()).toEqual(a.program.tracks.map((t) => t.target))
     const b = newSongProjectFromRig(a, 'autre')
-    expect([...findTargets(b, c).values()]).toEqual(a.program.tracks.map((t) => t.target))
+    expect([...findTargets(b, c).values()].flat()).toEqual(a.program.tracks.map((t) => t.target))
   })
 
   it('another project with the same kit: the lights of the same name', () => {
@@ -99,7 +102,7 @@ describe('where copied tracks go', () => {
     b.program.tracks.reverse()
     b.groups.reverse()
     const found = findTargets(b, copyAll(a))
-    for (const t of a.program.tracks) expect(nameOf(b, found.get(t.id))).toBe(nameOf(a, t.target))
+    for (const t of a.program.tracks) expect(nameOf(b, found.get(t.id))).toBe(nameOf(a, [t.target]))
   })
 
   it.each([['pro', 'debutant'], ['debutant', 'pro'], ['intermediaire', 'pro'], ['pro', 'intermediaire']] as [KitLevel, KitLevel][])('from the kit %s to the kit %s: alike or nowhere, one to one', (from, to) => {
@@ -107,10 +110,10 @@ describe('where copied tracks go', () => {
     const b = project(to)
     const c = copyAll(a)
     const found = findTargets(b, c)
-    const targets = [...found.values()].map((t) => t.id)
+    const targets = [...found.values()].flat().map((t) => t.id)
     expect(found.size).toBeGreaterThan(0)
     expect(new Set(targets).size).toBe(targets.length)
-    for (const [id, target] of found) {
+    for (const [id, [target]] of found) {
       const source = c.tracks.find((t) => t.id === id)!
       const got = describeTrack(b, { id: 'x', target, lanes: [], expanded: false })
       expect(got.role === source.role || got.typeId === source.typeId).toBe(true)
@@ -150,6 +153,68 @@ describe('where copied tracks go', () => {
     const found = findTargets(a, c)
     expect(found.has(gone.id)).toBe(false)
     expect(found.size).toBe(c.tracks.length - 1)
+  })
+
+  /** `p` with one level clip per given light, each on its own track. */
+  const alone = (p: Project, ids: string[]): Project => {
+    p.program.tracks = ids.map((id, i) => ({ id: `${p.id}-f${i}`, target: { kind: 'fixture', id }, lanes: [], expanded: false }))
+    return p
+  }
+  const lights = (p: Project, group: string): string[] => p.groups.find((g) => g.name.startsWith(group))!.fixtureIds
+
+  it('a light driven alone goes to the same light, though it is in a group there', () => {
+    const a = project()
+    alone(a, lights(a, 'Lyres spot'))
+    const b = project()
+    const found = findTargets(b, copyAll(a))
+    expect([...found.values()].flat()).toEqual(lights(b, 'Lyres spot').map((id) => ({ kind: 'fixture', id })))
+    // Renamed there: the lights of the same kind, one each.
+    for (const f of b.fixtures) f.name = `Projo ${f.id}`
+    expect(new Set([...findTargets(b, copyAll(a)).values()].flat().map((t) => t.id))).toEqual(new Set(lights(b, 'Lyres spot')))
+  })
+
+  it('a light alone never becomes a whole group, even when there are too few lights', () => {
+    const a = project()
+    alone(a, lights(a, 'Lyres spot'))
+    const b = project()
+    const [one, ...gone] = lights(b, 'Lyres spot')
+    b.fixtures = b.fixtures.filter((f) => !gone.includes(f.id))
+    b.groups.find((g) => g.name.startsWith('Lyres spot'))!.fixtureIds = [one]
+    const found = [...findTargets(b, copyAll(a)).values()].flat()
+    expect(found.every((t) => t.kind === 'fixture')).toBe(true)
+    expect(found[0].id).toBe(one)
+  })
+
+  it('a light outside any group does not land inside a group that is pasted too', () => {
+    const a = project('debutant')
+    const par = a.fixtures.find((f) => f.typeId === 'par-led')!
+    a.fixtures.push({ ...par, id: 'extra', name: 'PAR du bar' })
+    a.program.tracks.push({ id: 'x', target: { kind: 'fixture', id: 'extra' }, lanes: [], expanded: false })
+    expect(findTargets(project('debutant'), copyAll(a)).has('x')).toBe(false)
+  })
+
+  it('a group whose lights are not grouped there goes to all of them', () => {
+    const a = project()
+    const b = project()
+    const pars = lights(b, 'PAR LED')
+    b.groups = b.groups.filter((g) => !g.name.startsWith('PAR LED'))
+    b.program.tracks = []
+    const track = a.program.tracks.find((t) => nameOf(a, [t.target])!.startsWith('PAR LED'))!
+    expect(findTargets(b, copyAll(a)).get(track.id)).toEqual(pars.map((id) => ({ kind: 'fixture', id })))
+  })
+
+  it('goes by role only to lights that have one of the copied settings', () => {
+    const a = project()
+    const track = a.program.tracks.find((t) => nameOf(a, [t.target])!.startsWith('Lyres wash'))!
+    const ids = lights(a, 'Lyres wash')
+    a.groups.find((g) => g.id === track.target.id)!.name = 'Mes lyres'
+    for (const f of a.fixtures) if (ids.includes(f.id)) f.role = 'contre-jour'
+    const c = copyAll(a)
+    c.tracks = c.tracks.filter((t) => t.id === track.id)
+    c.keyframes = []
+    c.clips = [{ trackId: track.id, param: 'movement', clip: { id: 'm', effectId: 'cercle', start: 0, length: 4, params: {} } }]
+    const b = project('intermediaire')
+    expect(nameOf(b, findTargets(b, c).get(track.id))).toMatch(/^Lyres wash/)
   })
 
   it('knows the settings a light has', () => {
