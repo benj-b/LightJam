@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Beat, BeatGrid, Section } from '@core/model/types'
 import { barAt, barStartBeat, beatsPerBarAt } from '@core/time/beatGrid'
 import { beatToX } from './geometry'
+import { copySectionLighting, pasteOnSection } from './clipboard'
 import { startDrag, useTimeline, type NewSectionSpec } from './context'
 import { addSectionWithTempo, errorText } from './sectionTempo'
 import { retrackInWorker } from '../../audio/analyzeInWorker'
@@ -140,6 +141,16 @@ export function SectionsLane({ sections, height }: Props): React.JSX.Element {
         disabled: beat <= s.start || beat >= s.end
       },
       { label: 'Supprimer', onSelect: () => st.removeSection(s.id), disabled: sections.length < 2 },
+      'separator',
+      {
+        label: "Copier l'éclairage",
+        onSelect: () => copySectionLighting(projectStore, uiStore, s.id)
+      },
+      {
+        label: "Remplacer par l'éclairage copié",
+        disabled: !uiStore.getState().timelineClipboard?.part,
+        onSelect: () => pasteOnSection(projectStore, uiStore, s.id)
+      },
       'separator',
       {
         label: 'Section sans tempo',

@@ -3,6 +3,8 @@ import type { Keyframe, ParamId, ParamValue, RGB } from '@core/model/types'
 import { beatToX } from './geometry'
 import { startDrag, useTimeline } from './context'
 import { PARAM_RANGES } from './params'
+import { copySelection, duplicateSelection } from './clipboard'
+import { deleteSelection, SELECT_CURVE, selectKeyframes } from './actions'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 import { sameColor } from '../colorKeys'
@@ -11,7 +13,8 @@ const PAD = 4
 const CURVE_LABELS: [Keyframe['curve'], string][] = [
   ['linear', 'Linéaire'],
   ['step', 'Palier'],
-  ['ease', 'Adouci']
+  ['ease', 'Adouci'],
+  ['end', 'Fin de la courbe']
 ]
 
 function isRGB(v: ParamValue): v is RGB {
@@ -45,14 +48,23 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
     .map((k) => (preview?.id === k.id ? { ...k, beat: preview.beat, value: preview.value } : k))
     .sort((a, b) => a.beat - b.beat)
 
-  // Curve: nothing before the first keyframe (the lane does not respond there), held after the last.
+  // Curve: nothing before the first keyframe nor after an end one (the lane does not respond
+  // there), held after the last.
   let d = ''
   if (range) {
-    const pts: string[] = []
+    let pts: string[] = []
+    const draw = (): void => {
+      if (pts.length > 1) d += `M${pts.join('L')}`
+      pts = []
+    }
     shown.forEach((k, i) => {
       const x = beatToX(k.beat, view)
       const y = valueToY(k.value)
       pts.push(`${x.toFixed(1)} ${y.toFixed(1)}`)
+      if (k.curve === 'end') {
+        draw()
+        return
+      }
       const next = shown[i + 1]
       if (!next) return
       const nx = beatToX(next.beat, view)
@@ -67,17 +79,33 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
       }
     })
     const last = shown[shown.length - 1]
-    pts.push(
-      `${Math.max(width, beatToX(last.beat, view)).toFixed(1)} ${valueToY(last.value).toFixed(1)}`
+    if (last.curve !== 'end')
+      pts.push(
+        `${Math.max(width, beatToX(last.beat, view)).toFixed(1)} ${valueToY(last.value).toFixed(1)}`
+      )
+    draw()
+  }
+
+  /** Shift+click: the points from the last one chosen on this lane to `k`. */
+  const selectUpTo = (k: Keyframe): void => {
+    const last = uiStore
+      .getState()
+      .selection.findLast((s) => s.kind === 'keyframe' && keyframes.some((x) => x.id === s.id))
+    const from = keyframes.find((x) => x.id === last?.id) ?? k
+    const [a, b] = from.beat <= k.beat ? [from.beat, k.beat] : [k.beat, from.beat]
+    selectKeyframes(
+      uiStore,
+      keyframes.filter((x) => x.beat >= a && x.beat <= b),
+      true
     )
-    d = `M${pts.join('L')}`
   }
 
   const onPointerDown = (e: React.PointerEvent, k: Keyframe): void => {
     if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
-    const additive = e.shiftKey || e.ctrlKey || e.metaKey
+    const additive = e.ctrlKey || e.metaKey
+    const upTo = e.shiftKey
     const at = (dx: number, dy: number): { beat: number; value: ParamValue } => {
       const beat = Math.max(0, snap(k.beat + dx / view.zoom))
       if (!range || typeof k.value !== 'number') return { beat, value: k.value }
@@ -89,13 +117,14 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
       end: (dx, dy, moved) => {
         setPreview(null)
         if (!moved) {
-          uiStore.getState().select([{ kind: 'keyframe', id: k.id }], additive)
+          if (upTo) selectUpTo(k)
+          else selectKeyframes(uiStore, [k], additive)
           return
         }
         const r = at(dx, dy)
         if (r.beat !== k.beat || r.value !== k.value)
           projectStore.getState().updateKeyframe(k.id, r)
-        uiStore.getState().select([{ kind: 'keyframe', id: k.id }])
+        selectKeyframes(uiStore, [k])
       },
       cancel: () => setPreview(null)
     })
@@ -128,6 +157,8 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
               e.preventDefault()
               e.stopPropagation()
               const st = projectStore.getState()
+              // A point already selected keeps the selection: the menu acts on all of it.
+              if (!selected) selectKeyframes(uiStore, [k])
               const clipboard = uiStore.getState().colorClipboard
               const value = k.value
               // A colour keyframe: copy its colour, or paste one (one `updateKeyframe`).
@@ -149,6 +180,10 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
                   ]
                 : []
               openMenu(e, [
+                { label: 'Copier', onSelect: () => copySelection(projectStore, uiStore) },
+                { label: 'Dupliquer', onSelect: () => duplicateSelection(projectStore, uiStore) },
+                { label: SELECT_CURVE, onSelect: () => selectKeyframes(uiStore, keyframes) },
+                'separator' as const,
                 ...CURVE_LABELS.map(([curve, label]) => ({
                   label,
                   checked: k.curve === curve,
@@ -158,7 +193,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
                 })),
                 ...colorItems,
                 'separator' as const,
-                { label: 'Supprimer', onSelect: () => st.removeKeyframe(k.id) }
+                { label: 'Supprimer', onSelect: () => deleteSelection(projectStore, uiStore) }
               ])
             }}
           />

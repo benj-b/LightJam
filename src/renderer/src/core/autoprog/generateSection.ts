@@ -44,7 +44,7 @@ function laneRange(range: SectionWriteRange, param: ParamId): BeatRange {
 }
 
 /** Pieces of `clips` inside [from, to), cut at its bounds. */
-function inside(clips: Clip[], { start: from, end: to }: BeatRange): Clip[] {
+export function inside(clips: Clip[], { start: from, end: to }: BeatRange): Clip[] {
   const out: Clip[] = []
   for (const c of clips) {
     const start = Math.max(c.start, from)
@@ -88,7 +88,13 @@ export function generateSection(project: Project, sectionId: Id): Program {
       const next: Lane = {
         ...lane,
         clips: [...lane.clips],
-        keyframes: lane.keyframes.filter((k) => k.beat < start - EPS || k.beat >= end - EPS)
+        // The end of a curve that stops where the section starts belongs to that curve.
+        keyframes: lane.keyframes.filter(
+          (k) =>
+            k.beat < start - EPS ||
+            k.beat >= end - EPS ||
+            (k.curve === 'end' && k.beat < start + EPS)
+        )
       }
       if (lane.param === 'tir' && drivesConfetti(project, track)) {
         // A confetti clip fires at its start only: it is kept whole when it starts outside the range,
@@ -131,7 +137,7 @@ const within = (beat: Beat, { start, end }: BeatRange): boolean =>
   beat >= start - EPS && beat < end - EPS
 
 /** True when the track drives a confetti cannon (alone or through its group). */
-function drivesConfetti(project: Project, track: Track): boolean {
+export function drivesConfetti(project: Project, track: Track): boolean {
   const ids =
     track.target.kind === 'fixture'
       ? [track.target.id]

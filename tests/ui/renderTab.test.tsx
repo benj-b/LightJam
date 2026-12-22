@@ -76,6 +76,8 @@ const api = {
   pickAudio: vi.fn(),
   setDirty: vi.fn(),
   setExporting: vi.fn(),
+  writeTimelineClipboard: vi.fn(async () => {}),
+  readTimelineClipboard: vi.fn(async () => null),
   onAbortExport: vi.fn((cb: () => void) => {
     h.abortExport = cb
     return () => {

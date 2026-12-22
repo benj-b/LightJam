@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { StrictMode, useEffect, useRef } from 'react'
 import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
+import { clipboardText } from '@core/project/timelineClipboard'
 import { constantGrid } from '@core/time/beatGrid'
 import type { Project } from '@core/model/types'
 
@@ -43,6 +44,8 @@ const api = {
   pickAudio: vi.fn(),
   setDirty: vi.fn(),
   setExporting: vi.fn(),
+  writeTimelineClipboard: vi.fn(async () => {}),
+  readTimelineClipboard: vi.fn(async () => null),
   onAbortExport: vi.fn(() => () => {}),
   onCloseRequested: vi.fn(() => () => {}),
   confirmClose: vi.fn(),
@@ -142,7 +145,7 @@ beforeEach(() => {
     snap: 'beat',
     timelineZoom: 24,
     audioStatus: 'none',
-    clipClipboard: []
+    timelineClipboard: null
   })
 })
 afterEach(() => {
@@ -332,8 +335,9 @@ describe('top bar', () => {
     expect(projectStore.getState().project.stage.haze).not.toBe(0.7)
   })
 
-  it('Ctrl+C / Ctrl+V / Ctrl+D copy, paste at the snapped playhead and duplicate clips', () => {
+  it('Ctrl+C / Ctrl+V / Ctrl+D copy, paste at the snapped playhead and duplicate clips', async () => {
     render(<App />)
+    await act(async () => {}) // the system clipboard has been read
     act(() => projectStore.getState().loadFrom(fullProject(), null, null))
     const starts = (): number[] =>
       projectStore.getState().project.program.tracks[0].lanes[0].clips.map((c) => c.start)
@@ -356,21 +360,49 @@ describe('top bar', () => {
     expect(starts()).toEqual([0])
   })
 
+  it('Ctrl+V pastes what another window copied', async () => {
+    const p = fullProject()
+    act(() => projectStore.getState().loadFrom(p, null, null))
+    const copied = {
+      projectId: p.id,
+      tracks: [{ id: 'T1', target: p.program.tracks[0].target, name: '', role: null, typeId: null }],
+      clips: [{ trackId: 'T1', param: 'intensity' as const, clip: { id: 'X', effectId: 'flash' as const, start: 2, length: 1, params: {} } }],
+      keyframes: []
+    }
+    api.readTimelineClipboard.mockResolvedValue(clipboardText(copied) as never)
+    render(<App />)
+    // Pressed before the copy is read: the paste waits for it.
+    act(() => uiStore.getState().setPlayhead(5))
+    fireEvent.keyDown(window, { key: 'v', ctrlKey: true })
+    const clips = (): string[] => projectStore.getState().project.program.tracks[0].lanes[0].clips.map((c) => `${c.effectId} ${c.start}`)
+    await waitFor(() => expect(clips()).toContain('flash 5'))
+    api.readTimelineClipboard.mockResolvedValue(null)
+  })
+
+  it('a paste that leaves something out says so until it is closed', () => {
+    render(<App />)
+    act(() => uiStore.getState().setNotice("Rien n'a été collé"))
+    expect(screen.getByRole('status').textContent).toBe("Rien n'a été collé")
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer le message' }))
+    expect(screen.queryByText("Rien n'a été collé")).toBeNull()
+  })
+
   it('Ctrl+C / Ctrl+V / Ctrl+D in a field act on the text, not on the clips', () => {
     render(<App />)
     act(() => projectStore.getState().loadFrom(fullProject(), null, null))
     fireEvent.click(tab('Studio'))
     act(() => {
       uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
-      uiStore.getState().setClipClipboard([
-        { trackId: 'T1', param: 'intensity', clip: { id: 'X', effectId: 'flash', start: 2, length: 1, params: {} } }
-      ])
+      uiStore.getState().setTimelineClipboard({
+        projectId: 'p', tracks: [], keyframes: [],
+        clips: [{ trackId: 'T1', param: 'intensity', clip: { id: 'X', effectId: 'flash', start: 2, length: 1, params: {} } }]
+      })
     })
     const input = document.querySelector('.studio-library input') as HTMLInputElement
     for (const key of ['c', 'v', 'd']) {
       expect(fireEvent.keyDown(input, { key, ctrlKey: true })).toBe(true)
     }
-    expect(uiStore.getState().clipClipboard.map((c) => c.clip.id)).toEqual(['X'])
+    expect(uiStore.getState().timelineClipboard!.clips.map((c) => c.clip.id)).toEqual(['X'])
     expect(projectStore.getState().project.program.tracks[0].lanes[0].clips).toHaveLength(1)
     expect(projectStore.getState().past).toHaveLength(0)
   })

@@ -1,4 +1,5 @@
 import { barAt, barStartBeat } from '@core/time/beatGrid'
+import type { Keyframe } from '@core/model/types'
 import type { ProjectStore } from '../../store/projectStore'
 import type { UiStore } from '../../store/uiStore'
 
@@ -63,6 +64,14 @@ function deleteFrom(
     if (changed) project.getState().setProgram(program)
   }
   for (const id of sections) project.getState().removeSection(id)
+}
+
+/** Menu entry of the curve points. */
+export const SELECT_CURVE = 'Sélectionner toute la courbe'
+
+export function selectKeyframes(ui: UiStore, keyframes: Keyframe[], additive = false): void {
+  const items = keyframes.map((k) => ({ kind: 'keyframe' as const, id: k.id }))
+  ui.getState().select(items, additive)
 }
 
 /** Shown when the song audio cannot be decoded for playback. */

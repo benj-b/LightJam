@@ -13,7 +13,7 @@ export function isOpenTab(tab: TabId, hasSong = false): boolean {
 /**
  * Keeps the open tab and the project in step: the active tab is recorded in
  * `project.ui.lastTab` (not an edit: no history, not dirty), and each loaded project opens
- * on its own last tab with an empty selection. The Rendu tab closes when the song goes away.
+ * on its own last tab with an empty selection and no notice. The Rendu tab closes when the song goes away.
  * Returns the unsubscribe function.
  */
 export function bindTabToProject(project: ProjectStore, ui: UiStore): () => void {
@@ -30,6 +30,7 @@ export function bindTabToProject(project: ProjectStore, ui: UiStore): () => void
       return
     }
     ui.getState().clearSelection()
+    ui.getState().setNotice(null)
     ui.getState().setTab(lastTab())
   })
   const offUi = ui.subscribe((s, prev) => {

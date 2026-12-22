@@ -4,7 +4,8 @@ import { beatsPerBarAt } from '@core/time/beatGrid'
 import { newId } from '@core/model/ids'
 import { useTimeline, type MenuEntry } from './context'
 import { ClipView } from './ClipView'
-import { pasteClips } from './clipboard'
+import { fitsLane, pasteClipboard } from './clipboard'
+import { SELECT_CURVE, selectKeyframes } from './actions'
 import { KeyframeLane } from './KeyframeLane'
 import { evaluatedValue } from './params'
 import { projectStore } from '../../store/projectStore'
@@ -23,7 +24,7 @@ const EFFECT_LIST = Object.values(EFFECTS)
  * One param lane of a track. Double-click on empty space: menu of compatible effects;
  * Alt+click: keyframe at the snapped beat with the current value. An effect dragged from the
  * library drops here as a one-bar clip, only when it drives this lane's param. Right-click on
- * empty space: « Coller ici » pastes the copied clips on this lane, at the snapped beat.
+ * empty space: « Coller ici » pastes what was copied on this lane, at the snapped beat.
  */
 export function LaneView({ track, param, lane }: Props): React.JSX.Element {
   const { grid, snap, beatAt, laneHeight, openMenu } = useTimeline()
@@ -77,14 +78,16 @@ export function LaneView({ track, param, lane }: Props): React.JSX.Element {
     e.preventDefault()
     if (e.target !== e.currentTarget) return
     const at = snap(beatAt(e.clientX))
-    const clipboard = uiStore.getState().clipClipboard
-    const fits = clipboard.length > 0 && clipboard.every((c) => c.param === param)
+    const points = lane?.keyframes ?? []
     openMenu(e, [
       {
         label: 'Coller ici',
-        disabled: !fits,
-        onSelect: () => pasteClips(projectStore, uiStore, at, { trackId: track.id, param })
-      }
+        disabled: !fitsLane(uiStore.getState().timelineClipboard, param),
+        onSelect: () => pasteClipboard(projectStore, uiStore, at, { trackId: track.id, param })
+      },
+      ...(points.length > 0
+        ? [{ label: SELECT_CURVE, onSelect: () => selectKeyframes(uiStore, points) }]
+        : [])
     ])
   }
 

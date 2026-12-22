@@ -46,6 +46,10 @@ declare global {
     exportAbort(id: number): Promise<void>
     /** Shows the closed export file in the system file manager. */
     exportReveal(id: number): Promise<void>
+    /** Puts a timeline copy (text) in the system clipboard, in LightJam's own format. */
+    writeTimelineClipboard(text: string): Promise<void>
+    /** The last timeline copy of any LightJam window; null when something else was copied since. */
+    readTimelineClipboard(): Promise<string | null>
   }
   interface Window {
     api: LightJamApi

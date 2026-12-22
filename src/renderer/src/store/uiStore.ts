@@ -1,6 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
-import type { Beat, Clip, Id, ParamId, RGB, TabId } from '@core/model/types'
+import type { Beat, Id, RGB, TabId } from '@core/model/types'
+import type { TimelineClipboard } from '@core/project/timelineClipboard'
 import type { SnapMode } from '@core/time/beatGrid'
 import type { ExportCamera } from '../export/shots'
 
@@ -10,12 +11,6 @@ export interface SelectionItem {
   id: Id
 }
 export type { SnapMode }
-/** A copied clip, with the lane it was copied from. */
-export interface ClipboardClip {
-  trackId: Id
-  param: ParamId
-  clip: Clip
-}
 /** State of the song audio in the player: none loaded, decoding, playable, undecodable. */
 export type AudioStatus = 'none' | 'loading' | 'ready' | 'error'
 /** Timeline drawer of the Scène tab. */
@@ -60,8 +55,10 @@ export interface UiState {
   programmingTimelineShare: number
   /** True while a tempo re-tracking runs: tempo markers can neither be dragged nor edited. */
   retracking: boolean
-  /** Clips copied with Ctrl+C or « Copier » (in-app clipboard). */
-  clipClipboard: ClipboardClip[]
+  /** Clips and curve points copied with Ctrl+C or « Copier », here or in another window. */
+  timelineClipboard: TimelineClipboard | null
+  /** What the last paste could not place, shown until it is closed; null when nothing. */
+  notice: string | null
   /** Colour copied with « Copier la couleur » (clips and keyframes). */
   colorClipboard: RGB | null
   exportSettings: ExportSettings
@@ -82,7 +79,8 @@ export interface UiState {
   setStudioTimelineShare(share: number): void
   setProgrammingTimelineShare(share: number): void
   setRetracking(retracking: boolean): void
-  setClipClipboard(clips: ClipboardClip[]): void
+  setTimelineClipboard(clipboard: TimelineClipboard | null): void
+  setNotice(notice: string | null): void
   setColorClipboard(c: RGB | null): void
   setExportSettings(patch: Partial<ExportSettings>): void
   setExporting(exporting: boolean): void
@@ -105,7 +103,8 @@ export function createUiStore(): UiStore {
     studioTimelineShare: 0.4,
     programmingTimelineShare: 0.7,
     retracking: false,
-    clipClipboard: [],
+    timelineClipboard: null,
+    notice: null,
     colorClipboard: null,
     exportSettings: { ...DEFAULT_EXPORT_SETTINGS },
     exporting: false,
@@ -131,7 +130,8 @@ export function createUiStore(): UiStore {
     setStudioTimelineShare: (studioTimelineShare) => set({ studioTimelineShare }),
     setProgrammingTimelineShare: (programmingTimelineShare) => set({ programmingTimelineShare }),
     setRetracking: (retracking) => set({ retracking }),
-    setClipClipboard: (clipClipboard) => set({ clipClipboard }),
+    setTimelineClipboard: (timelineClipboard) => set({ timelineClipboard }),
+    setNotice: (notice) => set({ notice }),
     setColorClipboard: (c) => set({ colorClipboard: c ? { ...c } : null }),
     setExportSettings: (patch) =>
       set((s) => ({ exportSettings: { ...s.exportSettings, ...patch } })),
