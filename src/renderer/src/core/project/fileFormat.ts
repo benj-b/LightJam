@@ -1,5 +1,6 @@
 import { zipSync, unzipSync, strToU8, strFromU8, type Zippable } from 'fflate'
-import type { GenreId, MoodId, Project, Quality, RGB, TabId } from '../model/types'
+import type { GenreId, MoodId, Project, Quality, RGB, TabId, SectionShot } from '../model/types'
+import { sanitizeShot } from '../camera/pose'
 import { newId } from '../model/ids'
 import { estimateBpm } from '../time/beatGrid'
 import { isSectionKind, kindFromName } from '../model/sectionKinds'
@@ -161,6 +162,12 @@ function isRgb(v: unknown): v is RGB {
   )
 }
 
+/** The framing of a section; damaged or absent = automatic. */
+function shotOf(raw: unknown): { shot?: SectionShot } {
+  const shot = sanitizeShot(raw)
+  return shot ? { shot } : {}
+}
+
 function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown> | null {
   if (raw === undefined || raw === null) return null
   if (!isRecord(raw) || !isRecord(raw.grid) || !Array.isArray(raw.grid.beatTimes)) return corrupt()
@@ -178,11 +185,12 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
     { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
-  ]).map(({ crowd, ...sec }) => ({
+  ]).map(({ crowd, shot, ...sec }) => ({
     ...sec,
     kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : ''),
     // Absent = automatic; an unknown choice falls back to it.
-    ...(isCrowdMode(crowd) ? { crowd } : {})
+    ...(isCrowdMode(crowd) ? { crowd } : {}),
+    ...shotOf(shot)
   }))
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE
   const mood = isMood(raw.mood) ? raw.mood : DEFAULT_MOOD

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createEmptyProject } from '@core/model/defaults'
 import { beatToSeconds, bpmAt, constantGrid, feltRatioAt } from '@core/time/beatGrid'
-import type { Clip, Member, Song } from '@core/model/types'
+import type { CameraPose, Clip, Member, Song } from '@core/model/types'
 import { lookFromId } from '@core/model/memberLook'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
@@ -428,6 +428,30 @@ describe('projectStore v2 song settings', () => {
     expect(crowd(1)).toBe('circle-pit')
     st.getState().undo()
     expect(crowd(1)).toBeUndefined()
+  })
+
+  it('setSectionShots frames parts, one undo step each; a cut part holds its last framing', () => {
+    const st = songStore()
+    const pose = (x: number): CameraPose => ({ position: { x, y: 2, z: 10 }, target: { x: 0, y: 1, z: 0 } })
+    const shot = (i: number): unknown => st.getState().project.song!.sections[i].shot
+    const own = { from: pose(1), to: pose(5) }
+    st.getState().setSectionShots(['B'], own)
+    expect([shot(0), shot(1)]).toEqual([undefined, own])
+    expect(shot(1)).not.toBe(own)
+    const steps = st.getState().past.length
+    st.getState().setSectionShots(['B'], structuredClone(own))
+    st.getState().setSectionShots(['A'], null)
+    st.getState().setSectionShots(['inconnue'], own)
+    expect(st.getState().past).toHaveLength(steps)
+    st.getState().splitSection(20)
+    expect([shot(1), shot(2)]).toEqual([own, { from: pose(5) }])
+    st.getState().undo()
+    st.getState().setSectionShots(['A', 'B'], { from: pose(3) })
+    expect([shot(0), shot(1)]).toEqual([{ from: pose(3) }, { from: pose(3) }])
+    st.getState().undo()
+    expect([shot(0), shot(1)]).toEqual([undefined, own])
+    st.getState().setSectionShots(['B'], null)
+    expect('shot' in st.getState().project.song!.sections[1]).toBe(false)
   })
 
   it('updateSong follows genre and mood while the colour is not custom, in one undo step', () => {

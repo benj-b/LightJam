@@ -1,4 +1,5 @@
-import type { Beat, Song, Stage, Vec3 } from '@core/model/types'
+import type { Beat, Section, SectionShot, Song, Stage, Vec3 } from '@core/model/types'
+import { blendPoses } from '@core/camera/pose'
 import { hashSeed, seededUnit } from '@core/anim/dance'
 import { sectionEnergyClasses, type EnergyClass } from '@core/autoprog/energy'
 import {
@@ -10,8 +11,11 @@ import {
 } from '@core/time/beatGrid'
 import { cameraPresets, type CameraPreset, type CameraPresetId } from '../three/cameraPresets'
 
-/** Camera of the video: a fixed preset, or « Réalisateur » (a shot per section). */
-export type ExportCamera = CameraPresetId | 'realisateur'
+/**
+ * Camera of the video: a fixed preset, « Réalisateur » (a shot per section), or « Mes plans »
+ * (the user's shots, the director's for the other sections).
+ */
+export type ExportCamera = CameraPresetId | 'realisateur' | 'plans'
 
 /** The camera moves from `from` to `to` (eased) between `start` and `end`, in song seconds. */
 export interface Shot {
@@ -19,6 +23,11 @@ export interface Shot {
   end: number
   from: CameraPreset
   to: CameraPreset
+  /**
+   * Set on the user's shots: they move over the section itself (held in a gap joined to it, and
+   * not restarted by the range), turning around the stage.
+   */
+  move?: TimeRange
 }
 
 export interface TimeRange {
@@ -121,6 +130,8 @@ interface Piece {
   /** Start beat (the first piece starts at -Infinity: it covers the range start). */
   start: Beat
   energy: EnergyClass
+  /** The section it is in; null in a gap. */
+  section: Section | null
 }
 
 /**
@@ -134,7 +145,7 @@ function songPieces(song: Song, endBeat: Beat): Piece[] {
   const bars = (a: Beat, b: Beat): number => (b - a) / beatsPerBarAt(grid, a)
 
   // Segments covering the song: sections, and the gaps worth a shot of their own.
-  const segments: { start: Beat; end: Beat; energy: EnergyClass; gap: boolean }[] = []
+  const segments: { start: Beat; end: Beat; energy: EnergyClass; section: Section | null }[] = []
   let cursor: Beat | null = null
   const pushGap = (end: Beat): void => {
     const from = cursor ?? Math.min(0, end)
@@ -143,20 +154,20 @@ function songPieces(song: Song, endBeat: Beat): Piece[] {
       segments[segments.length - 1].end = end
       return
     }
-    segments.push({ start: from, end, energy: 'moyenne', gap: true })
+    segments.push({ start: from, end, energy: 'moyenne', section: null })
   }
   for (const s of [...song.sections].sort((a, b) => a.start - b.start)) {
     const start = Math.max(s.start, cursor ?? s.start)
     if (!(s.end > start)) continue
     pushGap(start)
-    segments.push({ start, end: s.end, energy: classes[s.id] ?? 'moyenne', gap: false })
+    segments.push({ start, end: s.end, energy: classes[s.id] ?? 'moyenne', section: s })
     cursor = s.end
   }
   pushGap(Math.max(endBeat, cursor ?? 0))
   // A short lead-in before the first section joins it.
   if (
     segments.length > 1 &&
-    segments[0].gap &&
+    !segments[0].section &&
     bars(segments[0].start, segments[0].end) < MIN_GAP_BARS
   ) {
     const lead = segments.shift()!
@@ -165,12 +176,12 @@ function songPieces(song: Song, endBeat: Beat): Piece[] {
 
   const pieces: Piece[] = []
   for (const seg of segments) {
-    pieces.push({ start: seg.start, energy: seg.energy })
+    pieces.push({ start: seg.start, energy: seg.energy, section: seg.section })
     const { bar, beatInBar } = barAt(grid, seg.start)
     for (let k = 1; ; k++) {
       const cut = barStartBeat(grid, bar + SHOT_BARS * k) + beatInBar
       if (bars(cut, seg.end) < MIN_TAIL_BARS) break
-      pieces.push({ start: cut, energy: seg.energy })
+      pieces.push({ start: cut, energy: seg.energy, section: seg.section })
     }
   }
   if (pieces.length > 0) pieces[0].start = -Infinity
@@ -183,8 +194,11 @@ function songPieces(song: Song, endBeat: Beat): Piece[] {
  * before), moving slowly by a dolly or sideways. The shots are those of the whole song clipped
  * to the range, so a loop shows what the whole song shows; a shot left shorter than 1 s at an
  * edge of the range joins its neighbour. Shots tile the range with no gap.
+ *
+ * With `own`, the sections the user framed show that shot instead, whole; the poses of the
+ * others do not change.
  */
-export function directorShots(song: Song, stage: Stage, range: TimeRange): Shot[] {
+export function directorShots(song: Song, stage: Stage, range: TimeRange, own = false): Shot[] {
   if (!(range.end > range.start)) return []
   const grid = song.grid
   const endBeat = secondsToBeat(grid, Math.max(song.durationSec, range.end))
@@ -197,29 +211,44 @@ export function directorShots(song: Song, stage: Stage, range: TimeRange): Shot[
     const seed = hashSeed(song.programSeed, i)
     const pose = pickPose(seed, pieces[i].energy, previous)
     previous = pose
+    const section = own && pieces[i].section?.shot ? pieces[i].section : null
+    // The user's shot covers all the pieces of its section.
+    if (section && pieces[i - 1]?.section === section) continue
+    let next = i + 1
+    while (section && pieces[next]?.section === section) next++
     const start = i === 0 ? -Infinity : beatToSeconds(grid, pieces[i].start)
-    const end = i + 1 < pieces.length ? beatToSeconds(grid, pieces[i + 1].start) : Infinity
+    const end = next < pieces.length ? beatToSeconds(grid, pieces[next].start) : Infinity
     if (end <= range.start || start >= range.end) continue
-    const from = poses[pose]
-    shots.push({
-      start: Math.max(start, range.start),
-      end: Math.min(end, range.end),
-      from,
-      to: moveEnd(from, seed)
-    })
+    const span = { start: Math.max(start, range.start), end: Math.min(end, range.end) }
+    if (section?.shot) shots.push({ ...span, ...userShot(song, section, section.shot) })
+    else shots.push({ ...span, from: poses[pose], to: moveEnd(poses[pose], seed) })
   }
 
-  // No flash shot at the range edges.
-  if (shots.length > 1 && shots[0].end - shots[0].start < MIN_EDGE_SHOT) {
+  // No flash shot at the range edges, unless it is all of a part the user framed.
+  const flash = ({ start, end, move }: Shot): boolean =>
+    end - start < MIN_EDGE_SHOT && !(move && start <= move.start && end >= move.end)
+  if (shots.length > 1 && flash(shots[0])) {
     shots.shift()
     shots[0].start = range.start
   }
   const last = shots.length - 1
-  if (last > 0 && shots[last].end - shots[last].start < MIN_EDGE_SHOT) {
+  if (last > 0 && flash(shots[last])) {
     shots.pop()
     shots[last - 1].end = range.end
   }
   return shots
+}
+
+/** The user's shot of a section, moving from its first beat to its last (or the song's end). */
+function userShot(
+  song: Song,
+  section: Section,
+  { from, to }: SectionShot
+): Omit<Shot, 'start' | 'end'> {
+  // The first beat may be before the audio, the last one after it.
+  const start = Math.max(0, beatToSeconds(song.grid, section.start))
+  const end = Math.min(beatToSeconds(song.grid, section.end), song.durationSec)
+  return { from, to: to ?? from, move: { start, end } }
 }
 
 /** One static shot of a preset over the range. */
@@ -235,8 +264,8 @@ export function exportShots(
   stage: Stage,
   range: TimeRange
 ): Shot[] {
-  return camera === 'realisateur'
-    ? directorShots(song, stage, range)
+  return camera === 'realisateur' || camera === 'plans'
+    ? directorShots(song, stage, range, camera === 'plans')
     : fixedShot(stage, camera, range)
 }
 
@@ -261,11 +290,13 @@ export function cameraAt(shots: Shot[], t: number): CameraPreset {
     else hi = mid - 1
   }
   const s = shots[lo]
-  const span = s.end - s.start
-  const u = span > 0 ? Math.min(1, Math.max(0, (t - s.start) / span)) : 1
-  if (u <= 0) return s.from
+  const { start, end } = s.move ?? s
+  const span = end - start
+  const u = span > 0 ? Math.min(1, Math.max(0, (t - start) / span)) : 1
+  if (u <= 0 || s.from === s.to) return s.from
   if (u >= 1) return s.to
   const k = u * u * (3 - 2 * u)
+  if (s.move) return blendPoses(s.from, s.to, k)
   return {
     position: lerp(s.from.position, s.to.position, k),
     target: lerp(s.from.target, s.to.target, k)

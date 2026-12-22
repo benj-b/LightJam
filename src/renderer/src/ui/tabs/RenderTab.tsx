@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Song } from '@core/model/types'
-import { beatToSeconds } from '@core/time/beatGrid'
+import type { Beat, CameraPose, Id, Section, Song } from '@core/model/types'
+import { beatToSeconds, secondsToBeat } from '@core/time/beatGrid'
+import { getTransport } from '../../audio/transport'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type ExportSettings, type UiState } from '../../store/uiStore'
 import { ExportStage, type ExportStageApi } from '../../three/ExportStage'
@@ -9,6 +10,8 @@ import { renderVideo, type RenderProgress } from '../../export/renderVideo'
 import { checkEncodable, EXPORT_CANCELLED } from '../../export/encoder'
 import { SelectField } from '../panels/fields'
 import { errorMessage, formatClock, videoSize } from './renderFormat'
+import { FramingLayer } from './FramingLayer'
+import { ShotPanel, type FramingEnd } from './ShotPanel'
 import '../panels/panels.css'
 import './render.css'
 
@@ -27,6 +30,7 @@ const FPS = [
 ] as const
 const CAMERAS: readonly (readonly [ExportCamera, string])[] = [
   ['realisateur', 'Réalisateur'],
+  ['plans', 'Mes plans'],
   ['face', 'Face'],
   ['cote', 'Côté'],
   ['plongee', 'Plongée']
@@ -54,6 +58,38 @@ function loopRange(song: Song, loop: UiState['loop']): TimeRange | null {
   const start = Math.max(0, beatToSeconds(song.grid, loop.start))
   const end = Math.min(song.durationSec, beatToSeconds(song.grid, loop.end))
   return end > start ? { start, end } : null
+}
+
+/** The end of a part is framed this long before it (beats, half the part at most). */
+const BEFORE_END: Beat = 0.05
+
+/** The part and the end of its shot being framed, with the playhead held at `beat`. */
+interface Framing {
+  sectionId: Id
+  end: FramingEnd
+  beat: Beat
+}
+
+/** Where a part's start or end is framed: inside the audio, which its beats may go beyond. */
+function framingBeat(song: Song, section: Section, end: FramingEnd): Beat {
+  const back = Math.min(BEFORE_END, (section.end - section.start) / 2)
+  const beat = end === 'start' ? section.start : section.end - back
+  const last = secondsToBeat(song.grid, song.durationSec) - BEFORE_END
+  return Math.max(secondsToBeat(song.grid, 0), Math.min(beat, last))
+}
+
+/** The framing of a part's start or end: the user's, or what « Réalisateur » shows there. */
+function framedPose(
+  song: Song,
+  stage: Parameters<typeof exportShots>[2],
+  section: Section,
+  end: FramingEnd
+): CameraPose {
+  if (section.shot)
+    return end === 'end' ? (section.shot.to ?? section.shot.from) : section.shot.from
+  const whole = { start: 0, end: song.durationSec }
+  const beat = framingBeat(song, section, end)
+  return cameraAt(exportShots('realisateur', song, stage, whole), beatToSeconds(song.grid, beat))
 }
 
 type Phase =
@@ -146,6 +182,43 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
   useEffect(() => () => abortRef.current?.abort(), [])
   // Main stops the export when the window closes (« Fermer » in its question).
   useEffect(() => window.api.onAbortExport(() => abortRef.current?.abort()), [])
+
+  const [framing, setFraming] = useState<Framing | null>(null)
+  /** The framing under the mouse, during a gesture. */
+  const [gesture, setGesture] = useState<CameraPose | null>(null)
+  // Playing, or moving the playhead, shows the film again.
+  const atFraming = useUiStore(
+    (s) => framing !== null && !s.playing && Math.abs(s.playheadBeat - framing.beat) < 1e-3
+  )
+  const chosen =
+    (settings.camera === 'plans' && song.sections.find((s) => s.id === framing?.sectionId)) || null
+  const framed = framing && chosen && atFraming && !busy ? framing : null
+  const pose = useMemo(
+    () => (framed && chosen ? framedPose(song, stage, chosen, framed.end) : null),
+    [framed, chosen, song, stage]
+  )
+
+  const frame = (section: Section, end: FramingEnd): void => {
+    if (uiStore.getState().playing) getTransport().pause()
+    const beat = framingBeat(song, section, end)
+    getTransport().seek(beat)
+    setFraming({ sectionId: section.id, end, beat })
+  }
+  // Playing shows the shot from its beginning, also when its end was being framed.
+  const restartAt = framed?.end === 'end' && chosen ? framingBeat(song, chosen, 'start') : null
+  useEffect(() => {
+    if (restartAt === null) return
+    return uiStore.subscribe((s, prev) => {
+      if (s.playing && !prev.playing) getTransport().seek(restartAt)
+    })
+  }, [restartAt])
+
+  const saveFraming = (section: Section, end: FramingEnd, to: CameraPose): void => {
+    const from = section.shot?.from ?? framedPose(song, stage, section, 'start')
+    projectStore
+      .getState()
+      .setSectionShots([section.id], end === 'start' ? { ...section.shot, from: to } : { from, to })
+  }
 
   const set = (patch: Partial<ExportSettings>): void => uiStore.getState().setExportSettings(patch)
 
@@ -266,6 +339,15 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
             disabled={busy}
             onChange={(camera) => set({ camera })}
           />
+          {settings.camera === 'plans' && (
+            <ShotPanel
+              song={song}
+              selected={chosen}
+              framing={framed?.end ?? null}
+              disabled={busy}
+              onFrame={frame}
+            />
+          )}
           <SelectField
             label="Durée"
             value={rangeKind}
@@ -343,10 +425,21 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
               song={song}
               stage={stage}
               camera={settings.camera}
+              pose={framed ? (gesture ?? pose) : null}
               range={range}
               width={preview.width}
               height={preview.height}
             />
+            {framed && chosen && pose && (
+              <FramingLayer
+                key={`${framed.sectionId}:${framed.end}`}
+                label={`${chosen.name}, ${framed.end === 'start' ? 'début' : 'fin'}`}
+                pose={pose}
+                height={preview.height}
+                onPreview={setGesture}
+                onCommit={(p) => saveFraming(chosen, framed.end, p)}
+              />
+            )}
           </div>
         )}
         {/* The export canvas, at its real size, off screen. */}
@@ -366,6 +459,8 @@ interface PreviewProps {
   song: Song
   stage: Parameters<typeof exportShots>[2]
   camera: ExportCamera
+  /** Shown instead of the film while a part is framed. */
+  pose: CameraPose | null
   range: TimeRange
   width: number
   height: number
@@ -379,6 +474,7 @@ function PlayheadPreview({
   song,
   stage,
   camera,
+  pose,
   range,
   width,
   height
@@ -394,7 +490,7 @@ function PlayheadPreview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [camera, song, stage, range.start, range.end]
   )
-  const cameraFn = useCallback((t: number) => cameraAt(shots, t), [shots])
+  const cameraFn = useCallback((t: number) => pose ?? cameraAt(shots, t), [shots, pose])
 
   const draw = useCallback((): void => {
     if (frame.current !== null) return

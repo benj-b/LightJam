@@ -5,11 +5,12 @@ import {
   directorShots,
   exportShots,
   fixedShot,
+  type ExportCamera,
   type Shot
 } from '../../src/renderer/src/export/shots'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
-import type { Section, Song, Vec3 } from '@core/model/types'
+import type { CameraPose, Section, SectionShot, Song, Vec3 } from '@core/model/types'
 import { cameraPresets } from '../../src/renderer/src/three/cameraPresets'
 
 const stage = createEmptyProject('t').stage
@@ -240,5 +241,68 @@ describe('cameraAt', () => {
   it('holds the ends outside the shots', () => {
     expect(cameraAt(shots, -1)).toEqual(shots[0].from)
     expect(cameraAt(shots, 25)).toEqual(shots[1].to)
+  })
+})
+
+describe('« Mes plans »', () => {
+  const pose = (x: number, y = 3): CameraPose => ({ position: { x, y, z: 9 }, target: { x: 0, y: 1.5, z: -3 } })
+  /** `fourSections` with the user's shot on some of them. */
+  const withShots = (shots: Record<string, SectionShot>, base = fourSections): Song => ({
+    ...base,
+    sections: base.sections.map((s) => (shots[s.id] ? { ...s, shot: shots[s.id] } : s))
+  })
+  const whole = { start: 0, end: 44 }
+  const at = (song: Song, t: number, range = whole, camera: ExportCamera = 'plans'): CameraPose => cameraAt(exportShots(camera, song, stage, range), t)
+
+  it('without any, films as « Réalisateur »', () => {
+    expect(exportShots('plans', fourSections, stage, whole)).toEqual(directorShots(fourSections, stage, whole))
+  })
+
+  it('a fixed framing holds for the whole part; the other parts keep their automatic shot', () => {
+    // 20-bar parts: the automatic shot changes inside them.
+    const long = makeSong([section('A', 0, 80), section('B', 80, 160), section('C', 160, 240)], 120)
+    const range = { start: 0, end: 120 }
+    const song = withShots({ B: { from: pose(4) } }, long)
+    for (let t = 0; t < 120; t += 0.7) expect(at(song, t, range)).toEqual(t >= 40 && t < 80 ? pose(4) : at(long, t, range, 'realisateur'))
+    expectTiled(exportShots('plans', song, stage, range), 0, 120)
+  })
+
+  it('a moving one starts and ends on its framings, a loop shows the same as the whole song', () => {
+    const song = withShots({ B: { from: pose(-4), to: pose(6, 5) } })
+    expect(at(song, 8)).toEqual(pose(-4))
+    expect(dist(at(song, 23.999).position, pose(6, 5).position)).toBeLessThan(0.01)
+    expect(at(song, 24)).toEqual(at(fourSections, 24, whole, 'realisateur'))
+    for (const t of [12, 15, 19]) expect(at(song, t, { start: 11, end: 20 })).toEqual(at(song, t))
+  })
+
+  it('a gap or a lead-in joined to the part holds its framing', () => {
+    const song = withShots({ A: { from: pose(1), to: pose(3) } }, makeSong([section('A', 4, 16), section('B', 20, 52)], 26))
+    const range = { start: 0, end: 26 }
+    expect([at(song, 0, range), at(song, 2, range)]).toEqual([pose(1), pose(1)])
+    expect([at(song, 8, range), at(song, 9.9, range)]).toEqual([pose(3), pose(3)])
+  })
+
+  it('the last part ends its move with the song, even when its beats go further', () => {
+    const song = withShots({ D: { from: pose(1), to: pose(3) } }, { ...fourSections, durationSec: 40 })
+    expect(dist(at(song, 39.99, { start: 0, end: 40 }).position, pose(3).position)).toBeLessThan(0.01)
+  })
+
+  it('a song whose first beat is before 0 s: the video starts on the framing', () => {
+    const song = withShots({ A: { from: pose(-4), to: pose(6) } })
+    song.grid = { ...song.grid, beatTimes: song.grid.beatTimes.map((t) => t - 1.3) }
+    expect(at(song, 0)).toEqual(pose(-4))
+  })
+
+  it('a framed part shorter than a second is filmed; not the tail of a longer one at a loop edge', () => {
+    const song = withShots({ C: { from: pose(4) }, A: { from: pose(-4) } }, makeSong([section('A', 0, 1), section('B', 1, 119), section('C', 119, 120)], 60))
+    const range = { start: 0, end: 60 }
+    expect([at(song, 0.2, range), at(song, 59.8, range)]).toEqual([pose(-4), pose(4)])
+    const loop = withShots({ A: { from: pose(4) } })
+    expect(at(loop, 7.8, { start: 7.7, end: 20 })).toEqual(at(fourSections, 7.8, { start: 7.7, end: 20 }, 'realisateur'))
+  })
+
+  it('« Réalisateur » and the fixed cameras ignore them', () => {
+    const song = withShots({ B: { from: pose(4) } })
+    for (const c of ['realisateur', 'face'] as const) expect(exportShots(c, song, stage, whole)).toEqual(exportShots(c, fourSections, stage, whole))
   })
 })

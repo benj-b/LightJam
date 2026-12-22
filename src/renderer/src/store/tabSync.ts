@@ -13,7 +13,8 @@ export function isOpenTab(tab: TabId, hasSong = false): boolean {
 /**
  * Keeps the open tab and the project in step: the active tab is recorded in
  * `project.ui.lastTab` (not an edit: no history, not dirty), and each loaded project opens
- * on its own last tab with an empty selection and no notice. The Rendu tab closes when the song goes away.
+ * on its own last tab with an empty selection and no notice, its video filmed with the user's
+ * shots when it has some. The Rendu tab closes when the song goes away.
  * Returns the unsubscribe function.
  */
 export function bindTabToProject(project: ProjectStore, ui: UiStore): () => void {
@@ -21,6 +22,14 @@ export function bindTabToProject(project: ProjectStore, ui: UiStore): () => void
     const p = project.getState().project
     return isOpenTab(p.ui.lastTab, p.song !== null) ? p.ui.lastTab : 'scene'
   }
+  /** « Mes plans » for a project that has shots, so that an export does not leave them out. */
+  const followShots = (): void => {
+    const own = project.getState().project.song?.sections.some((s) => s.shot) ?? false
+    const { camera } = ui.getState().exportSettings
+    if (own) ui.getState().setExportSettings({ camera: 'plans' })
+    else if (camera === 'plans') ui.getState().setExportSettings({ camera: 'realisateur' })
+  }
+  followShots()
   ui.getState().setTab(lastTab())
   const offProject = project.subscribe((s, prev) => {
     if (s.loadGeneration === prev.loadGeneration) {
@@ -31,6 +40,7 @@ export function bindTabToProject(project: ProjectStore, ui: UiStore): () => void
     }
     ui.getState().clearSelection()
     ui.getState().setNotice(null)
+    followShots()
     ui.getState().setTab(lastTab())
   })
   const offUi = ui.subscribe((s, prev) => {
