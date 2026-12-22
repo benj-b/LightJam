@@ -1,17 +1,21 @@
-import { describe, expect, it } from 'vitest'
-import { createPlayer } from '../../src/renderer/src/audio/player'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPlayer, type Player } from '../../src/renderer/src/audio/player'
 
 /** Minimal AudioContext: a clock the test drives, sources that record start/stop. */
 function fakeContext(latency: { outputLatency?: number; baseLatency?: number }) {
   const sources: { offset: number; stopped: boolean; onended: (() => void) | null }[] = []
   const decoded: ArrayBuffer[] = []
+  let onError = (): void => {}
   const ctx = {
+    addEventListener: (type: string, cb: () => void) => {
+      if (type === 'error') onError = cb
+    },
     currentTime: 0,
     state: 'running',
     destination: {},
     outputLatency: latency.outputLatency ?? 0,
     baseLatency: latency.baseLatency ?? 0,
-    resume: async () => {},
+    resume: vi.fn(async () => {}),
     decodeAudioData: async (buf: ArrayBuffer) => {
       decoded.push(buf)
       return { duration: 10 }
@@ -31,7 +35,12 @@ function fakeContext(latency: { outputLatency?: number; baseLatency?: number }) 
       return src
     }
   }
-  return { ctx, sources, decoded }
+  /** The device fails: Chromium says so, and stops the clock. */
+  const fail = (): void => {
+    ctx.state = 'suspended'
+    onError()
+  }
+  return { ctx, sources, decoded, fail }
 }
 
 describe('player', () => {
@@ -73,5 +82,43 @@ describe('player', () => {
     expect(f.sources[0].onended).toBeNull()
     f.sources[1].onended!()
     expect(ended).toBe(1)
+  })
+
+  describe('the sound device fails', () => {
+    afterEach(() => vi.useRealTimers())
+    const playing = async (): Promise<{ f: ReturnType<typeof fakeContext>; player: Player }> => {
+      vi.useFakeTimers()
+      const f = fakeContext({})
+      const player = createPlayer(() => f.ctx as unknown as AudioContext)
+      await player.load(new Uint8Array([0]))
+      player.play(2)
+      return { f, player }
+    }
+
+    it('while playing: it is started again until it answers, and the song goes on from there', async () => {
+      const { f, player } = await playing()
+      f.ctx.currentTime = 1
+      f.fail()
+      f.fail() // Chromium says it twice
+      expect(f.ctx.resume).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1100)
+      expect(f.ctx.resume).toHaveBeenCalledTimes(3)
+      expect(player.currentSec()).toBe(3)
+      f.ctx.state = 'running'
+      vi.advanceTimersByTime(5000)
+      expect(f.ctx.resume).toHaveBeenCalledTimes(3)
+      expect(f.sources).toHaveLength(1)
+      expect(f.sources[0].stopped).toBe(false)
+    })
+
+    it('a pause gives up; nothing is started when nothing plays', async () => {
+      const { f, player } = await playing()
+      f.fail()
+      player.pause()
+      vi.advanceTimersByTime(5000)
+      f.fail()
+      vi.advanceTimersByTime(5000)
+      expect(f.ctx.resume).toHaveBeenCalledTimes(1)
+    })
   })
 })

@@ -13,6 +13,7 @@ vi.mock('../../src/renderer/src/three/StageView', () => ({ StageView: () => <div
 import App from '../../src/renderer/src/App'
 
 class FakeContext {
+  addEventListener(): void {}
   state = 'running'
   currentTime = 0
   destination = {}

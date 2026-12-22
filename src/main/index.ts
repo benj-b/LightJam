@@ -256,6 +256,28 @@ function registerSetlistIpc(): void {
   })
 }
 
+/** The page crashed and the window is empty: start it again, or leave. */
+async function askRestart(
+  win: BrowserWindow,
+  { reason, exitCode }: Electron.RenderProcessGoneDetails
+): Promise<void> {
+  if (win.isDestroyed()) return
+  // Nothing is left to save.
+  dirty = false
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'error',
+    title: 'LightJam',
+    message: "LightJam s'est arrêté d'un coup.",
+    detail: `Ce qui n'était pas enregistré est perdu. Si ça se reproduit, note ce que tu faisais et ce code : ${reason} ${exitCode}.`,
+    buttons: ['Relancer', 'Quitter'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  if (win.isDestroyed()) return
+  if (response === 0) win.webContents.reload()
+  else win.close()
+}
+
 /** A file name without the characters Windows refuses (control characters included). */
 function safeFileName(name: unknown): string {
   const kept = [...(typeof name === 'string' ? name : '')]
@@ -344,9 +366,10 @@ function createWindow(): void {
     exportActivity.windowGone()
     void exportSink.abortAll()
   })
-  mainWindow.webContents.on('render-process-gone', () => {
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
     exportActivity.windowGone()
     void exportSink.abortAll()
+    if (details.reason !== 'clean-exit') void askRestart(mainWindow, details)
   })
 
   mainWindow.on('ready-to-show', () => {

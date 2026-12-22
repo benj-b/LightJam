@@ -589,6 +589,17 @@ describe('the lighting of a whole section', () => {
     expect(ui.getState().selection).toEqual([])
   })
 
+  it('a song without any lighting: nothing is copied, and the notice says so', () => {
+    const { st, ui } = parts()
+    copySectionLighting(st, ui, section(st, 0))
+    const copied = ui.getState().timelineClipboard
+    const p = st.getState().project
+    st.getState().loadFrom({ ...p, program: { tracks: [] } }, null, null)
+    expect(copySectionLighting(st, ui, section(st, 0))).toBe(false)
+    expect(ui.getState().timelineClipboard).toBe(copied)
+    expect(ui.getState().notice).toBe("Rien n'a été copié : ce morceau n'a pas encore d'éclairage.")
+  })
+
   it('no light in common: nothing changes, and the notice says so', () => {
     const { st, ui } = parts()
     copySectionLighting(st, ui, section(st, 0))
