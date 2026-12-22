@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { strFromU8, unzipSync } from 'fflate'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -77,7 +77,7 @@ async function laneOf(param: string): Promise<ReturnType<Page['locator']>> {
 async function savedProject(showPath: string): Promise<SavedProject> {
   if (fs.existsSync(showPath)) fs.rmSync(showPath)
   await blurFocus()
-  await page.keyboard.press('Control+s')
+  await page.keyboard.press('ControlOrMeta+s')
   await expect.poll(() => fs.existsSync(showPath), { timeout: 30_000 }).toBe(true)
   // The file may still be written: wait for a complete zip.
   let files: ReturnType<typeof unzipSync> | null = null
@@ -98,7 +98,7 @@ test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-edition-'))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   await app.evaluate(({ dialog, ipcMain }) => {
     dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
@@ -169,21 +169,21 @@ test('timeline editing: copy, paste, duplicate, undo, shortcuts in a field, ⅛-
   await page.mouse.click(firstBox.x + firstBox.width / 2, firstBox.y + firstBox.height / 2)
   await expect(first).toHaveAttribute('data-selected', 'true')
   await blurFocus()
-  await page.keyboard.press('Control+c')
+  await page.keyboard.press('ControlOrMeta+c')
   const ruler = (await page.locator('[data-ruler]').boundingBox())!
   await page.mouse.click(ruler.x + zoom0 * 16.2, ruler.y + ruler.height / 2)
   await blurFocus()
-  await page.keyboard.press('Control+v')
+  await page.keyboard.press('ControlOrMeta+v')
   await expect(clips).toHaveCount(2)
 
   // 2. Ctrl+D duplicates the pasted clip (now the selection): a third one.
-  await page.keyboard.press('Control+d')
+  await page.keyboard.press('ControlOrMeta+d')
   await expect(clips).toHaveCount(3)
 
   // 3. Each is one undo step: two Ctrl+Z leave the drawn clip alone.
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(clips).toHaveCount(2)
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(clips).toHaveCount(1)
   await expect(clips.first()).toHaveAttribute('data-clip-id', firstId)
 
@@ -192,8 +192,8 @@ test('timeline editing: copy, paste, duplicate, undo, shortcuts in a field, ⅛-
   await expect(first).toHaveAttribute('data-selected', 'true')
   const field = inspector().locator('input').first()
   await field.focus()
-  await page.keyboard.press('Control+d')
-  await page.keyboard.press('Control+v')
+  await page.keyboard.press('ControlOrMeta+d')
+  await page.keyboard.press('ControlOrMeta+v')
   await expect(clips).toHaveCount(1)
   await blurFocus()
 
@@ -203,9 +203,9 @@ test('timeline editing: copy, paste, duplicate, undo, shortcuts in a field, ⅛-
   await expect(eighth).toHaveAttribute('data-checked', 'true')
   // Zoom in around the clip start (Ctrl+wheel keeps the beat under the pointer in place).
   await page.mouse.move(firstBox.x + 1, firstBox.y + firstBox.height / 2)
-  await page.keyboard.down('Control')
+  await page.keyboard.down('ControlOrMeta')
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -100)
-  await page.keyboard.up('Control')
+  await page.keyboard.up('ControlOrMeta')
   await expect
     .poll(async () => (await first.boundingBox())!.width, { timeout: 10_000 })
     .toBeGreaterThan(300)
@@ -258,7 +258,7 @@ test('slider layout: the « Profondeur » label sits above its range input', asy
     .getByRole('slider', { name: /^Profondeur/ })
     .boundingBox())!
   expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(rangeBox.y)
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
 })
 
 test('colour copy: « Copier la couleur » then « Coller la couleur » is one undo step', async () => {
@@ -309,7 +309,7 @@ test('colour copy: « Copier la couleur » then « Coller la couleur » is one u
 
   // One Ctrl+Z restores B's white.
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await b.click()
   await expect(inspector().locator('input[type="color"][data-param="color"]')).toHaveValue(
     '#ffffff'

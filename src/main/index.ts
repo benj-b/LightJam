@@ -16,6 +16,7 @@ import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
 import { createExportActivity } from './exportActivity'
 import { createTimelineClipboard } from './timelineClipboard'
+import { macMenu, type EditCommand, type EditTargets } from './macMenu'
 import { createShareGuard, packSetlist, unpackSetlist } from './setlistFiles'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -32,6 +33,8 @@ const exportSink = createExportSink({ open, unlink, rename, access })
 /** The renderer's « export running » flag: keeps the computer awake, and closing asks first. */
 const exportActivity = createExportActivity(powerSaveBlocker)
 const timelineClipboard = createTimelineClipboard(clipboard, ClipboardItem)
+/** Where the songs still missing from the open setlist were expected. */
+const missingSongs = new Map<string, string>()
 let dirty = false
 let closeConfirmed = false
 
@@ -87,7 +90,24 @@ async function askCloseDuringExport(win: BrowserWindow): Promise<boolean> {
   return response === 0
 }
 
+/** The Édition menu of the Mac: `undo:`, `copy:`… are the names macOS gives these commands. */
+const editTargets: EditTargets = {
+  page: (command) => {
+    const page = BrowserWindow.getFocusedWindow()?.webContents
+    if (!page?.isFocused()) return false
+    page.send('app:edit', command)
+    return true
+  },
+  system: (command) => Menu.sendActionToFirstResponder(`${command}:`)
+}
+
 function registerIpc(): void {
+  // The page had no use for a command of the menu: it is for the text field.
+  ipcMain.on('app:edit-text', (_e, command: unknown) => {
+    const known: unknown[] = ['undo', 'redo', 'copy', 'paste'] satisfies EditCommand[]
+    if (process.platform === 'darwin' && known.includes(command))
+      editTargets.system(command as EditCommand)
+  })
   ipcMain.on('app:set-dirty', (_e, value: boolean) => {
     dirty = value
   })
@@ -210,7 +230,7 @@ function registerSetlistIpc(): void {
         () => true,
         () => false
       )
-    const text = await unpackSetlist(await readFile(path, 'utf8'), path, shares, exists)
+    const text = await unpackSetlist(await readFile(path, 'utf8'), path, shares, exists, missingSongs)
     setlistPaths.allow(path)
     return { path, text }
   })
@@ -231,7 +251,7 @@ function registerSetlistIpc(): void {
       setlistPaths.allow(target)
       shares.grant(target)
     }
-    await writeFile(target, packSetlist(text, target), 'utf8')
+    await writeFile(target, packSetlist(text, target, missingSongs), 'utf8')
     return target
   })
 }
@@ -361,25 +381,18 @@ app.whenReady().then(() => {
 
   // No application menu: its Reload / Force Reload would lose unsaved work. DevTools stay
   // available in development through the F12 shortcut of `optimizer.watchWindowShortcuts`.
-  Menu.setApplicationMenu(null)
+  // A Mac needs one, for the shortcuts of text fields and ⌘Q.
+  Menu.setApplicationMenu(
+    process.platform === 'darwin' ? Menu.buildFromTemplate(macMenu('LightJam', editTargets)) : null
+  )
   registerIpc()
   createWindow()
-
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// On a Mac too: the project lives in the window, nothing is left once it is closed.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    // Quits once the partial export files (if any) are deleted.
-    void exportSink.abortAll().finally(() => app.quit())
-  }
+  // Quits once the partial export files (if any) are deleted.
+  void exportSink.abortAll().finally(() => app.quit())
 })
 
 // In this file you can include the rest of your app's specific main process

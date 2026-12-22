@@ -6,6 +6,7 @@ import {
   type MidiMonitor,
   type MidiSnapshot
 } from '../../midi/midiMonitor'
+import { systemName } from '../platform'
 import '../panels/panels.css'
 import './live.css'
 
@@ -96,7 +97,7 @@ function Devices({ state }: { state: MidiSnapshot }): React.JSX.Element {
   if (state.status === 'indisponible') {
     return (
       <p role="alert" className="live-warning">
-        Windows ne donne pas accès au MIDI. Ferme les autres logiciels de musique, puis reviens sur
+        {systemName()} ne donne pas accès au MIDI. Ferme les autres logiciels de musique, puis reviens sur
         cet onglet.
       </p>
     )

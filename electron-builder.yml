@@ -28,13 +28,35 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
-  entitlementsInherit: build/entitlements.mac.plist
-  extendInfo:
-    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
-    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+  # One app for Apple and Intel chips.
+  target:
+    - target: pkg
+      arch:
+        - universal
+  icon: build/icon.icns
+  category: public.app-category.music
+  # The oldest macOS Electron 44 runs on.
+  minimumSystemVersion: '13.0'
+  # No Apple Developer account: an ad hoc signature, without which Apple chips refuse to run the
+  # app. The hardened runtime is only of use to a notarized app, and would refuse the Electron
+  # frameworks here. With an account: a real identity, hardenedRuntime and notarize to true.
+  identity: '-'
+  hardenedRuntime: false
   notarize: false
-dmg:
-  artifactName: ${name}-${version}.${ext}
+  # Asked by macOS when a setlist finds its songs, or an export writes its video, in these places.
+  extendInfo:
+    NSDesktopFolderUsageDescription: LightJam ouvre les morceaux et enregistre les vidéos rangés sur le Bureau.
+    NSDocumentsFolderUsageDescription: LightJam ouvre les morceaux et enregistre les vidéos rangés dans Documents.
+    NSDownloadsFolderUsageDescription: LightJam ouvre les morceaux et enregistre les vidéos rangés dans Téléchargements.
+    NSRemovableVolumesUsageDescription: LightJam ouvre les morceaux et enregistre les vidéos rangés sur ce disque.
+    NSNetworkVolumesUsageDescription: LightJam ouvre les morceaux et enregistre les vidéos rangés sur ce serveur.
+pkg:
+  artifactName: LightJam-${version}-mac.${ext}
+  # Always /Applications, and over the version already there, whichever is newer.
+  allowAnywhere: false
+  allowCurrentUserHome: false
+  isRelocatable: false
+  isVersionChecked: false
 linux:
   target:
     - AppImage

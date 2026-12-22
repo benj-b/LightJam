@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -33,7 +33,7 @@ test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-e2e-'))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   // A dirty prompt must never block the run: answer "Ne pas enregistrer" and record the call.
   await app.evaluate(({ dialog }) => {

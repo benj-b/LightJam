@@ -1,7 +1,8 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -9,7 +10,7 @@ let page: Page
 test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   await expect(page.getByRole('tab', { name: 'Scène' })).toHaveAttribute('aria-selected', 'true')
 })
@@ -19,17 +20,19 @@ test.afterAll(async () => {
   await app?.close().catch(() => {})
 })
 
-test('window: no application menu, sized for the layout, sandboxed preload', async () => {
+test('window: no menu that reloads, sized for the layout, sandboxed preload', async () => {
   const setup = await app.evaluate(({ BrowserWindow, Menu, screen }) => {
     const win = BrowserWindow.getAllWindows()[0]
     return {
-      menu: Menu.getApplicationMenu(),
+      menu: Menu.getApplicationMenu()?.items.map((m) => m.label) ?? null,
       size: win.getSize(),
       min: win.getMinimumSize(),
       work: screen.getPrimaryDisplay().workAreaSize
     }
   })
-  expect(setup.menu).toBeNull()
+  // Only a Mac needs a menu bar.
+  if (process.platform === 'darwin') expect(setup.menu).toEqual(['LightJam', 'Édition', 'Fenêtre'])
+  else expect(setup.menu).toBeNull()
   expect(setup.min).toEqual([Math.min(1280, setup.work.width), Math.min(720, setup.work.height)])
   expect(setup.size[0]).toBeLessThanOrEqual(Math.max(1366, setup.min[0]))
   expect(setup.size[0]).toBeGreaterThanOrEqual(setup.min[0])

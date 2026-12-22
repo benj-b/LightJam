@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -32,7 +32,7 @@ test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-foule-'))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(String(e)))
@@ -77,7 +77,7 @@ test('crowd of a section: chosen, undone, played, saved and reopened', async () 
   await select.selectOption({ label: 'Circle pit' })
   await expect(select).toHaveValue('circle-pit')
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(select).toHaveValue('auto')
   await select.selectOption({ label: 'Circle pit' })
 
@@ -92,7 +92,7 @@ test('crowd of a section: chosen, undone, played, saved and reopened', async () 
   await page.keyboard.press('Space')
 
   // Kept in the file.
-  await page.keyboard.press('Control+s')
+  await page.keyboard.press('ControlOrMeta+s')
   await expect.poll(() => fs.existsSync(showPath), { timeout: 30_000 }).toBe(true)
   await fileMenu('Nouveau')
   await expect(page.locator('.tl-section')).toHaveCount(0)

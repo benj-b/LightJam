@@ -18,6 +18,7 @@ import {
   isModalOpen,
   toggleSectionLoop
 } from './actions'
+import { keys } from '../platform'
 import { estimateBpm } from './tempoFix'
 import { ContextMenu } from './ContextMenu'
 import { TimelineDialog } from './TimelineDialogs'
@@ -155,7 +156,9 @@ function TimelineBody({
       const left = originRef.current?.getBoundingClientRect().left ?? 0
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
-        zoomAround(e.deltaY < 0 ? 1.15 : 1 / 1.15, Math.max(0, e.clientX - left))
+        // A wheel notch is one full step; a trackpad sends many small moves for one gesture.
+        const steps = Math.min(1, Math.abs(e.deltaY) / 20)
+        zoomAround(1.15 ** (e.deltaY < 0 ? steps : -steps), Math.max(0, e.clientX - left))
         return
       }
       const overTracks = tracksRef.current?.contains(e.target as Node) ?? false
@@ -349,7 +352,7 @@ function Toolbar({
         type="button"
         className="tl-tool"
         aria-pressed={loop !== null}
-        title="Boucle (Maj+glisser sur la règle pour la définir)"
+        title={keys('Boucle (Maj+glisser sur la règle pour la définir)')}
         onClick={() => toggleSectionLoop(projectStore, uiStore)}
       >
         Boucle
@@ -377,7 +380,7 @@ function Toolbar({
           type="button"
           className="tl-tool"
           aria-label="Dézoomer"
-          title="Dézoomer (Ctrl+molette)"
+          title={keys('Dézoomer (Ctrl+molette)')}
           onClick={() => onZoom(1 / 1.5)}
         >
           −
@@ -386,7 +389,7 @@ function Toolbar({
           type="button"
           className="tl-tool"
           aria-label="Zoomer"
-          title="Zoomer (Ctrl+molette)"
+          title={keys('Zoomer (Ctrl+molette)')}
           onClick={() => onZoom(1.5)}
         >
           +

@@ -499,6 +499,24 @@ describe('Timeline', () => {
     expect(screen.queryByLabelText('Tempo (BPM)')).toBeNull()
   })
 
+  it('a trackpad gesture, many small moves, zooms little by little', () => {
+    render(<Timeline />)
+    const before = uiStore.getState().timelineZoom
+    for (let i = 0; i < 10; i++) fireEvent.wheel(el('.tl-ruler'), { deltaY: -2, ctrlKey: true })
+    const zoomed = uiStore.getState().timelineZoom / before
+    expect(zoomed).toBeGreaterThan(1.1)
+    expect(zoomed).toBeLessThan(1.5)
+    fireEvent.wheel(el('.tl-ruler'), { deltaY: 20, metaKey: true })
+    expect(uiStore.getState().timelineZoom).toBeLessThan(before * 1.1)
+  })
+
+  it('⌘ adds a section to the selection, as on a clip', () => {
+    render(<Timeline />)
+    fireEvent.pointerDown(el('[data-section-id="S1"]'), { button: 0 })
+    fireEvent.pointerDown(el('[data-section-id="S2"]'), { button: 0, metaKey: true })
+    expect(uiStore.getState().selection.map((s) => s.id)).toEqual(['S1', 'S2'])
+  })
+
   it('Ctrl+wheel zooms the timeline and prevents the page zoom', () => {
     render(<Timeline />)
     const body = el('.tl-body')

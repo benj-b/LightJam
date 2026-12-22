@@ -1,6 +1,7 @@
 import type { Id, Section, Song } from '@core/model/types'
 import { beatToSeconds } from '@core/time/beatGrid'
 import { projectStore } from '../../store/projectStore'
+import { keys } from '../platform'
 import { formatClock } from './renderFormat'
 
 /** The end of a part's shot which the mouse frames. */
@@ -73,7 +74,9 @@ export function ShotPanel({
       </ul>
       <p className="pn-hint">
         {framing
-          ? "Dans l'aperçu : glisser pour tourner, molette pour zoomer, clic droit glissé pour décaler."
+          ? keys(
+              "Dans l'aperçu : glisser pour tourner, molette pour zoomer, Maj+glisser ou clic droit glissé pour décaler."
+            )
           : "Choisir une partie pour la cadrer dans l'aperçu. Le « Réalisateur » filme les parties « Auto »."}
       </p>
       <div className="render-shot-actions">

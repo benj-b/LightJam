@@ -1,11 +1,11 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { ALL_FORMATS, BufferSource, Input } from 'mediabunny'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -78,7 +78,7 @@ test.beforeAll(async () => {
   fs.mkdirSync(path.join(dir, 'concert'))
   // 4 bars at 120 BPM: 8 s.
   fs.writeFileSync(path.join(dir, 'clics.wav'), clickTrackWav(4))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   // « Ne pas enregistrer » to every question.
   await app.evaluate(({ dialog }) => {

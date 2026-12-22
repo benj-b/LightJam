@@ -1,4 +1,14 @@
+import { _electron as electron } from '@playwright/test'
+import type { ElectronApplication } from '@playwright/test'
+import path from 'path'
 import { clickTrack } from '../helpers/synth'
+
+/** Starts the built app, or the installed one named by LIGHTJAM_APP (its executable). */
+export function launchApp(args: string[] = []): Promise<ElectronApplication> {
+  const installed = process.env.LIGHTJAM_APP
+  if (installed) return electron.launch({ executablePath: installed, args })
+  return electron.launch({ args: [path.join(__dirname, '../../out/main/index.js'), ...args] })
+}
 
 /** Encodes mono float samples as a 16-bit PCM WAV file (standalone: no renderer alias needed). */
 export function wavBytes(samples: Float32Array, sampleRate: number): Buffer {

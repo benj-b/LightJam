@@ -20,6 +20,11 @@ declare global {
      */
     onAbortExport(cb: () => void): () => void
     /**
+     * A command chosen with the mouse in the Édition menu of a Mac. `cb` says whether the page
+     * used it; otherwise it goes to the text field that has the focus.
+     */
+    onEdit(cb: (command: 'undo' | 'redo' | 'copy' | 'paste') => boolean): void
+    /**
      * The main process asks (returns an unsubscribe function) the renderer to handle closing
      * while the project is dirty. Each request is acknowledged at once: without an answer
      * within about 2 s, main shows its own « Quitter sans enregistrer » dialog.

@@ -17,6 +17,31 @@ describe('the songs of a setlist file', () => {
     expect(paths(out)).toEqual([path.join(moved, 'shows', 'A.show'), at('..', 'B.show')])
   })
 
+  it('go from a system to the other, accents included', async () => {
+    const saved = JSON.parse(packSetlist(text({ path: at('shows', 'été', 'A.show') }), at('x.setlist')))
+    expect(saved.songs[0].relative).toBe('shows/été/A.show')
+    const here = at('shows', 'été', 'A.show')
+    const open = (relative: string, there = here): Promise<string> =>
+      unpackSetlist(text({ path: 'Z:\\vieux\\A.show', relative }), at('x.setlist'), createShareGuard(), async (p) => p === there)
+    // Written by the first version on Windows; by a Mac, which may take accents apart.
+    for (const r of ['shows/été/A.show', 'shows\\été\\A.show', 'shows/été/A.show'.normalize('NFD')])
+      expect(paths(await open(r)), r).toEqual([here])
+    const apart = here.normalize('NFD')
+    expect(paths(await open('shows/été/A.show', apart))).toEqual([apart])
+  })
+
+  it('a song still missing keeps the place it was expected at, once saved again', async () => {
+    const file = text({ path: 'Z:\\vieux\\A.show', relative: 'shows\\A.show' }, { path: 'Z:\\B.show', relative: 'B.show' })
+    const places = new Map<string, string>()
+    // B is not beside the setlist, but still at its old place: that is where it is.
+    const open = await unpackSetlist(file, at('x.setlist'), createShareGuard(), async (p) => p === 'Z:\\B.show', places)
+    expect(paths(open)).toEqual(['Z:\\vieux\\A.show', 'Z:\\B.show'])
+    const saved = JSON.parse(packSetlist(open, at('x.setlist'), places))
+    expect(saved.songs[0].relative).toBe('shows/A.show')
+    expect(saved.songs[1].relative).not.toBe('B.show')
+    expect(places.size).toBe(1)
+  })
+
   it('a damaged file is passed on as it is', async () => {
     const read = (t: string): Promise<string> => unpackSetlist(t, at('x.setlist'), createShareGuard(), async () => true)
     for (const bad of ['{', 'null', '{"songs":3}']) expect(await read(bad)).toBe(bad)

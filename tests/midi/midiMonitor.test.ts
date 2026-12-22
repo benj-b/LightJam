@@ -221,7 +221,7 @@ describe('MIDI monitor', () => {
       const m = createMidiMonitor({ request, timeOrigin: ORIGIN })
       await m.start()
       expect(m.snapshot(0).status).toBe('indisponible')
-      expect(m.report(0)).toContain("Windows n'a pas donné accès au MIDI")
+      expect(m.report(0)).toMatch(/^(Windows|macOS) n'a pas donné accès au MIDI$/m)
     }
   })
 

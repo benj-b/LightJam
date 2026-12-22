@@ -1,7 +1,8 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -100,7 +101,7 @@ const blurFocus = (): Promise<void> =>
 test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
@@ -143,7 +144,7 @@ test('drag members and fixtures in the Scène 3D view', async () => {
 
   // 2. One Ctrl+Z puts it back exactly.
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(X).toBe(memberX0)
 
   // 3. A hung fixture (front truss of the kit) moves along its bar: X changes, Y and Z do not.
@@ -196,7 +197,7 @@ test('drag members and fixtures in the Scène 3D view', async () => {
   // The handle follows the new orientation: the knob moved to the right.
   await expect.poll(async () => (await knobAt(memberId))!.x).toBeGreaterThan(knob.x + 10)
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(ORIENTATION).toBe(turn0)
 
   // 5a. A plain click on the knob changes nothing (no rotation, no undo entry).
@@ -213,9 +214,9 @@ test('drag members and fixtures in the Scène 3D view', async () => {
   expect(await Z()).toBe(typedZ)
   // Two entries: the typed Z, then the drag. Undo both.
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(X).toBe(mx0)
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(Z).toBe(mz0)
 
   // 5b. A drummer: the knob sits beyond the kit and is drawn on top; it wins over the figure,
@@ -233,7 +234,7 @@ test('drag members and fixtures in the Scène 3D view', async () => {
   expect(await X()).toBe(mx0)
   expect(await Z()).toBe(mz0)
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(ORIENTATION).toBe(turn0)
   await expect(inspector().getByRole('combobox', { name: 'Instrument', exact: true })).toHaveValue('batterie')
 

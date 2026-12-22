@@ -212,7 +212,7 @@ export function SectionsLane({ sections, height }: Props): React.JSX.Element {
                   if (e.button !== 0) return
                   uiStore
                     .getState()
-                    .select([{ kind: 'section', id: s.id }], e.shiftKey || e.ctrlKey)
+                    .select([{ kind: 'section', id: s.id }], e.shiftKey || e.ctrlKey || e.metaKey)
                 }}
                 onContextMenu={(e) => menu(e, s)}
               >

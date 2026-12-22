@@ -1,9 +1,9 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { clickTrackWav } from './helpers'
+import { clickTrackWav, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -19,7 +19,7 @@ test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-effets-'))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(String(e)))
@@ -71,11 +71,11 @@ test('effects refused to the automatic lighting: regenerated without them, saved
   const box = panel.getByRole('checkbox', { name: 'Chenillard', exact: true })
   await box.uncheck()
   // A click on a box leaves the shortcuts working.
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(box).toBeChecked()
   await panel.getByText('Chenillard', { exact: true }).click()
   await expect(box).not.toBeChecked()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(box).toBeChecked()
   await box.uncheck()
   await panel.getByRole('checkbox', { name: 'Mouvement' }).uncheck()
@@ -91,7 +91,7 @@ test('effects refused to the automatic lighting: regenerated without them, saved
     await page.screenshot({ path: process.env.EFFETS_SHOT.replace('.png', '-sans.png') })
   }
 
-  await page.keyboard.press('Control+s')
+  await page.keyboard.press('ControlOrMeta+s')
   await expect.poll(() => fs.existsSync(showPath), { timeout: 30_000 }).toBe(true)
   await fileMenu('Nouveau')
   await expect(page.locator('.tl-section')).toHaveCount(0)

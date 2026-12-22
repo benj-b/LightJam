@@ -6,6 +6,7 @@ import { blockedBy, uiStore, useUiStore, type AppTab } from '../store/uiStore'
 import { getTransport } from '../audio/transport'
 import { toggleSectionLoop } from './timeline/actions'
 import { TAB_LABELS } from './tabs/tabLabels'
+import { keys } from './platform'
 import { fileLabel } from './windowTitle'
 import './shell.css'
 
@@ -95,10 +96,11 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') setOpen(false)
     }
-    document.addEventListener('pointerdown', onPointer)
+    // Before the page: a press it keeps for itself closes the menu too.
+    window.addEventListener('pointerdown', onPointer, true)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('pointerdown', onPointer, true)
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
@@ -145,7 +147,7 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
                 }}
               >
                 <span>{it.label}</span>
-                {it.shortcut && !inSetlist && <kbd aria-hidden="true">{it.shortcut}</kbd>}
+                {it.shortcut && !inSetlist && <kbd aria-hidden="true">{keys(it.shortcut)}</kbd>}
               </button>
             )
           )}
@@ -323,7 +325,7 @@ function History(): React.JSX.Element {
         type="button"
         className="tb-btn"
         aria-label="Annuler"
-        title="Annuler (Ctrl+Z)"
+        title={keys('Annuler (Ctrl+Z)')}
         disabled={!canUndo}
         onClick={() => projectStore.getState().undo()}
       >
@@ -333,7 +335,7 @@ function History(): React.JSX.Element {
         type="button"
         className="tb-btn"
         aria-label="Rétablir"
-        title="Rétablir (Ctrl+Y)"
+        title={keys('Rétablir (Ctrl+Y)')}
         disabled={!canRedo}
         onClick={() => projectStore.getState().redo()}
       >

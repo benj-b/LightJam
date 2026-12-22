@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { songForm } from '../helpers/synth'
-import { wavBytes } from './helpers'
+import { wavBytes, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -74,7 +74,7 @@ test.beforeAll(async () => {
   const mainEntry = path.join(__dirname, '../../out/main/index.js')
   if (!fs.existsSync(mainEntry)) throw new Error(`Missing ${mainEntry}: run "npm run build" first`)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-e2e1-'))
-  app = await electron.launch({ args: [mainEntry] })
+  app = await launchApp()
   page = await app.firstWindow()
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
@@ -154,7 +154,7 @@ test('step 1 flow: typed sections, felt tempo, undo, save/reopen, timeline edits
 
   // 4. undo
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect(page.getByText('ressenti')).toHaveCount(0)
   await expect.poll(lcdBpm).toBeGreaterThanOrEqual(119)
   await expect.poll(lcdBpm).toBeLessThanOrEqual(121)
@@ -253,7 +253,7 @@ test('step 1 flow: typed sections, felt tempo, undo, save/reopen, timeline edits
   await expect.poll(() => lightsBetween(tb.x, tb.x + tb.width)).not.toBe(lightsBefore)
   expect(await lightsBetween(tb.x, tb.x + tb.width)).not.toBe('')
   await blurFocus()
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(sectionNames, { timeout: 30_000 }).toEqual(namesBeforeAdd)
   await expect.poll(() => lightsBetween(tb.x, tb.x + tb.width)).toBe(lightsBefore)
 })
