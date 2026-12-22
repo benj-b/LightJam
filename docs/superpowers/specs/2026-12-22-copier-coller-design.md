@@ -1,0 +1,32 @@
+# Copier-coller complet — conception courte
+
+Demandé le 2026-12-22 (« go » à la suite proposée après le choix des effets). Complète le copier-coller des blocs (`2026-12-21-retours-utilisation-design.md`, § 1).
+
+## But
+Refaire ailleurs ce qu'on a déjà réglé : une courbe dessinée à la main, ou un refrain entier pris dans un autre morceau ouvert dans une deuxième fenêtre LightJam.
+
+## Points de courbe
+- Ctrl+C, Ctrl+V et Ctrl+D marchent sur les points comme sur les blocs, et sur un mélange des deux (décalages gardés).
+- Clic droit sur un point : « Copier », « Dupliquer », « Sélectionner toute la courbe », puis les choix actuels. « Supprimer » agit sur toute la sélection quand le point en fait partie.
+- Maj + clic : sélectionne tous les points de la ligne entre le dernier choisi et celui-ci. Ctrl + clic : un par un.
+- Clic droit dans le vide d'une ligne : « Coller ici », et « Sélectionner toute la courbe » s'il y a des points.
+- **Coller une courbe la recopie telle quelle** : les points déjà présents entre le premier et le dernier point collés sont remplacés. Une seule annulation remet tout.
+- **Dupliquer des points** : la copie commence au temps suivant (courbe de moins d'une mesure) ou à la mesure suivante, jamais sur le dernier point.
+- « Coller ici » demande le même paramètre, et des points venant d'une seule ligne.
+
+## D'une fenêtre à l'autre
+- Ouvrir LightJam deux fois marche déjà. Copier écrit aussi dans le presse-papiers de Windows, dans un format propre à LightJam ; la fenêtre où l'on revient le lit.
+- Copier du texte ailleurs n'efface pas les blocs copiés dans LightJam.
+- **Où vont les blocs** : même piste ; sinon mêmes appareils (morceaux faits avec « même scène ») ; sinon, dans un autre projet, les appareils qui ressemblent le plus : même nom et même type, puis même type et même rôle, puis même rôle, puis même type. Une piste d'origine va sur une seule piste d'arrivée. Un effet spécial ne va que sur un effet spécial du même type.
+- Un réglage que l'appareil d'arrivée n'a pas (mouvement sur un PAR) n'est pas collé.
+- Ce qui n'a pas trouvé sa place est annoncé : « 3 éléments n'ont pas été collés : ce projet n'a pas d'appareil qui corresponde. »
+- Dans le même projet, un bloc dont l'appareil a été supprimé n'est pas collé ailleurs.
+- Un contenu illisible ou d'une autre version est ignoré, sans planter.
+
+## Approches
+1. **Presse-papiers de Windows, relu au retour dans la fenêtre (choisi)** : simple, les menus savent tout de suite s'il y a de quoi coller.
+2. Texte lisible dans le presse-papiers : collerait du charabia dans les autres logiciels.
+3. Plusieurs fenêtres dans une seule appli : gros changement de l'enregistrement et de la fermeture, sans gain ici.
+
+## Hors sujet
+Copier des sections entières avec leur structure, copier une couleur entre fenêtres, déplacer plusieurs points à la fois, Alt + glisser sur un point.
