@@ -180,9 +180,10 @@ describe('tabs', () => {
     expect(el('[data-track-id="T1"]').getAttribute('data-selected')).toBe('true')
   })
 
-  it('the Live and Rendu tabs are disabled', () => {
+  it('without a song the Live tab opens, the Rendu tab is disabled', () => {
     render(<App />)
-    expect(tab('Live').disabled).toBe(true)
+    fireEvent.click(tab('Live'))
+    expect(activePanel()).toBe('live')
     expect(tab('Rendu').disabled).toBe(true)
   })
 

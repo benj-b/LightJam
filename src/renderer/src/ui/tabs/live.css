@@ -1,0 +1,132 @@
+/* The « Live » tab (MIDI test): devices on the left, received messages on the right. */
+.live-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+}
+.live-panel {
+  border-right: 1px solid var(--pn-line);
+}
+.live-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+h3.live-title {
+  margin-top: 16px;
+}
+.live-intro {
+  margin: 6px 0;
+  color: var(--pn-text-dim);
+}
+.live-steps {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.live-devices {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.live-device {
+  padding: 10px;
+  border: 1px solid var(--pn-line);
+  border-radius: 6px;
+  background: var(--pn-panel);
+}
+.live-device[data-connected='false'] {
+  opacity: 0.6;
+}
+.live-device-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.live-dim {
+  color: var(--pn-text-dim);
+}
+.live-warning {
+  margin: 6px 0;
+  color: var(--pn-select);
+}
+.live-bpm {
+  display: block;
+  margin: 8px 0 2px;
+  font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--pn-accent);
+}
+.live-bpm[data-state='coupe'] {
+  color: var(--pn-text-dim);
+}
+.live-facts {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  color: var(--pn-text-dim);
+}
+.live-facts dd {
+  margin: 0;
+  color: var(--pn-text);
+  font-variant-numeric: tabular-nums;
+}
+.live-log {
+  min-width: 0;
+}
+.live-log-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pn-line);
+  background: var(--pn-panel);
+}
+.live-log-head [role='status'] {
+  margin-left: auto;
+  color: var(--pn-accent);
+}
+.live-empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--pn-text-dim);
+}
+.live-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.live-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  user-select: text;
+}
+.live-scroll th {
+  position: sticky;
+  top: 0;
+  background: var(--pn-bg);
+  color: var(--pn-text-dim);
+  font-weight: 500;
+  text-align: left;
+}
+.live-scroll th,
+.live-scroll td {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--pn-line);
+  white-space: nowrap;
+}
+.live-scroll td:first-child,
+.live-scroll td:last-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--pn-text-dim);
+}

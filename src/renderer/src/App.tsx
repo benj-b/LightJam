@@ -34,6 +34,7 @@ import { StageHost } from './ui/tabs/StageSlot'
 import { SceneTab } from './ui/tabs/SceneTab'
 import { StudioTab } from './ui/tabs/StudioTab'
 import { ProgrammingTab } from './ui/tabs/ProgrammingTab'
+import { LiveTab } from './ui/tabs/LiveTab'
 import { RenderTab } from './ui/tabs/RenderTab'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
@@ -333,6 +334,8 @@ function App(): React.JSX.Element {
           <ProgrammingTab />
         ) : tab === 'rendu' ? (
           <RenderTab />
+        ) : tab === 'live' ? (
+          <LiveTab />
         ) : (
           <SceneTab onImportSong={() => void handleImportClick()} />
         )}
