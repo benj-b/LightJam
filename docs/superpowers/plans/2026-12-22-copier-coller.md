@@ -25,19 +25,19 @@
 ## Task 1: the clipboard value and the destination tracks
 **Files:** create `core/project/timelineClipboard.ts`; test `tests/core/project/timelineClipboard.test.ts`.
 **Produces:** `ClipboardClip`, `ClipboardKeyframe {trackId, param, keyframe}`, `ClipboardTrack {id, target, name, role, typeId}`, `TimelineClipboard {projectId, tracks, clips, keyframes}`, `describeTrack(project, track)`, `clipboardText(c): string`, `parseClipboard(text): TimelineClipboard | null`, `findTargets(project, c): Map<Id, Track['target']>`, `supportsParam(project, target, param)`.
-- [ ] Tests: round trip; damaged text, unknown effect, effect on the wrong param, non-finite numbers dropped; each matching rule in order, one to one, special effects by type only, same project never matched by likeness.
-- [ ] Run (fail), implement, run (pass), commit.
+- [x] Tests: round trip; damaged text, unknown effect, effect on the wrong param, non-finite numbers dropped; each matching rule in order, one to one, special effects by type only, same project never matched by likeness.
+- [x] Run (fail), implement, run (pass), commit.
 
 ## Task 2: points in copy, paste, duplicate, and the menus
 **Files:** `store/uiStore.ts` (`timelineClipboard`, `notice`), `ui/timeline/clipboard.ts` (`copySelection`, `pasteClipboard`, `duplicateSelection`, `duplicateClipAt`, `fitsLane`), `KeyframeLane.tsx`, `LaneView.tsx`, `ClipView.tsx`, `App.tsx`, `AnalysisStatus.tsx`; tests `tests/ui/clipboard.test.ts`, `tests/ui/timeline/Timeline.test.tsx`.
-- [ ] Tests: points alone and with clips; replaced span; duplicate at next beat / bar; paste into another project with the notice; menus; Shift + click range.
-- [ ] Run (fail), implement, run (pass), commit.
+- [x] Tests: points alone and with clips; replaced span; duplicate at next beat / bar; paste into another project with the notice; menus; Shift + click range.
+- [x] Run (fail), implement, run (pass), commit.
 
 ## Task 3: between two windows
 **Files:** create `main/timelineClipboard.ts`, `renderer/src/store/systemClipboard.ts`; `main/index.ts`, `preload/index.ts`, `preload/api.d.ts`, `App.tsx`; tests `tests/main/…`, `tests/ui/systemClipboard.test.ts`, `tests/e2e/copier-coller.spec.ts` (two running apps).
 **Produces:** `api.writeTimelineClipboard(text): Promise<void>`, `api.readTimelineClipboard(): Promise<string | null>`; `bindSystemClipboard(ui, api, window)`, `whenClipboardReady(fn)`.
-- [ ] Tests: local copy written once, read on focus and at start, what was read is not written back, a failure keeps the copied blocks, a paste waits for a read in progress.
-- [ ] Run (fail), implement, run (pass); e2e; screenshots; commit.
+- [x] Tests: local copy written once, read on focus and at start, what was read is not written back, a failure keeps the copied blocks, a paste waits for a read in progress.
+- [x] Run (fail), implement, run (pass); e2e; screenshots; commit.
 
 ## Checks
 `npm test` ‖ `npm run build:win`, then `npm run test:e2e`.
