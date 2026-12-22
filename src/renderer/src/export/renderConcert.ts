@@ -72,7 +72,8 @@ export async function renderConcert(
   const audioFrame = (frame: number): number => Math.round((frame / fps) * EXPORT_SAMPLE_RATE)
   const framesOf = (sec: number): number => Math.max(1, Math.round(sec * fps))
   const breakAfter = (index: number): number => framesOf(songs[index].transition.sec)
-  const lastFrames = framesOf(OUT_SEC)
+  /** The last frame is all black: some players keep it on screen. */
+  const lastFrames = framesOf(OUT_SEC) + 1
 
   let pose: CameraPreset
   /** Frames in all: those planned, and what the list says of the songs still to come. */
@@ -164,7 +165,8 @@ export async function renderConcert(
         darkFrom: noir ? 0 : shows ? OUT_SEC - DIP_SEC : null,
         changed: null,
         start: null,
-        walks: new Map()
+        walks: new Map(),
+        left: { project, beat }
       }
       const show = (patch: Partial<Interlude>): void => {
         interlude = { ...interlude, ...patch }
@@ -176,7 +178,11 @@ export async function renderConcert(
         if (next && interlude.changed === null && i / fps >= OUT_SEC) {
           projectStore.setState({ project: next.project })
           await stage.api.settled(next.project)
-          show({ changed: i / fps, walks: noir ? new Map() : plan(i / fps).walks })
+          show({
+            changed: i / fps,
+            left: interlude.darkFrom === null ? interlude.left : null,
+            walks: noir ? new Map() : plan(i / fps).walks
+          })
           pose = wide && !noir ? cameraPresets(next.project.stage).face : cameraAt(next.shots, 0)
         }
         stage.api.renderAt(interlude.changed === null ? held : 0, now / fps)

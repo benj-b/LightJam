@@ -1,5 +1,6 @@
 import type { Fixture, FixtureState, FixtureTypeId, RGB } from '@core/model/types'
 import type { TransitionKind } from '@core/setlist/setlist'
+import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { kelvinToRgb } from './beamProps'
 
 export interface Waiting {
@@ -47,6 +48,8 @@ export function mixWaiting(
   s.intensity = show + wait
   s.pan += (aim.pan - s.pan) * k
   s.tilt += (aim.tilt - s.tilt) * k
+  const { min, max } = FIXTURE_TYPES[typeId].beamAngle
+  s.zoom += ((min + max) / 2 - s.zoom) * k
   if (k >= 0.5) s.strobeHz = 0
   return s
 }

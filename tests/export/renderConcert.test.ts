@@ -27,6 +27,8 @@ interface Shown {
 let files: Record<string, ReadSong>
 let shown: Shown[]
 let calls: string[]
+/** For each frame, the song that ended whose special effects may still be seen. */
+let left: (string | undefined)[]
 let put: [number, number][]
 let sound: AudioFeed | null
 let decoded: string[]
@@ -75,6 +77,7 @@ function deps(over: Partial<RenderConcertDeps> = {}): RenderConcertDeps {
           },
           renderAt: (t, clock = t) => {
             const { dark, wait } = stageLight()
+            left.push(stageInterlude()?.left?.project.song?.title)
             shown.push({ title: title()!, t, clock, dark, wait, pose: camera(t) })
           }
         },
@@ -113,6 +116,7 @@ beforeEach(() => {
   files = {}
   shown = []
   calls = []
+  left = []
   put = []
   decoded = []
   sound = null
@@ -136,14 +140,14 @@ describe('the whole concert in one video', () => {
   it('films every song and what is between them, picture and sound at the same time', async () => {
     const r = await renderConcert(options(list(['A', 'tamisee', 3], ['B', 'noir', 2], ['C', 'noir', 9])), deps())
     expect(r).toEqual({ status: 'done', fileName: 'Concert.mp4', skipped: [] })
-    // 2 + 3 + 2 + 2 + 2 s, and 0.8 s to go dark.
-    expect(shown).toHaveLength(118)
+    // 2 + 3 + 2 + 2 + 2 s, 0.8 s to go dark, and one frame all black.
+    expect(shown).toHaveLength(119)
     shown.forEach((s, i) => expect(s.clock).toBeCloseTo(i / FPS))
     // Each song from its first instant, where its sound is.
     expect(put).toEqual([[0, 2], [5 * 48000, 2], [9 * 48000, 2]])
     for (const [name, at] of [['A', 0], ['B', 50], ['C', 90]] as const)
       for (const k of [0, 1, 19]) expect(shown[at + k]).toMatchObject({ title: name, t: k / FPS })
-    expect(sound!.frames()).toBeCloseTo(11.8 * 48000)
+    expect(sound!.frames()).toBeCloseTo(11.9 * 48000)
     expect(mountedOn).toBe('A')
     expect(calls.at(-1)).toBe('unmount')
     givenBack()
@@ -158,7 +162,7 @@ describe('the whole concert in one video', () => {
     expect([50, 51, 52].map((i) => shown[i].wait)).toEqual([1, expect.closeTo(0.6), expect.closeTo(0.2)])
     expect(shown[53]).toMatchObject({ dark: 0, wait: 0 })
     expect(shown[69].dark).toBe(0)
-    expect(shown.at(-1)!.dark).toBeGreaterThan(0.8)
+    expect(shown.at(-1)!.dark).toBeCloseTo(1)
   })
 
   it('changes a different stage in the dark, once it is drawn', async () => {
@@ -167,6 +171,7 @@ describe('the whole concert in one video', () => {
     expect(of('B')[0].dark).toBeCloseTo(1)
     expect(calls).toContain('settled B')
     expect(shown[45].dark).toBe(0)
+    expect([left[19], left[20], left[27], left[28], left[69]]).toEqual([undefined, 'A', 'A', undefined, undefined])
   })
 
   it('passes over what cannot be played, without a hole, and says so', async () => {
@@ -174,7 +179,7 @@ describe('the whole concert in one video', () => {
     const songs = list(['X', 'noir', 5], ['A', 'noir', 2], ['muet', 'noir', 7], ['B', 'noir', 2], ['Y', 'noir', 2])
     const r = await renderConcert(options(songs), deps())
     expect(r).toMatchObject({ status: 'done', skipped: ['X : fichier introuvable', 'muet : son illisible', 'Y : fichier introuvable'] })
-    expect(shown).toHaveLength(20 + 20 + 20 + 8)
+    expect(shown).toHaveLength(20 + 20 + 20 + 9)
     expect(of('muet')).toEqual([])
     givenBack()
   })
@@ -197,7 +202,7 @@ describe('the whole concert in one video', () => {
   })
 
   it('gives the project back when cancelled, at any moment', async () => {
-    const total = 20 + 20 + 20 + 8
+    const total = 20 + 20 + 20 + 9
     for (const at of [1, 19, 20, 21, 28, 39, 41, total]) {
       calls = []
       const ctrl = new AbortController()
@@ -248,8 +253,8 @@ describe('the whole concert in one video', () => {
       setlistStore.getState().setInfo(s.id, s.path, { status: 'ok', durationSec: 2 } as never)
     const seen: { frame: number; total: number }[] = []
     await renderConcert(options(songs, { onProgress: (p) => seen.push(p) }), deps())
-    expect(new Set(seen.map((p) => p.total))).toEqual(new Set([68]))
-    expect(seen.at(-1)!.frame).toBe(68)
+    expect(new Set(seen.map((p) => p.total))).toEqual(new Set([69]))
+    expect(seen.at(-1)!.frame).toBe(69)
   })
 
   it('has the musicians walk on the clock of the video', async () => {

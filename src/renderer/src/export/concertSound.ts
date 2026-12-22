@@ -27,7 +27,6 @@ export function createConcertSound(make: (length: number) => AudioBuffer = silen
     held: () => songs.length,
     read(from, count) {
       const out = make(count)
-      songs = songs.filter((s) => s.at + s.buffer.length > from)
       for (const { at, buffer } of songs) {
         const start = Math.max(from, at)
         const stop = Math.min(from + count, at + buffer.length)
@@ -37,6 +36,7 @@ export function createConcertSound(make: (length: number) => AudioBuffer = silen
           for (let i = start; i < stop; i++) to[i - from] += own[i - at]
         }
       }
+      songs = songs.filter((s) => s.at + s.buffer.length > from + count)
       return out
     }
   }

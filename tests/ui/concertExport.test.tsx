@@ -110,6 +110,9 @@ describe('« Exporter le concert… »', () => {
     act(() => opts.onProgress({ frame: 50, total: 100, elapsedSec: 5, remainingSec: 5 }))
     expect(screen.getByText(/Image 50 \/ 100 — 50 %/)).toBeTruthy()
     await act(async () => resolve({ status: 'done', fileName: 'Olympia.mp4', skipped: ['Perdu : fichier introuvable'] }))
+    // Espace does not send the result away.
+    key(' ')
+    expect(uiStore.getState().setlist).toBe(false)
     expect(screen.getByText('Vidéo enregistrée : Olympia.mp4')).toBeTruthy()
     expect(screen.getByText('Passé : Perdu : fichier introuvable')).toBeTruthy()
     fireEvent.click(button('Afficher dans le dossier'))

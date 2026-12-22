@@ -1,4 +1,4 @@
-import type { Id, RGB } from '../model/types'
+import type { Beat, Id, Project, RGB } from '../model/types'
 import type { TransitionKind } from './setlist'
 import type { Walk } from './walk'
 
@@ -24,6 +24,11 @@ export interface Interlude {
   start: number | null
   /** Musicians of the next song on their way to their place. */
   walks: ReadonlyMap<Id, Walk>
+  /**
+   * The song that ended and where it stopped, while its special effects may still be seen: until
+   * a black takes its stage away.
+   */
+  left: { project: Project; beat: Beat } | null
 }
 
 /** Shares, 0..1. */
@@ -38,6 +43,9 @@ export interface InterludeLight {
 
 const ramp = (from: number, sec: number, now: number): number =>
   Math.min(1, Math.max(0, (now - from) / sec))
+
+/** When a short black asked for at `now` starts, `dark` being its share already: no flash. */
+export const dipFrom = (now: number, dark: number): number => now - dark * DIP_SEC
 
 /** The light at `now`, into `out`. */
 export function interludeLight(

@@ -23,6 +23,12 @@ describe('the rig while waiting for the next song', () => {
     expect(s).toMatchObject({ pan: 0, tilt: -90, strobeHz: 0, colorTemp: null })
   })
 
+  it('a beam set wide or narrow by the song comes back to its usual width', () => {
+    const at = (zoom: number): number => mixed(1, { kind: 'tamisee', color: red }, 'wash-led', { ...playing(), zoom }).zoom
+    expect(at(10)).toBe(at(50))
+    expect(mixed(0.5, { kind: 'tamisee', color: red }, 'wash-led', { ...playing(), zoom: 10 }).zoom).toBeCloseTo((10 + at(10)) / 2)
+  })
+
   it('« couleur » is the colour of the next song, stronger; warm until it is known', () => {
     const s = mixed(1, { kind: 'couleur', color: red })
     expect(s.color).toEqual(red)

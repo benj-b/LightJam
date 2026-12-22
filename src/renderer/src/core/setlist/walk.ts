@@ -68,6 +68,9 @@ export function lastBeat(song: Song): Beat {
   return Math.min(end, Number.isFinite(parts) ? parts : end) - 1e-3
 }
 
+/** Its first instant: the grid may count beats before the sound starts. */
+export const firstBeat = (song: Song): Beat => secondsToBeat(song.grid, 0)
+
 const nameOf = (m: Member): string => `${m.instrument}:${(m.name ?? '').trim().toLowerCase()}`
 
 /** For each member of `after`, by id, the same person in `before`. */
@@ -146,7 +149,7 @@ function around(a: Point, b: Point, discs: Disc[], stage: Stage): Point[] {
   const { x, z, radius } = hit
   // On the side the straight line already passes; behind the player when it goes through.
   const side = (x - a.x) * uz - (z - a.z) * ux
-  const away = Math.abs(side) > 1e-6 ? Math.sign(side) : ux > 0 ? 1 : -1
+  const away = Math.abs(side) > 1e-6 ? Math.sign(side) : ux > 0 ? -1 : 1
   // Outside the circle by enough for both legs of the corner to clear it.
   const reach = radius * 1.35
   const corner = clampToStage('member', x - uz * away * reach, z + ux * away * reach, stage)
@@ -155,7 +158,7 @@ function around(a: Point, b: Point, discs: Disc[], stage: Stage): Point[] {
 }
 
 /** A player whose instrument stands on the floor is reached by the side, not through it. */
-function sideDoor(from: Point, m: Member, end: Place): Point | null {
+function sideDoor(from: Point, m: Member, end: Place, stage: Stage): Point | null {
   if (m.instrument !== 'clavier' && m.instrument !== 'batterie') return null
   const fx = Math.sin(end.yaw)
   const fz = Math.cos(end.yaw)
@@ -163,9 +166,18 @@ function sideDoor(from: Point, m: Member, end: Place): Point | null {
   const dz = from.z - end.z
   if (dx * fx + dz * fz <= 0) return null
   // The musician's left is (fz, -fx).
-  const side = dx * fz - dz * fx >= 0 ? 1 : -1
+  const near = dx * fz - dz * fx >= 0 ? 1 : -1
   const reach = m.instrument === 'batterie' ? 1.4 : 0.9
-  return { x: end.x + side * reach * fz - 0.2 * fx, z: end.z - side * reach * fx - 0.2 * fz }
+  const door = (side: number): Point => ({
+    x: end.x + side * reach * fz - 0.2 * fx,
+    z: end.z - side * reach * fx - 0.2 * fz
+  })
+  const onStage = (p: Point): boolean => gap(p, clampToStage('member', p.x, p.z, stage)) === 0
+  // Near the edge of the stage, by the other side.
+  const by = [door(near), door(-near)].find(onStage)
+  if (by) return by
+  const { x, z } = door(near)
+  return clampToStage('member', x, z, stage)
 }
 
 /**
@@ -186,13 +198,14 @@ export function planWalks(
     const was = same.get(m.id)
     if (!was) continue
     const start = standing(before.project, was, before.beat)
-    const end = standing(after, m, 0)
+    const end = standing(after, m, after.song ? firstBeat(after.song) : 0)
     if (start.swapped || end.swapped) jumps ||= start.swapped !== end.swapped
     if (gap(start, end) < SAME_PLACE) continue
     const discs = after.members.filter((o) => o !== m).map(roomOf)
-    const door = sideDoor(start, m, end)
+    const door = sideDoor(start, m, end, after.stage)
+    // Also round the instrument itself, when its near side is not the one taken.
     const path = door
-      ? [start, ...around(start, door, discs, after.stage), door, end]
+      ? [start, ...around(start, door, [...discs, roomOf(m)], after.stage), door, end]
       : [start, ...around(start, end, discs, after.stage), end]
     const at = [0]
     for (let i = 1; i < path.length; i++) at.push(at[i - 1] + gap(path[i - 1], path[i]))

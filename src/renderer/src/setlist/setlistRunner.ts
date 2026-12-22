@@ -1,15 +1,15 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Project } from '@core/model/types'
-import { ARRIVE_SEC, DIP_SEC, OUT_SEC, type Interlude } from '@core/setlist/interlude'
+import { ARRIVE_SEC, DIP_SEC, dipFrom, OUT_SEC, type Interlude } from '@core/setlist/interlude'
 import { sceneChanges } from '@core/setlist/sceneChange'
 import type { SetlistSong, TransitionKind } from '@core/setlist/setlist'
-import { lastBeat, planWalks } from '@core/setlist/walk'
+import { firstBeat, lastBeat, planWalks } from '@core/setlist/walk'
 import { getTransport, type Transport } from '../audio/transport'
 import { projectStore, type ProjectState, type ProjectStore } from '../store/projectStore'
 import { setlistStore, type SetlistStore } from '../store/setlistStore'
 import { setlistWaits, uiStore, type UiState, type UiStore } from '../store/uiStore'
 import { publishSong, readSong, SKIP_REASONS, type ReadSong } from './readSong'
-import { interludeNow, setInterlude, stageInterlude } from './stageInterlude'
+import { interludeNow, setInterlude, stageInterlude, stageLight } from './stageInterlude'
 
 export interface SetlistView {
   /** `entracte`: before a song, being loaded. `fin`: going dark after the last. */
@@ -91,7 +91,8 @@ export function createSetlistRunner({
         darkFrom: kind === 'noir' ? 0 : null,
         changed: null,
         start: null,
-        walks: new Map()
+        walks: new Map(),
+        left
       },
       () => (performance.now() - zero) / 1000
     )
@@ -110,16 +111,24 @@ export function createSetlistRunner({
     let ready = OUT_SEC
     if (!noir) {
       const now = interludeNow()
+      // A black already there (the song before was passed over) is not cut short.
+      const { dark } = stageLight()
       const shows =
-        sceneChanges(project.getState().project, next) || plan(Math.max(OUT_SEC, now)).jumps
-      change({ darkFrom: shows ? now : null, changed: null })
-      if (shows) ready = Math.max(ready, now + DIP_SEC)
+        dark > 0 ||
+        sceneChanges(project.getState().project, next) ||
+        plan(Math.max(OUT_SEC, now)).jumps
+      const from = dipFrom(now, dark)
+      change({ darkFrom: shows ? from : null, changed: null })
+      if (shows) ready = Math.max(ready, from + DIP_SEC)
     }
     await until(performance.now() + (ready - interludeNow()) * 1000)
     if (dropped()) return false
     swap()
+    if (next.song) ui.getState().setPlayhead(firstBeat(next.song))
     const changed = interludeNow()
+    const lit = stageInterlude()?.darkFrom === null
     change({
+      ...(lit ? {} : { left: null }),
       changed,
       color: next.song?.mainColor ?? null,
       walks: noir ? new Map() : plan(changed).walks
@@ -198,7 +207,7 @@ export function createSetlistRunner({
     }
     view.setState({ phase: 'fin', index: songs.length - 1 })
     const lit = stageInterlude()?.kind !== 'noir'
-    if (lit) change({ darkFrom: interludeNow(), changed: null })
+    if (lit) change({ darkFrom: dipFrom(interludeNow(), stageLight().dark), changed: null })
     await until(performance.now() + (lit ? OUT_SEC : OUT_SEC - interludeNow()) * 1000)
     if (!dropped()) stop()
   }

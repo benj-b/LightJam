@@ -246,7 +246,7 @@ test('the whole concert becomes one video, and the open project comes back', asy
   const picture = (await input.getPrimaryVideoTrack())!
   const sound = (await input.getPrimaryAudioTrack())!
   expect(await picture.computeDuration()).toBeCloseTo(20.8, 1)
-  expect((await picture.computePacketStats()).packetCount).toBe(624)
+  expect((await picture.computePacketStats()).packetCount).toBe(625)
   expect(await sound.computeDuration()).toBeCloseTo(20.8, 1)
   if (process.env.SETLIST_SHOT) fs.copyFileSync(video, `${process.env.SETLIST_SHOT}-concert.mp4`)
 

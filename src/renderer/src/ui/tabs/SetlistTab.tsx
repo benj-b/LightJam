@@ -92,7 +92,7 @@ export function SetlistTab(): React.JSX.Element {
       if (e.target instanceof Element && e.target.closest('button:not(:disabled)')) return
       e.preventDefault()
       if (uiStore.getState().setlist) runner.togglePause()
-      else runner.start()
+      else if (!exportOpen) runner.start()
     }
     window.addEventListener('click', onClick)
     window.addEventListener('keydown', onKey)
@@ -100,7 +100,7 @@ export function SetlistTab(): React.JSX.Element {
       window.removeEventListener('click', onClick)
       window.removeEventListener('keydown', onKey)
     }
-  }, [runner])
+  }, [runner, exportOpen])
 
   return (
     <div className="setlist-tab">

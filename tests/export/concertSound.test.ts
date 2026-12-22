@@ -21,8 +21,9 @@ describe('the sound of a concert', () => {
     s.put(5, buffer(2, 10, true))
     s.extend(7)
     expect(s.frames()).toBe(7)
-    expect(left(s.read(0, 7))).toEqual([1, 2, 3, 0, 0, 10, 11])
-    expect(s.read(5, 1).getChannelData(1)[0]).toBe(-10)
+    const all = s.read(0, 7)
+    expect(left(all)).toEqual([1, 2, 3, 0, 0, 10, 11])
+    expect(all.getChannelData(1)[5]).toBe(-10)
   })
 
   it('is read across the limits, block after block; a song ends at the end given', () => {
@@ -42,9 +43,9 @@ describe('the sound of a concert', () => {
     const s = sound()
     s.put(0, buffer(3, 1, true))
     s.extend(10)
-    s.read(0, 3)
+    s.read(0, 2)
     expect(s.held()).toBe(1)
-    s.read(3, 2)
+    s.read(2, 1)
     expect(s.held()).toBe(0)
   })
 })

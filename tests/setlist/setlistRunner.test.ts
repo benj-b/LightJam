@@ -8,6 +8,7 @@ import { createUiStore, type UiStore } from '../../src/renderer/src/store/uiStor
 import { createSetlistRunner, type SetlistRunner } from '../../src/renderer/src/setlist/setlistRunner'
 import { interludeNow, stageInterlude, stageLight } from '../../src/renderer/src/setlist/stageInterlude'
 import type { ReadSong } from '../../src/renderer/src/setlist/readSong'
+import { constantGrid } from '@core/time/beatGrid'
 import { showProject } from '../helpers/shows'
 
 let project: ProjectStore
@@ -278,6 +279,38 @@ describe('a lit transition', () => {
     expect(title()).toBe('B')
     expect(changedIn).toBeCloseTo(1)
     expect(stageLight()).toEqual({ dark: 0, wait: 1, idle: 1 })
+  })
+
+  it('waits at the first instant of the song, not at its beat 0', async () => {
+    show('B').song!.grid = constantGrid(120, 16, -1)
+    await settle('tamisee')
+    end()
+    await pass(1500)
+    expect(title()).toBe('B')
+    expect(ui.getState().playheadBeat).toBeCloseTo(2)
+    expect(stageInterlude()!.left).toMatchObject({ project: { song: { title: 'A' } } })
+  })
+
+  it('a black cut short goes on from where it is, never through the light', async () => {
+    show('B').stage.width = 14
+    await settle('tamisee', 4)
+    for (const again of [650, 900, 1200]) {
+      runner.stop()
+      await pass(100)
+      runner.start()
+      await pass(1500)
+      end()
+      let was = stageLight().dark
+      for (let ms = 0; ms < 2600; ms += 10) {
+        if (ms === again) runner.next()
+        await pass(10)
+        const { dark } = stageLight()
+        expect(Math.abs(dark - was), `${again} ${ms}`).toBeLessThan(0.05)
+        was = dark
+      }
+      // What the last song fired is not seen on another stage.
+      expect(stageInterlude()!.left).toBeNull()
+    }
   })
 
   it('has the musicians walk to their new place, there before the first beat', async () => {

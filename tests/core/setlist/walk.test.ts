@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Member, Project } from '@core/model/types'
-import { lastBeat, matchMembers, moves, planWalks, walkAt, type Walk } from '@core/setlist/walk'
+import { firstBeat, lastBeat, matchMembers, moves, planWalks, walkAt, type Walk } from '@core/setlist/walk'
+import { constantGrid } from '@core/time/beatGrid'
 import { showProject } from '../../helpers/shows'
 
 let count = 0
@@ -108,6 +109,43 @@ describe('walking from a place to the next', () => {
     // A second guitar goes from its stand to the shoulder: not in the light.
     const g = member('Tom', { second: { instrument: 'basse', side: 'gauche', sections: ['S1'] } })
     expect(plan(band(g), band(moved(g, { second: { ...g.second!, sections: [] } })), 1, 10, 20).jumps).toBe(true)
+  })
+})
+
+describe('the place a song starts from', () => {
+  it('is that of its first instant, which its grid may count as a later beat', () => {
+    const tom = member('Tom', { second: { instrument: 'basse', side: 'gauche', sections: ['S2'] } })
+    const next = band(tom)
+    // One second before the sound: 0 s is beat 2, where the second part has already begun.
+    next.song!.grid = constantGrid(120, 16, -1)
+    next.song!.sections = [
+      { ...next.song!.sections[0], end: 1 }, { ...next.song!.sections[0], id: 'S2', start: 1 }
+    ]
+    expect(firstBeat(next.song!)).toBeCloseTo(2)
+    const alone = band(moved(tom, { second: null }))
+    expect(plan(alone, next).jumps).toBe(true)
+  })
+})
+
+describe('the way around', () => {
+  it('passes behind a player who is right in the middle, both ways', () => {
+    const guitar = member('Gus', at(0))
+    for (const x of [-3, 3]) {
+      const lea = member('Léa', at(x))
+      const w = only(plan(band(lea, guitar), band(moved(lea, at(-x)), guitar)))
+      expect(pose(w, (w.from + w.until) / 2).z).toBeLessThan(-3.4)
+    }
+  })
+
+  it('stays on the stage when the instrument is at its edge', () => {
+    for (const instrument of ['clavier', 'batterie'] as const) {
+      const lea = member('Léa', at(4.8, -0.5))
+      const next = band(moved(lea, { ...at(4.5), instrument }))
+      next.stage = { ...next.stage, width: 10 }
+      const w = only(plan({ ...band(lea), stage: next.stage }, next))
+      for (const p of w.path) expect(Math.abs(p.x)).toBeLessThanOrEqual(5)
+      expect(w.path.length).toBeGreaterThan(2)
+    }
   })
 })
 
