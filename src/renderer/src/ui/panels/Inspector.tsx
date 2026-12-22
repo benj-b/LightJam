@@ -44,6 +44,7 @@ import {
   SliderField,
   TextField
 } from './fields'
+import { AutoEffects } from './AutoEffects'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { MemberLookFields } from './MemberLookFields'
@@ -876,6 +877,7 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
           </button>
         </>
       )}
+      <AutoEffects />
       <button type="button" className="pn-button" onClick={() => setConfirming('regenerate')}>
         Régénérer l&apos;éclairage
       </button>

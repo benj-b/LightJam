@@ -167,16 +167,18 @@ describe('automatic lighting without the refused effects', () => {
       fond: [0, 1], depth: [0, 1], spread: [0, 1], density: [0, 1], level: [0, 1], from: [0, 1], to: [0, 1], amplitude: [0, 60],
       bars: [0.25, 8], barsPerTurn: [0.25, 8], barsPerSweep: [0.25, 16], /* the usual slow sweep of jazz and folk */ barsPerCycle: [0.25, 8], beatsPerStep: [0.25, 4]
     }
+    const wrong = new Set<string>()
     for (const g of GENRES) for (const mood of ['joyeux', 'planant'] as const) for (const e of ALL) for (const keep of [true, false]) {
       for (const c of placed(project(g, keep ? ALL.filter((x) => x !== e) : [e], { mood }))) {
         if (c.effectId === 'tir') continue
-        expect(Object.keys(c.params).sort()).toEqual(Object.keys(EFFECTS[c.effectId].defaults).sort())
-        for (const [k, v] of Object.entries(c.params)) if (LIMITS[k]) {
-          expect(v as number, `${g} ${c.effectId} ${k}`).toBeGreaterThanOrEqual(LIMITS[k][0])
-          expect(v as number, `${g} ${c.effectId} ${k}`).toBeLessThanOrEqual(LIMITS[k][1])
+        // One check at the end: thousands of clips.
+        if (Object.keys(c.params).sort().join() !== Object.keys(EFFECTS[c.effectId].defaults).sort().join()) wrong.add(`${g} ${c.effectId} ${Object.keys(c.params)}`)
+        for (const [k, v] of Object.entries(c.params)) {
+          if (LIMITS[k] && !((v as number) >= LIMITS[k][0] && (v as number) <= LIMITS[k][1])) wrong.add(`${g} ${c.effectId} ${k} ${v}`)
         }
       }
     }
+    expect([...wrong]).toEqual([])
   })
 
   it('a section without tempo and an « autre » section respect the choices too', () => {

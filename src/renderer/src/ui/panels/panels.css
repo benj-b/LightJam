@@ -140,6 +140,29 @@
 .pn-check input {
   accent-color: var(--pn-accent);
 }
+.pn-details {
+  display: flex;
+  flex-direction: column;
+}
+.pn-details > summary {
+  cursor: pointer;
+}
+.pn-details > :not(summary) {
+  margin-top: 8px;
+}
+.pn-family {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+.pn-family > .pn-heading {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
 .pn-hint {
   color: var(--pn-text-dim);
   font-size: 11px;
