@@ -72,6 +72,18 @@ describe('going from a framing to another', () => {
   })
 })
 
+describe('a view from above', () => {
+  it('leaves and reaches it without spinning the image', () => {
+    // Dragged down to the top, then half a turn sideways: the image is turned with it.
+    const top = orbitPose(orbitPose(face, 0, 5000, 400), 120, 0, 400)
+    const azimuth = (p: CameraPose): number => Math.atan2(p.position.x - p.target.x, p.position.z - p.target.z)
+    const turned = (a: CameraPose, b: CameraPose): number => Math.abs(Math.atan2(Math.sin(azimuth(a) - azimuth(b)), Math.cos(azimuth(a) - azimuth(b))))
+    expect(turned(top, face)).toBeGreaterThan(1)
+    expect(turned(blendPoses(top, face, 0.001), top)).toBeLessThan(0.02)
+    expect(turned(blendPoses(face, top, 0.999), top)).toBeLessThan(0.02)
+  })
+})
+
 describe('a shot from a file', () => {
   it('is kept when whole, without the rest', () => {
     expect(sanitizeShot({ from: { ...face, other: 1 }, to: face })).toEqual({ from: face, to: face })

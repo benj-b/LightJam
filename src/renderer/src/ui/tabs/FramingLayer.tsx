@@ -32,9 +32,19 @@ export function FramingLayer(props: Props): React.JSX.Element {
   useLayoutEffect(() => {
     latest.current = props
   })
-  const drag = useRef<{ x: number; y: number; from: CameraPose; pan: boolean } | null>(null)
+  const drag = useRef<{
+    x: number
+    y: number
+    /** The framing it starts from: the saved one, or that of the wheel turned just before. */
+    from: CameraPose
+    pan: boolean
+    moved: boolean
+    /** What the wheel had framed, kept when the drag is cancelled. */
+    zoomed: CameraPose | null
+  } | null>(null)
   /** The framing of the gesture in progress; null when nothing moved yet. */
   const live = useRef<CameraPose | null>(null)
+  const layer = useRef<HTMLDivElement>(null)
   const wheelTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const show = (pose: CameraPose): void => {
@@ -47,16 +57,40 @@ export function FramingLayer(props: Props): React.JSX.Element {
     drag.current = null
     const pose = live.current
     live.current = null
-    if (!pose) return
-    if (keep) latest.current.onCommit(pose)
+    if (pose && keep) latest.current.onCommit(pose)
     latest.current.onPreview(null)
   }
-  // Another part chosen, or the tab left, just after a wheel turn: what was framed is kept.
   const finishRef = useRef(finish)
-  useEffect(() => () => finishRef.current(true), [])
+  // Whatever else is done during a gesture, or just after a wheel turn, comes after it: what was
+  // framed is kept first. Except an undo, which cancels it.
+  useEffect(() => {
+    const onPress = (e: Event): void => {
+      const inside = e.target instanceof Node && layer.current?.contains(e.target)
+      if (!inside && live.current) finishRef.current(true)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (!live.current) return
+      const undo = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z'
+      // Shift, Ctrl alone: the key itself follows.
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return
+      finishRef.current(!undo)
+      if (!undo) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onPress, true)
+    const end = finishRef.current
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPress, true)
+      end(true)
+    }
+  }, [])
 
   return (
     <div
+      ref={layer}
       className="render-framing"
       role="img"
       aria-label={`Cadrage de ${label}`}
@@ -64,13 +98,16 @@ export function FramingLayer(props: Props): React.JSX.Element {
       onPointerDown={(e) => {
         if (drag.current || (e.button !== 0 && e.button !== 2)) return
         e.preventDefault()
-        finish(true)
+        if (wheelTimer.current !== null) clearTimeout(wheelTimer.current)
+        wheelTimer.current = null
         e.currentTarget.setPointerCapture?.(e.pointerId)
         drag.current = {
           x: e.clientX,
           y: e.clientY,
-          from: latest.current.pose,
-          pan: e.button === 2 || e.shiftKey
+          from: live.current ?? latest.current.pose,
+          pan: e.button === 2 || e.shiftKey,
+          moved: false,
+          zoomed: live.current
         }
       }}
       onPointerMove={(e) => {
@@ -78,13 +115,21 @@ export function FramingLayer(props: Props): React.JSX.Element {
         if (!d) return
         const dx = e.clientX - d.x
         const dy = e.clientY - d.y
-        if (!live.current && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+        if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+        d.moved = true
         show((d.pan ? panPose : orbitPose)(d.from, dx, dy, height))
       }}
       onPointerUp={() => {
         if (drag.current) finish(true)
       }}
-      onPointerCancel={() => finish(false)}
+      onPointerCancel={() => {
+        if (!drag.current) return
+        live.current = drag.current.zoomed
+        finish(true)
+      }}
+      onLostPointerCapture={() => {
+        if (drag.current) finish(true)
+      }}
       onWheel={(e) => {
         if (drag.current || e.deltaY === 0) return
         const delta = e.deltaMode === 1 ? e.deltaY * LINE : e.deltaY

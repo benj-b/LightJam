@@ -102,9 +102,7 @@ export function blendPoses(a: CameraPose, b: CameraPose, k: number): CameraPose 
   if (k >= 1) return b
   const from = orbitOf(a)
   const to = orbitOf(b)
-  // Right above its target, a camera has no side: it takes the other one's.
-  if (Math.sin(from.polar) < 0.01) from.azimuth = to.azimuth
-  if (Math.sin(to.polar) < 0.01) to.azimuth = from.azimuth
+  // Even right above its target, a camera keeps its own side: it is how its image is turned.
   const turn = to.azimuth - from.azimuth
   const shorter = turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI))
   const mix = (x: number, y: number): number => x + (y - x) * k

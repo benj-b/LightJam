@@ -11,8 +11,8 @@ Décider soi-même ce que la vidéo montre à certains moments (le guitariste pe
 - « Cadrer le début » et « Cadrer la fin ». Avec un début seul, le plan est fixe. Avec une fin, la caméra glisse lentement de l'un à l'autre, sur toute la partie. Cadrer la fin d'une partie « Auto » garde comme début le cadrage automatique.
 - « Enlever le mouvement » revient au plan fixe. « Remettre en auto » efface le plan. « Même plan partout » le copie sur toutes les parties.
 - Les parties « Auto » gardent exactement le plan que le « Réalisateur » leur donne.
-- Lancer la lecture montre le résultat ; la recliquer dans la liste permet de reprendre le cadrage.
-- Chaque geste est une annulation (Ctrl+Z). Les plans sont dans le fichier `.show`. Un projet qui en contient s'ouvre avec la caméra « Mes plans ».
+- Lancer la lecture montre le résultat, depuis le début de la partie si on cadrait sa fin ; la recliquer dans la liste permet de reprendre le cadrage.
+- Chaque geste est une annulation (Ctrl+Z) ; pendant un geste, Ctrl+Z l'abandonne. Les plans sont dans le fichier `.show`. Un projet qui en contient s'ouvre avec la caméra « Mes plans ».
 - Couper une partie dans la timeline : la première moitié garde le plan, la seconde tient son dernier cadrage.
 
 ## Approches

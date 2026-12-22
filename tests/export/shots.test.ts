@@ -287,6 +287,20 @@ describe('« Mes plans »', () => {
     expect(dist(at(song, 39.99, { start: 0, end: 40 }).position, pose(3).position)).toBeLessThan(0.01)
   })
 
+  it('a song whose first beat is before 0 s: the video starts on the framing', () => {
+    const song = withShots({ A: { from: pose(-4), to: pose(6) } })
+    song.grid = { ...song.grid, beatTimes: song.grid.beatTimes.map((t) => t - 1.3) }
+    expect(at(song, 0)).toEqual(pose(-4))
+  })
+
+  it('a framed part shorter than a second is filmed; not the tail of a longer one at a loop edge', () => {
+    const song = withShots({ C: { from: pose(4) }, A: { from: pose(-4) } }, makeSong([section('A', 0, 1), section('B', 1, 119), section('C', 119, 120)], 60))
+    const range = { start: 0, end: 60 }
+    expect([at(song, 0.2, range), at(song, 59.8, range)]).toEqual([pose(-4), pose(4)])
+    const loop = withShots({ A: { from: pose(4) } })
+    expect(at(loop, 7.8, { start: 7.7, end: 20 })).toEqual(at(fourSections, 7.8, { start: 7.7, end: 20 }, 'realisateur'))
+  })
+
   it('« Réalisateur » and the fixed cameras ignore them', () => {
     const song = withShots({ B: { from: pose(4) } })
     for (const c of ['realisateur', 'face'] as const) expect(exportShots(c, song, stage, whole)).toEqual(exportShots(c, fourSections, stage, whole))

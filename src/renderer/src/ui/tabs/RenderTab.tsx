@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Beat, CameraPose, Id, Section, Song } from '@core/model/types'
-import { beatToSeconds } from '@core/time/beatGrid'
+import { beatToSeconds, secondsToBeat } from '@core/time/beatGrid'
 import { getTransport } from '../../audio/transport'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type ExportSettings, type UiState } from '../../store/uiStore'
@@ -70,17 +70,25 @@ interface Framing {
   beat: Beat
 }
 
+/** Where a part's start or end is framed: inside the audio, which its beats may go beyond. */
+function framingBeat(song: Song, section: Section, end: FramingEnd): Beat {
+  const back = Math.min(BEFORE_END, (section.end - section.start) / 2)
+  const beat = end === 'start' ? section.start : section.end - back
+  const last = secondsToBeat(song.grid, song.durationSec) - BEFORE_END
+  return Math.max(secondsToBeat(song.grid, 0), Math.min(beat, last))
+}
+
 /** The framing of a part's start or end: the user's, or what « Réalisateur » shows there. */
 function framedPose(
   song: Song,
   stage: Parameters<typeof exportShots>[2],
   section: Section,
-  end: FramingEnd,
-  beat: Beat
+  end: FramingEnd
 ): CameraPose {
   if (section.shot)
     return end === 'end' ? (section.shot.to ?? section.shot.from) : section.shot.from
   const whole = { start: 0, end: song.durationSec }
+  const beat = framingBeat(song, section, end)
   return cameraAt(exportShots('realisateur', song, stage, whole), beatToSeconds(song.grid, beat))
 }
 
@@ -186,19 +194,27 @@ function RenderPanel({ song }: { song: Song }): React.JSX.Element {
     (settings.camera === 'plans' && song.sections.find((s) => s.id === framing?.sectionId)) || null
   const framed = framing && chosen && atFraming && !busy ? framing : null
   const pose = useMemo(
-    () => (framed && chosen ? framedPose(song, stage, chosen, framed.end, framed.beat) : null),
+    () => (framed && chosen ? framedPose(song, stage, chosen, framed.end) : null),
     [framed, chosen, song, stage]
   )
 
   const frame = (section: Section, end: FramingEnd): void => {
     if (uiStore.getState().playing) getTransport().pause()
-    const back = Math.min(BEFORE_END, (section.end - section.start) / 2)
-    const beat = end === 'start' ? section.start : section.end - back
+    const beat = framingBeat(song, section, end)
     getTransport().seek(beat)
     setFraming({ sectionId: section.id, end, beat })
   }
+  // Playing shows the shot from its beginning, also when its end was being framed.
+  const restartAt = framed?.end === 'end' && chosen ? framingBeat(song, chosen, 'start') : null
+  useEffect(() => {
+    if (restartAt === null) return
+    return uiStore.subscribe((s, prev) => {
+      if (s.playing && !prev.playing) getTransport().seek(restartAt)
+    })
+  }, [restartAt])
+
   const saveFraming = (section: Section, end: FramingEnd, to: CameraPose): void => {
-    const from = section.shot?.from ?? framedPose(song, stage, section, 'start', section.start)
+    const from = section.shot?.from ?? framedPose(song, stage, section, 'start')
     projectStore
       .getState()
       .setSectionShots([section.id], end === 'start' ? { ...section.shot, from: to } : { from, to })

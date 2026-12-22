@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
 import { createEmptyProject } from '@core/model/defaults'
-import { constantGrid } from '@core/time/beatGrid'
+import { constantGrid, secondsToBeat } from '@core/time/beatGrid'
 import type { CameraPose, Project, SectionShot } from '@core/model/types'
 import type {
   RenderProgress,
@@ -49,6 +49,9 @@ vi.mock('../../src/renderer/src/three/ExportStage', async () => {
           canvas: document.createElement('canvas'),
           renderAt: (t) => {
             h.previewRendered.push(t)
+            // As the real one: the playhead follows the time drawn.
+            const song = projectStore.getState().project.song
+            if (song) uiStore.getState().setPlayhead(secondsToBeat(song.grid, t))
           }
         })
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -530,12 +533,14 @@ describe('Rendu tab', () => {
 
 describe('« Mes plans »', () => {
   /** Intro (0 to 16 s), Solo (16 to 32 s) and Fin (32 to 60 s), on the Rendu tab. */
-  function openPlans(shots: (SectionShot | undefined)[] = []): void {
+  function openPlans(shots: (SectionShot | undefined)[] = [], lead = 0): void {
     render(<App />)
     const p = songProject()
     p.song!.sections = (['Intro', 'Solo', 'Fin'] as const).map((name, i) => ({
       id: `S${i + 1}`, name, kind: 'autre', start: i * 32, end: i === 2 ? 120 : (i + 1) * 32, free: false, ...(shots[i] ? { shot: shots[i] } : {})
     }))
+    // The analysis puts the first beat before 0 s when the song starts with a pickup.
+    p.song!.grid.beatTimes = p.song!.grid.beatTimes.map((t) => t - lead)
     act(() => projectStore.getState().loadFrom(p, null, null))
     fireEvent.click(tab('Rendu'))
     if (select('Caméra').value !== 'plans') fireEvent.change(select('Caméra'), { target: { value: 'plans' } })
@@ -654,6 +659,82 @@ describe('« Mes plans »', () => {
     expect([shot(0), shot(1), shot(2)]).toEqual(Array(3).fill({ from: pose(1), to: pose(4) }))
     fireEvent.click(button('Remettre en auto'))
     expect([shot(0) !== undefined, shot(1), shot(2) !== undefined]).toEqual([true, undefined, true])
+  })
+
+  it('a song whose first beat is before 0 s: the first part can be framed', async () => {
+    openPlans([], 1.3)
+    h.previewRendered = []
+    fireEvent.click(parts()[0])
+    await waitFor(() => expect(h.previewRendered).toContain(0))
+    expect(layer().getAttribute('aria-label')).toBe('Cadrage de Intro, début')
+    expect(labels()[0]).toBe('Intro0:00Auto')
+    drag(60)
+    expect(shot(0)).toBeDefined()
+    expect(h.camera!(0)).toEqual(shot(0)!.from)
+  })
+
+  it('a drag right after the wheel goes on from the zoomed framing, in one undo step', () => {
+    openPlans([undefined, { from: pose(1) }])
+    fireEvent.click(parts()[1])
+    const before = steps()
+    const distance = (p: CameraPose): number => Math.hypot(p.position.x - p.target.x, p.position.y - p.target.y, p.position.z - p.target.z)
+    for (let i = 0; i < 5; i++) fireEvent.wheel(layer(), { deltaY: -100 })
+    const zoomed = distance(h.camera!(16))
+    expect(zoomed).toBeLessThan(distance(pose(1)) * 0.7)
+    drag(60)
+    expect(distance(shot(1)!.from)).toBeCloseTo(zoomed, 6)
+    expect(steps()).toBe(before + 1)
+    // A cancelled drag drops only the drag.
+    fireEvent.wheel(layer(), { deltaY: 200 })
+    const wider = h.camera!(16)
+    fireEvent.pointerDown(layer(), { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(layer(), { pointerId: 1, clientX: 190, clientY: 100 })
+    fireEvent.pointerCancel(layer(), { pointerId: 1 })
+    expect(shot(1)!.from).toEqual(wider)
+  })
+
+  it('Ctrl+Z during a gesture cancels the gesture, not the edit before it', () => {
+    openPlans([undefined, { from: pose(1) }])
+    act(() => projectStore.getState().setSectionShots(['S3'], { from: pose(7) }))
+    fireEvent.click(parts()[1])
+    const before = steps()
+    fireEvent.wheel(layer(), { deltaY: -100 })
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    expect(h.camera!(16)).toEqual(pose(1))
+    fireEvent.pointerDown(layer(), { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(layer(), { pointerId: 1, clientX: 190, clientY: 100 })
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    fireEvent.pointerUp(layer(), { pointerId: 1, clientX: 190, clientY: 100 })
+    expect(steps()).toBe(before)
+    expect([shot(1), shot(2)]).toEqual([{ from: pose(1) }, { from: pose(7) }])
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    expect(shot(2)).toBeUndefined()
+  })
+
+  it('a button pressed right after the wheel acts after the zoom', () => {
+    vi.useFakeTimers()
+    try {
+      openPlans([undefined, { from: pose(1) }])
+      fireEvent.click(parts()[1])
+      fireEvent.wheel(layer(), { deltaY: -100 })
+      fireEvent.pointerDown(button('Remettre en auto'))
+      fireEvent.click(button('Remettre en auto'))
+      act(() => void vi.advanceTimersByTime(2000))
+      expect(shot(1)).toBeUndefined()
+      act(() => projectStore.getState().undo())
+      expect(shot(1)!.from.position.z).toBeLessThan(9)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('playing while the end is framed starts from the beginning of the part', () => {
+    openPlans([undefined, { from: pose(1), to: pose(4) }])
+    fireEvent.click(parts()[1])
+    fireEvent.click(button('Cadrer la fin'))
+    act(() => uiStore.getState().setPlaying(true))
+    expect(uiStore.getState().playheadBeat).toBe(32)
+    act(() => uiStore.getState().setPlaying(false))
   })
 
   it('moving the playhead ends the framing: the preview shows the film', () => {

@@ -63,7 +63,9 @@ export function ShotPanel({
               onClick={() => onFrame(s, 'start')}
             >
               <span className="render-shot-name">{s.name}</span>
-              <span className="pn-dim">{formatClock(beatToSeconds(song.grid, s.start))}</span>
+              <span className="pn-dim">
+                {formatClock(Math.max(0, beatToSeconds(song.grid, s.start)))}
+              </span>
               <span className={s.shot ? 'render-shot-own' : 'pn-dim'}>{shotLabel(s)}</span>
             </button>
           </li>

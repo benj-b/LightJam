@@ -224,13 +224,15 @@ export function directorShots(song: Song, stage: Stage, range: TimeRange, own = 
     else shots.push({ ...span, from: poses[pose], to: moveEnd(poses[pose], seed) })
   }
 
-  // No flash shot at the range edges.
-  if (shots.length > 1 && shots[0].end - shots[0].start < MIN_EDGE_SHOT) {
+  // No flash shot at the range edges, unless it is all of a part the user framed.
+  const flash = ({ start, end, move }: Shot): boolean =>
+    end - start < MIN_EDGE_SHOT && !(move && start <= move.start && end >= move.end)
+  if (shots.length > 1 && flash(shots[0])) {
     shots.shift()
     shots[0].start = range.start
   }
   const last = shots.length - 1
-  if (last > 0 && shots[last].end - shots[last].start < MIN_EDGE_SHOT) {
+  if (last > 0 && flash(shots[last])) {
     shots.pop()
     shots[last - 1].end = range.end
   }
@@ -243,7 +245,8 @@ function userShot(
   section: Section,
   { from, to }: SectionShot
 ): Omit<Shot, 'start' | 'end'> {
-  const start = beatToSeconds(song.grid, section.start)
+  // The first beat may be before the audio, the last one after it.
+  const start = Math.max(0, beatToSeconds(song.grid, section.start))
   const end = Math.min(beatToSeconds(song.grid, section.end), song.durationSec)
   return { from, to: to ?? from, move: { start, end } }
 }

@@ -24,13 +24,13 @@
 ## Task 1: poses and data
 **Files:** create `core/camera/pose.ts`; modify `core/model/types.ts`, `core/model/insertSection.ts`, `core/project/fileFormat.ts`, `store/projectStore.ts`.
 **Produces:** `CameraPose {position, target}`, `SectionShot {from, to?}`, `Section.shot?`; `orbitPose(p, dx, dy, height)`, `panPose(p, dx, dy, height)`, `zoomPose(p, deltaY)`, `blendPoses(a, b, k)`, `sanitizeShot(raw): SectionShot | null`, `restOfShot(shot)`; `setSectionShots(ids, shot | null)`.
-- [ ] Tests, fail, implement, pass, commit.
+- [x] Tests, fail, implement, pass, commit.
 
 ## Task 2: the shots
 **Files:** modify `export/shots.ts`, `store/tabSync.ts`.
 **Produces:** `ExportCamera` gains `'plans'`; a project with shots opens on it.
-- [ ] Tests, fail, implement, pass, commit.
+- [x] Tests, fail, implement, pass, commit.
 
 ## Task 3: framing in the Rendu tab
 **Files:** create `ui/tabs/ShotPanel.tsx`, `ui/tabs/FramingLayer.tsx`; modify `RenderTab.tsx`, `render.css`; e2e in `tests/e2e/export.spec.ts`.
-- [ ] Tests, fail, implement, pass, e2e and screenshot, commit.
+- [x] Tests, fail, implement, pass, e2e and screenshot, commit.
