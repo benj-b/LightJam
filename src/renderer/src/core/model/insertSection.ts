@@ -1,3 +1,4 @@
+import { restOfShot } from '../camera/pose'
 import { kindName } from '../analysis/sections'
 import { beatsPerBarAt } from '../time/beatGrid'
 import { newId } from './ids'
@@ -58,7 +59,15 @@ export function insertSection(
     if (s.end > end + EPS) {
       const cut = s.start < start - EPS
       out.push(
-        cut ? { ...s, id: newId(), name: `${s.name} (suite)`, start: end } : { ...s, start: end }
+        cut
+          ? {
+              ...s,
+              id: newId(),
+              name: `${s.name} (suite)`,
+              start: end,
+              ...(s.shot ? { shot: restOfShot(s.shot) } : {})
+            }
+          : { ...s, start: end }
       )
     }
   }

@@ -1,14 +1,11 @@
-import type { Stage, Vec3 } from '@core/model/types'
+import type { CameraPose, Stage } from '@core/model/types'
 import { createEmptyProject } from '@core/model/defaults'
 import { CROWD_FRONT_Z } from '@core/anim/dance'
 import { MAX_HEIGHT as CROWD_MAX_HEIGHT } from './crowdLook'
 
 export type CameraPresetId = 'face' | 'cote' | 'plongee'
 export type CameraView = CameraPresetId | 'libre'
-export interface CameraPreset {
-  position: Vec3
-  target: Vec3
-}
+export type CameraPreset = CameraPose
 
 /** Viewpoints framing a stage of the given dimensions. */
 export function cameraPresets(stage: Stage): Record<CameraPresetId, CameraPreset> {

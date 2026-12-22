@@ -202,6 +202,18 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
     expect('crowd' in out[1] || 'crowd' in out[2]).toBe(false)
   })
 
+  it('keeps the framing of a section and drops a damaged one (automatic)', () => {
+    const r = raw()
+    const s = song()
+    const from = { position: { x: 1, y: 2, z: 3 }, target: { x: 0, y: 1, z: 0 } }
+    const sec = (id: string, shot: unknown): object => ({ id, name: 'Pont', kind: 'pont', start: 0, end: 4, free: false, shot })
+    s.sections = [sec('a', { from, to: from }), sec('b', { from: { position: 'x' } }), sec('c', null)]
+    r.song = s
+    const out = migrate(r).song!.sections
+    expect(out[0].shot).toEqual({ from, to: from })
+    expect('shot' in out[1] || 'shot' in out[2]).toBe(false)
+  })
+
   it('keeps the known refused effects, once each; nothing refused: no list', () => {
     const open = (autoExcluded: unknown): unknown => {
       const r = raw()

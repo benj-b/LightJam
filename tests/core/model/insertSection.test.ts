@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { insertSection } from '@core/model/insertSection'
 import { beatsPerBarAt, constantGrid, setMeterFrom } from '@core/time/beatGrid'
-import type { BeatGrid, Section } from '@core/model/types'
+import type { BeatGrid, CameraPose, Section } from '@core/model/types'
 
 // 4/4 at 120 BPM, 96 beats (24 bars).
 const GRID: BeatGrid = constantGrid(120, 48.25)
@@ -29,6 +29,14 @@ const spans = (sections: Section[]): [string, number, number][] =>
   sections.map((s) => [s.kind, s.start, s.end])
 
 describe('insertSection', () => {
+  it('a section cut in two keeps its shot before, and holds its last framing after', () => {
+    const pose = (x: number): CameraPose => ({ position: { x, y: 2, z: 9 }, target: { x: 0, y: 1, z: 0 } })
+    const sections = base()
+    sections[0].shot = { from: pose(1), to: pose(2) }
+    const out = insertSection(sections, 8, 24, 'pont', 'Pont', GRID)
+    expect(out.map((s) => s.shot)).toEqual([{ from: pose(1), to: pose(2) }, undefined, { from: pose(2) }, undefined, undefined])
+  })
+
   it('in the middle of a section: the section is cut in two around the new one', () => {
     const out = insertSection(base(), 8, 24, 'pont', 'Pont', GRID)
     expectValid(out)

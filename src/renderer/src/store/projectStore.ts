@@ -2,8 +2,9 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
   AutoEffectId, Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
-  Program, Project, Quality, RGB, Section, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
+  Program, Project, Quality, RGB, Section, SectionShot, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
+import { restOfShot } from '@core/camera/pose'
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
@@ -60,6 +61,8 @@ export interface ProjectState {
   setSectionKind(id: Id, kind: SectionKind): void
   /** What the crowd does in a section; null = automatic. */
   setSectionCrowd(id: Id, mode: CrowdMode | null): void
+  /** The user's shot of the given sections in the video; null = automatic. One undo step. */
+  setSectionShots(ids: Id[], shot: SectionShot | null): void
   /** `null` goes back to the colour proposed for the genre and mood (automatic following). */
   setMainColor(rgb: RGB | null): void
   /** Draws a new program seed: the next regeneration gives another variant. */
@@ -481,6 +484,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (at <= sec.start || at >= sec.end) return cancel()
           const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
           if (sec.crowd) right.crowd = sec.crowd
+          if (sec.shot) right.shot = restOfShot(sec.shot)
           sec.end = at
           sections.splice(i + 1, 0, right)
           inheritPlaysSecond(p, [sec.id], right.id)
@@ -518,6 +522,19 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!s || (s.crowd ?? null) === mode) return cancel()
           if (mode) s.crowd = mode
           else delete s.crowd
+        })
+      },
+      setSectionShots: (ids, shot) => {
+        mutate((p) => {
+          let changed = false
+          for (const s of p.song?.sections ?? []) {
+            if (!ids.includes(s.id)) continue
+            if (JSON.stringify(s.shot ?? null) === JSON.stringify(shot)) continue
+            changed = true
+            if (shot) s.shot = structuredClone(shot)
+            else delete s.shot
+          }
+          if (!changed) return cancel()
         })
       },
       setMainColor: (rgb) => {
