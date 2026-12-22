@@ -184,6 +184,8 @@ describe('tabs', () => {
     render(<App />)
     fireEvent.click(tab('Live'))
     expect(activePanel()).toBe('live')
+    // It would keep Espace for itself.
+    expect((screen.getByLabelText('Qualité') as HTMLSelectElement).disabled).toBe(true)
     expect(tab('Rendu').disabled).toBe(true)
   })
 
