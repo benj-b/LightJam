@@ -29,7 +29,11 @@ const api: LightJamApi = {
     }
   },
   confirmClose: () => ipcRenderer.send('app:confirm-close'),
-  askSaveChanges: () => ipcRenderer.invoke('app:ask-save-changes'),
+  askSaveChanges: (what) => ipcRenderer.invoke('app:ask-save-changes', what),
+  pickShows: (multiple) => ipcRenderer.invoke('setlist:pick-shows', multiple),
+  readSetlistShow: (path) => ipcRenderer.invoke('setlist:read-show', path),
+  openSetlist: () => ipcRenderer.invoke('setlist:open'),
+  saveSetlist: (text, path) => ipcRenderer.invoke('setlist:save', text, path),
   exportChooseFile: (defaultName) => ipcRenderer.invoke('export:choose-file', defaultName),
   exportWrite: (id, position, bytes) => ipcRenderer.invoke('export:write', id, position, bytes),
   exportClose: (id) => ipcRenderer.invoke('export:close', id),

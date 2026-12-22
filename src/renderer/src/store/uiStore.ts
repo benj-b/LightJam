@@ -11,6 +11,8 @@ export interface SelectionItem {
   id: Id
 }
 export type { SnapMode }
+/** The setlist is not about the open project: its tab is not recorded in it. */
+export type AppTab = TabId | 'setlist'
 /** State of the song audio in the player: none loaded, decoding, playable, undecodable. */
 export type AudioStatus = 'none' | 'loading' | 'ready' | 'error'
 /** Timeline drawer of the Scène tab. */
@@ -39,7 +41,7 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
 }
 
 export interface UiState {
-  activeTab: TabId
+  activeTab: AppTab
   selection: SelectionItem[]
   playheadBeat: Beat
   playing: boolean
@@ -66,7 +68,11 @@ export interface UiState {
   exporting: boolean
   /** True while a song runs in the Live tab: same things blocked, the playhead is its own. */
   live: boolean
-  setTab(tab: TabId): void
+  /** True while the setlist plays: same things blocked, its songs stand in for the project. */
+  setlist: boolean
+  /** True from the choice of an audio file to the last answer: its song goes to the project. */
+  importing: boolean
+  setTab(tab: AppTab): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
   setPlayhead(beat: Beat): void
@@ -85,6 +91,8 @@ export interface UiState {
   setExportSettings(patch: Partial<ExportSettings>): void
   setExporting(exporting: boolean): void
   setLive(live: boolean): void
+  setSetlist(setlist: boolean): void
+  setImporting(importing: boolean): void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -109,6 +117,8 @@ export function createUiStore(): UiStore {
     exportSettings: { ...DEFAULT_EXPORT_SETTINGS },
     exporting: false,
     live: false,
+    setlist: false,
+    importing: false,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -136,13 +146,17 @@ export function createUiStore(): UiStore {
     setExportSettings: (patch) =>
       set((s) => ({ exportSettings: { ...s.exportSettings, ...patch } })),
     setExporting: (exporting) => set({ exporting }),
-    setLive: (live) => set({ live })
+    setLive: (live) => set({ live }),
+    setSetlist: (setlist) => set({ setlist }),
+    setImporting: (importing) => set({ importing })
   }))
 }
 
 /** Why the app is blocked now, for the tooltips of what is disabled; null when it is not. */
-export function blockedBy(s: Pick<UiState, 'exporting' | 'live'>): string | null {
-  return s.exporting ? 'Export vidéo en cours' : s.live ? 'Morceau en cours en live' : null
+export function blockedBy(s: Pick<UiState, 'exporting' | 'live' | 'setlist'>): string | null {
+  if (s.exporting) return 'Export vidéo en cours'
+  if (s.live) return 'Morceau en cours en live'
+  return s.setlist ? 'Setlist en cours' : null
 }
 
 export const uiStore = createUiStore()

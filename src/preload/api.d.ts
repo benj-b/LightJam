@@ -27,8 +27,16 @@ declare global {
     onCloseRequested(cb: () => void): () => void
     /** The renderer authorizes the window to close. */
     confirmClose(): void
-    /** Native « Enregistrer les modifications ? » dialog. */
-    askSaveChanges(): Promise<'enregistrer' | 'ignorer' | 'annuler'>
+    /** Native « Enregistrer les modifications ? » dialog, of the project or of the setlist. */
+    askSaveChanges(what?: 'setlist'): Promise<'enregistrer' | 'ignorer' | 'annuler'>
+    /** « Ouvrir » dialog for .show files; their paths, none when cancelled. */
+    pickShows(multiple: boolean): Promise<string[]>
+    /** Reads a .show of a setlist, without making it writable. Rejects when it cannot be read. */
+    readSetlistShow(path: string): Promise<{ status: 'ok'; bytes: Uint8Array } | { status: 'absent' }>
+    /** Opens a .setlist file, its songs' paths brought up to date; null when cancelled. */
+    openSetlist(): Promise<{ path: string; text: string } | null>
+    /** path null opens the « Enregistrer sous » dialog. Resolves the saved path, or null if cancelled. */
+    saveSetlist(text: string, path: string | null): Promise<string | null>
     /**
      * Video export: the « Enregistrer » dialog (*.mp4, suggesting `<defaultName>.mp4`). Main
      * creates the file and returns its handle id and base name; null if cancelled. The renderer

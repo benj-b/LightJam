@@ -1,13 +1,13 @@
 import type { TabId } from '@core/model/types'
 import type { ProjectStore } from './projectStore'
-import type { UiStore } from './uiStore'
+import type { AppTab, UiStore } from './uiStore'
 
 /** Tabs available with any project. */
 export const OPEN_TABS: readonly TabId[] = ['scene', 'studio', 'programmation', 'live']
 
 /** Whether `tab` can be shown: the Rendu tab needs a song. */
-export function isOpenTab(tab: TabId, hasSong = false): boolean {
-  return OPEN_TABS.includes(tab) || (tab === 'rendu' && hasSong)
+export function isOpenTab(tab: AppTab, hasSong = false): boolean {
+  return tab === 'setlist' || OPEN_TABS.includes(tab) || (tab === 'rendu' && hasSong)
 }
 
 /**
@@ -44,7 +44,8 @@ export function bindTabToProject(project: ProjectStore, ui: UiStore): () => void
     ui.getState().setTab(lastTab())
   })
   const offUi = ui.subscribe((s, prev) => {
-    if (s.activeTab !== prev.activeTab) project.getState().setLastTab(s.activeTab)
+    if (s.activeTab !== prev.activeTab && s.activeTab !== 'setlist')
+      project.getState().setLastTab(s.activeTab)
   })
   return () => {
     offProject()
