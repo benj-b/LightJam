@@ -70,6 +70,14 @@ test('effects refused to the automatic lighting: regenerated without them, saved
   if (process.env.EFFETS_SHOT) await page.screenshot({ path: process.env.EFFETS_SHOT })
   const box = panel.getByRole('checkbox', { name: 'Chenillard', exact: true })
   await box.uncheck()
+  // A click on a box leaves the shortcuts working.
+  await page.keyboard.press('Control+z')
+  await expect(box).toBeChecked()
+  await panel.getByText('Chenillard', { exact: true }).click()
+  await expect(box).not.toBeChecked()
+  await page.keyboard.press('Control+z')
+  await expect(box).toBeChecked()
+  await box.uncheck()
   await panel.getByRole('checkbox', { name: 'Mouvement' }).uncheck()
   // Nothing changes before the lights are generated again.
   await expect(bars).toBeVisible()

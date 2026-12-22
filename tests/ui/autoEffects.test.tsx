@@ -76,6 +76,34 @@ describe('« Effets automatiques »', () => {
     expect(screen.queryByRole('button', { name: 'Tout cocher', hidden: true })).toBeNull()
   })
 
+  it('a click leaves the keyboard to the app, the keyboard keeps its place', () => {
+    const wave = box('Vague')
+    fireEvent.pointerDown(wave)
+    wave.focus()
+    fireEvent.click(wave)
+    expect(document.activeElement).toBe(document.body)
+    // Reached with Tab: Space unticks it and may go on from there.
+    wave.focus()
+    fireEvent.keyDown(wave, { key: ' ' })
+    fireEvent.click(wave)
+    expect(document.activeElement).toBe(wave)
+    fireEvent.click(box('Huit'))
+    const all = screen.getByRole('button', { name: 'Tout cocher', hidden: true })
+    all.focus()
+    fireEvent.click(all)
+    expect(document.activeElement).toBe(document.querySelector('summary'))
+  })
+
+  it('Space on the title opens the list instead of starting the song', () => {
+    const heard: string[] = []
+    const listen = (e: KeyboardEvent): void => void heard.push(e.key)
+    window.addEventListener('keydown', listen)
+    fireEvent.keyDown(document.querySelector('summary')!, { key: ' ' })
+    fireEvent.keyDown(document.querySelector('summary')!, { key: 'a' })
+    window.removeEventListener('keydown', listen)
+    expect(heard).toEqual(['a'])
+  })
+
   it('a refused special effect stays listed when it is no longer on stage', () => {
     act(() => projectStore.getState().setAutoEffects(['flammes'], false))
     expect(box('Flammes').checked).toBe(false)

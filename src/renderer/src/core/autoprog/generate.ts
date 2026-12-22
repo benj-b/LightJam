@@ -334,7 +334,9 @@ export function generateProgram(project: Project): Program {
   const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
 
   const refused: ReadonlySet<string> = new Set(song.autoExcluded)
-  const allowCtx = ({ role, alone }: Plan): AllowCtx => ({ refused, palette, style, role, alone })
+  const allowCtx = ({ role, alone }: Plan, { kind }: Section): AllowCtx => ({
+    refused, palette, style, role, alone, chorus: kind === 'refrain'
+  })
 
   const ranks = chorusRank(sections)
   const rig = new Set(project.fixtures.map((f) => f.role))
@@ -397,7 +399,7 @@ export function generateProgram(project: Project): Program {
       for (const plan of plans) {
         if (!plan.regular) continue
         const cell = RULES[plan.role][classes[section.id]]
-        for (const original of allowedClips(cell.clips, allowCtx(plan))) {
+        for (const original of allowedClips(cell.clips, allowCtx(plan, section))) {
           const spec = substitute(original, cell.freeLevel)
           if (spec) place(plan, spec, section.start, section.end, whole())
         }
@@ -423,10 +425,10 @@ export function generateProgram(project: Project): Program {
         place(plan, aimSpec(plan.fixture, guitarist, SOLO_AIM_HEIGHT), section.start, section.end, whole())
       }
       if (!plan.regular) continue
-      let cell: KindCell = allowedCell(KIND_RULES[section.kind][plan.role](style), allowCtx(plan))
+      let cell: KindCell = allowedCell(KIND_RULES[section.kind][plan.role](style), allowCtx(plan, section))
       if (!section.free) {
         const { kind } = section
-        cell = signedCell(cell, { ...allowCtx(plan), song, rig, kind, rank: ranks.get(section.id) })
+        cell = signedCell(cell, { ...allowCtx(plan, section), song, rig, kind, rank: ranks.get(section.id) })
       }
       if (aimSolo && plan.role === 'mobile-spot') {
         const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'

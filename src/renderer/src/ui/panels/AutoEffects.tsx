@@ -17,9 +17,30 @@ export function AutoEffects(): React.JSX.Element {
     !PYRO.has(id) || excluded.includes(id) || fixtures.some((f) => f.typeId === id)
   const count = excluded.length
 
+  const title = useRef<HTMLElement>(null)
+  /** The mouse is in use: what it clicks must not keep Espace and the shortcuts for itself. */
+  const mouse = useRef(false)
+  const leave = (): void => {
+    if (mouse.current && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
+  }
+
   return (
-    <details className="pn-details">
-      <summary>
+    <details
+      className="pn-details"
+      onPointerDown={() => (mouse.current = true)}
+      onKeyDown={() => (mouse.current = false)}
+      onToggle={leave}
+    >
+      <summary
+        ref={title}
+        // Opens the list: the app would start the song.
+        onKeyDown={(e) => {
+          mouse.current = false
+          if (e.key === ' ') e.stopPropagation()
+        }}
+      >
         Effets automatiques : {count === 0 ? 'tous' : `${count} écarté${count > 1 ? 's' : ''}`}
       </summary>
       <p className="pn-hint">
@@ -35,19 +56,23 @@ export function AutoEffects(): React.JSX.Element {
             <FamilyBox
               label={label}
               state={on === list.length ? 'all' : on === 0 ? 'none' : 'some'}
-              onChange={(allowed) =>
+              onChange={(allowed) => {
                 allow(
                   list.map((e) => e.id),
                   allowed
                 )
-              }
+                leave()
+              }}
             />
             {list.map((e) => (
               <label key={e.id} className="pn-check">
                 <input
                   type="checkbox"
                   checked={!excluded.includes(e.id)}
-                  onChange={(ev) => allow([e.id], ev.target.checked)}
+                  onChange={(ev) => {
+                    allow([e.id], ev.target.checked)
+                    leave()
+                  }}
                 />
                 {e.label}
               </label>
@@ -56,7 +81,16 @@ export function AutoEffects(): React.JSX.Element {
         )
       })}
       {count > 0 && (
-        <button type="button" className="pn-button" onClick={() => allow([...excluded], true)}>
+        <button
+          type="button"
+          className="pn-button"
+          onClick={() => {
+            allow([...excluded], true)
+            // The button goes away: from the keyboard, go on from the title.
+            if (mouse.current) leave()
+            else title.current?.focus()
+          }}
+        >
           Tout cocher
         </button>
       )}

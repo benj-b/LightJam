@@ -69,6 +69,8 @@ export interface AllowCtx {
   role: FixtureRole
   /** The track drives a single fixture. */
   alone: boolean
+  /** In a chorus: a light that stays still must stay bright. */
+  chorus: boolean
 }
 
 /** Effects that need several fixtures: alone, a light would just go off (all of them together). */
@@ -77,7 +79,7 @@ const GROUP_ONLY: ReadonlySet<EffectId> = new Set<EffectId>(['pair-impair', 'sci
 /** False for an effect that would do nothing good here. */
 export function fits(
   s: ClipSpec,
-  { palette, style, alone }: Omit<AllowCtx, 'refused' | 'role'>
+  { palette, style, alone }: Pick<AllowCtx, 'palette' | 'style' | 'alone'>
 ): boolean {
   if (alone && GROUP_ONLY.has(s.effectId)) return false
   if (s.effectId !== 'alternance-couleurs' && s.effectId !== 'chenillard-couleurs') return true
@@ -104,7 +106,8 @@ const STAND_INS: Partial<Record<EffectId, EffectId[]>> = {
   huit: ['cercle', 'balayage', 'vague-tilt', 'ballyhoo', 'croises', 'eventail'],
   ballyhoo: ['huit', 'cercle', 'balayage', 'croises', 'vague-tilt', 'eventail'],
   'vague-tilt': ['huit', 'cercle', 'balayage', 'ballyhoo', 'croises', 'eventail'],
-  eventail: ['croises', 'balayage', 'huit', 'cercle', 'vague-tilt', 'ballyhoo']
+  // Still or slow: « Croisés », whose heads snap, comes last.
+  eventail: ['balayage', 'huit', 'cercle', 'vague-tilt', 'ballyhoo', 'croises']
 }
 
 type Params = Clip['params']
@@ -112,6 +115,8 @@ type Params = Clip['params']
 interface Motion {
   cycle: number
   floor: number
+  /** Mean level. */
+  mean: number
   amplitude: number
 }
 
@@ -129,35 +134,51 @@ function motionOf(id: EffectId, given: Params): Motion {
         return n(p.beatsPerStep, 1) / 2
       case 'chenillard':
       case 'chenillard-couleurs':
-      case 'scintillement':
         return n(p.beatsPerStep, 1)
+      case 'scintillement':
+        return n(p.density, 1) < SPARSE ? 4 : n(p.beatsPerStep, 1)
       case 'croises':
         return 2 * n(p.bars, 1)
       case 'eventail':
-        return 4
+        return 8
       default:
         return n(p.barsPerCycle ?? p.barsPerTurn ?? p.barsPerSweep, 2)
     }
   })()
   const floor = id === 'chenillard' ? 0 : n(p.fond, 1 - n(p.depth, 1))
-  return { cycle, floor, amplitude: n(p.amplitude, 20) }
+  const mean = floor + (1 - floor) * shareOf(id)
+  return { cycle, floor, mean, amplitude: n(p.amplitude, 20) }
 }
 
 const bars = (v: number, min = 0.5): number => clamp(v, min, 8)
 const steps = (v: number, min: number): number => clamp(v, min, 4)
 
+/** Share of its range an effect gives on average (a pulse is short, a wave is half up). */
+const SHARE: Partial<Record<EffectId, number>> = {
+  'pulsation-temps': 0.25,
+  chenillard: 0.2,
+  scintillement: 0.08
+}
+const shareOf = (id: EffectId): number => SHARE[id] ?? 0.5
+
+/** A sparkle this sparse is a discreet one, not a flicker. */
+const SPARSE = 0.4
+
 /** Settings of `id` giving about the motion `m`. */
 function paramsFor(id: EffectId, m: Motion, palette: Palette): Params {
-  const depth = 1 - m.floor
+  // As much light on average as the effect it replaces, without going much lower at times.
+  const share = shareOf(id)
+  const fond = clamp((m.mean - share) / (1 - share), m.floor / 2, 1)
+  const depth = 1 - fond
   switch (id) {
     case 'pulsation-temps':
       return { depth }
     case 'pair-impair':
-      return { beatsPerStep: steps(2 * m.cycle, 1), fond: m.floor }
+      return { beatsPerStep: steps(2 * m.cycle, 1), fond }
     case 'chenillard':
       return { beatsPerStep: steps(m.cycle, 0.5) }
     case 'scintillement':
-      return { density: 0.5, beatsPerStep: clamp(m.cycle, 0.5, 1), fond: m.floor }
+      return { density: 0.5, beatsPerStep: clamp(m.cycle, 0.5, 1), fond }
     case 'vague':
       return { barsPerCycle: bars(m.cycle, 1), depth }
     case 'respiration':
@@ -191,6 +212,9 @@ function paramsFor(id: EffectId, m: Motion, palette: Palette): Params {
   }
 }
 
+/** Clips put in place of others: only they can make two motifs the same. */
+const replacements = new WeakSet<ClipSpec>()
+
 /** The nearest allowed effect that moves; null when there is none here. */
 function moving(s: ClipSpec, ctx: AllowCtx): ClipSpec | null {
   const { palette, style } = ctx
@@ -204,9 +228,14 @@ function moving(s: ClipSpec, ctx: AllowCtx): ClipSpec | null {
       effectId: id,
       params: (c) => paramsFor(id, motion(c), c.palette)
     }
-    if (fits(other, ctx)) return other
+    if (fits(other, ctx)) return replacement(other)
   }
   return null
+}
+
+const replacement = (s: ClipSpec): ClipSpec => {
+  replacements.add(s)
+  return s
 }
 
 /** A light that stays still instead; null for the flashes, which leave nothing behind. */
@@ -216,7 +245,7 @@ function still(s: ClipSpec, ctx: AllowCtx): ClipSpec | null {
     case 'intensity': {
       const { palette, style } = ctx
       const { floor } = motionOf(s.effectId, s.params({ palette, style, phrase: 0, phrases: 1 }))
-      return level((1 + floor) / 2)
+      return level(ctx.chorus ? Math.max(0.9, floor) : (1 + floor) / 2)
     }
     case 'color':
       return color('base')
@@ -238,24 +267,43 @@ export function allowedLook(look: ClipSpec[], ctx: AllowCtx): ClipSpec[] | null 
   return out
 }
 
-/** Clips without the refused effects. Without the strobe effect, strobe lights are not used. */
+/** On every beat and off in between, as the pulse of a strobe light. */
+const BLINK: ClipSpec = {
+  effectId: 'scintillement',
+  params: () => ({ density: 1, beatsPerStep: 1, fond: 0 })
+}
+
+/**
+ * Strobe lights face the audience: between two strobes only a flashing effect turns them off.
+ * Without one, or without the strobe effect, they are not used.
+ */
+function strobeClips(clips: ClipSpec[], { refused }: AllowCtx): ClipSpec[] {
+  if (refused.has('strobe-kicks')) return []
+  if (!clips.some((s) => refused.has(s.effectId))) return clips
+  if (refused.has(BLINK.effectId)) return []
+  return clips.map((s) => (refused.has(s.effectId) ? BLINK : s))
+}
+
+/** Clips without the refused effects. */
 export function allowedClips(clips: ClipSpec[], ctx: AllowCtx): ClipSpec[] {
-  if (ctx.role === 'strobe' && ctx.refused.has('strobe-kicks')) return []
+  if (ctx.role === 'strobe') return strobeClips(clips, ctx)
   return clips.flatMap((s) => {
-    const kept = ctx.refused.has(s.effectId) ? (moving(s, ctx) ?? still(s, ctx)) : s
-    return kept ? [kept] : []
+    if (!ctx.refused.has(s.effectId)) return [s]
+    const kept = moving(s, ctx) ?? still(s, ctx)
+    return kept ? [replacement(kept)] : []
   })
 }
 
-/** Motifs giving different lights: once replaced, two of them may have become the same. */
+/** Motifs giving different lights: a replaced one may have become the same as another. */
 export function distinct(motifs: ClipSpec[][], { palette, style }: AllowCtx): ClipSpec[][] {
-  const seen = new Set<string>()
-  return motifs.filter((m) => {
-    const key = JSON.stringify(
-      m.map((s) => [s.effectId, s.params({ palette, style, phrase: 0, phrases: 1 })])
-    )
-    return !seen.has(key) && seen.add(key)
-  })
+  const key = (m: ClipSpec[]): string =>
+    JSON.stringify(m.map((s) => [s.effectId, s.params({ palette, style, phrase: 0, phrases: 1 })]))
+  const isNew = (m: ClipSpec[]): boolean => m.some((s) => replacements.has(s))
+  const out: ClipSpec[][] = []
+  for (const m of motifs) {
+    if (!out.some((o) => (isNew(m) || isNew(o)) && key(o) === key(m))) out.push(m)
+  }
+  return out
 }
 
 export function allowedCell(cell: KindCell, ctx: AllowCtx): KindCell {

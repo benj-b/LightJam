@@ -9,7 +9,7 @@ L'éclairage automatique choisit seul. Pour enlever le strobe ou les flammes d'u
 ## Approches étudiées
 
 1. Retirer les effets décochés, sans rien mettre à la place : simple, mais laisse des trous (lyres immobiles, barres LED fixes au refrain).
-2. **Remplacer chaque effet décoché par le plus proche encore permis** (choisie) : même vitesse, même ampleur, même niveau de fond. À défaut, une lumière fixe.
+2. **Remplacer chaque effet décoché par le plus proche encore permis** (choisie) : même vitesse, même ampleur, à peu près autant de lumière. À défaut, une lumière fixe.
 3. Des réglages par genre ou des profils à enregistrer : trop pour le besoin.
 
 ## Comportement
@@ -18,6 +18,7 @@ L'éclairage automatique choisit seul. Pour enlever le strobe ou les flammes d'u
 - **Ce qui ne se décoche pas** : niveau, montée, descente, couleur fixe, fondu de couleur, position fixe. C'est la base de tout éclairage.
 - **Quand** : à la régénération, du morceau entier, d'une partie ou d'une variante. Cocher ou décocher ne change rien aux lumières déjà posées. À la main, tous les effets restent disponibles.
 - **Strobe décoché** : les projecteurs strobe restent éteints dans l'éclairage automatique.
+- **Pulsation décochée** : entre deux strobes, le Scintillement éteint les projecteurs strobe à sa place ; sans lui non plus, ils restent éteints.
 - **Flash décoché** : plus de blinders ; avant un refrain ou un breakdown, une montée remplace les flashs.
 - **Effet spécial décoché** : pas de tir, rien à la place.
 - **Refrains** : une signature de genre qui n'a plus aucun effet permis laisse place à l'éclairage habituel de la partie.

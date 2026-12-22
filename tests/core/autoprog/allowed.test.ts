@@ -4,17 +4,15 @@ import { generateSection } from '@core/autoprog/generateSection'
 import { AUTO_EFFECT_GROUPS } from '@core/autoprog/allowed'
 import { EFFECTS } from '@core/effects/registry'
 import { evaluateFixtureState } from '@core/effects/evaluate'
-import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { constantGrid } from '@core/time/beatGrid'
 import { createEmptyProject } from '@core/model/defaults'
-import type { AutoEffectId, Clip, FixtureRole, FixtureTypeId, GenreId, MoodId, Project, SectionKind } from '@core/model/types'
+import type { AutoEffectId, Clip, FixtureRole, GenreId, MoodId, Project, SectionKind } from '@core/model/types'
 
 const GENRES: GenreId[] = ['metal', 'rock', 'pop', 'electro', 'hiphop', 'jazz', 'folk', 'autre']
 const KINDS: SectionKind[] = ['intro', 'couplet', 'pre-refrain', 'refrain', 'couplet', 'refrain', 'solo', 'autre', 'breakdown', 'refrain', 'outro']
 // A breakdown right before the last chorus: CO₂.
 const LEN = 32
-const PYRO: FixtureTypeId[] = ['flammes', 'etincelles', 'co2', 'confettis']
 const ALL = AUTO_EFFECT_GROUPS.flatMap((g) => g.effects.map((e) => e.id))
 const LIGHTS: FixtureRole[] = ['contre-jour', 'mobile-wash', 'mobile-spot', 'mobile-beam', 'decor']
 
@@ -24,12 +22,6 @@ function project(genre: GenreId, autoExcluded: AutoEffectId[], o: Opts = {}): Pr
   const kit = buildKit(o.kit ?? 'pro', p.stage)
   p.fixtures = kit.fixtures
   p.groups = o.ungroup ? [] : kit.groups
-  // One of each special effect.
-  for (const typeId of PYRO) {
-    if (!p.fixtures.some((f) => f.typeId === typeId)) {
-      p.fixtures.push({ ...structuredClone(p.fixtures[0]), id: `x-${typeId}`, name: typeId, typeId, role: 'pyro', modeId: FIXTURE_TYPES[typeId].modes[0].id } as never)
-    }
-  }
   const beats = KINDS.length * LEN
   p.song = {
     kind: 'compo', title: 't', artist: null, mood: o.mood ?? 'energique', audioFileName: 'a.wav',
@@ -51,14 +43,14 @@ function placed(p: Project): Placed[] {
     return t.lanes.flatMap((l) => l.clips.map((c) => ({ ...c, role: f.role, param: l.param, what: c.effectId === 'tir' ? f.typeId : c.effectId })))
   })
 }
-const used = (p: Project): Set<string> => new Set(placed(p).map((c) => c.what))
+const used = (p: Project, keep: (c: Placed) => boolean = () => true): Set<string> => new Set(placed(p).filter(keep).map((c) => c.what))
 const bare = (p: Project): string => JSON.stringify(placed(p).map(({ id: _id, ...c }) => c))
 const group = (label: string): AutoEffectId[] => AUTO_EFFECT_GROUPS.find((g) => g.label === label)!.effects.map((e) => e.id)
 /** Mean intensity of the regular lights in section `i`, but for its last bar. */
-function mean(p: Project, i: number, role?: FixtureRole): number {
+function mean(p: Project, i: number, role?: FixtureRole, step = 0.61): number {
   const lights = p.fixtures.filter((f) => (role ? f.role === role : LIGHTS.includes(f.role)))
   let [sum, n] = [0, 0]
-  for (let b = i * LEN; b < (i + 1) * LEN - 5; b += 0.61) for (const f of lights) {
+  for (let b = i * LEN; b < (i + 1) * LEN - 5; b += step) for (const f of lights) {
     sum += evaluateFixtureState(p, f.id, b).intensity
     n++
   }
@@ -122,7 +114,7 @@ describe('automatic lighting without the refused effects', () => {
 
   it('a light outside any group is never turned off by a replacement', () => {
     for (const g of GENRES) for (const e of group('Intensité')) {
-      const found = used(project(g, [e], { ungroup: true }))
+      const found = used(project(g, [e], { ungroup: true }), (c) => c.role !== 'strobe')
       expect(found.has('pair-impair') || found.has('scintillement'), `${g} sans ${e}`).toBe(false)
     }
   })
@@ -145,6 +137,64 @@ describe('automatic lighting without the refused effects', () => {
     expect(last([])).toEqual(new Set(['flash']))
     expect(last(['flash'])).toEqual(new Set(['montee']))
   })
+
+  it('a strobe light never stays lit, whatever is refused', () => {
+    for (const g of GENRES) for (const set of [['pulsation-temps'], group('Intensité'), group('Intensité').filter((e) => e !== 'scintillement'), ALL.filter((e) => e !== 'strobe-kicks')] as AutoEffectId[][]) for (const ungroup of [true, false]) {
+      const p = project(g, set, { ungroup })
+      for (const f of p.fixtures.filter((x) => x.role === 'strobe')) for (const i of [3, 5, 8, 9]) for (let bar = 0; bar < 7; bar++) {
+        const lit = Array.from({ length: 40 }, (_, k) => evaluateFixtureState(p, f.id, i * LEN + bar * 4 + k / 10).intensity)
+        expect(lit.reduce((a, b) => a + b, 0) / 40, `${g} sans ${set}`).toBeLessThan(0.3)
+        expect(Math.min(...lit), `${g} sans ${set}`).toBeLessThan(0.1)
+      }
+    }
+    // The strobe is still there when another flashing light can carry it.
+    expect(placed(project('metal', ['pulsation-temps'])).some((c) => c.what === 'strobe-kicks')).toBe(true)
+  })
+
+  it('white, grey or coloured, refusing what a light does not use leaves it alone', () => {
+    const rest = (p: Project): string => JSON.stringify(placed(p).filter((c) => c.role !== 'pyro').map(({ id: _id, ...c }) => c))
+    for (const g of GENRES) for (const seed of [1, 2, 3]) for (const white of [true, false]) {
+      expect(rest(project(g, group('Effets spéciaux'), { seed, white })), `${g} ${white}`).toBe(rest(project(g, [], { seed, white })))
+    }
+  })
+
+  it('a refused fan is replaced by a slow move, never by heads that snap', () => {
+    for (const g of GENRES) for (const seed of [1, 2, 3]) {
+      const p = project(g, ['eventail'], { seed })
+      const usual = project(g, [], { seed })
+      const snaps = (x: Project): number => placed(x).filter((c) => c.effectId === 'croises').reduce((sum, c) => sum + c.length, 0)
+      expect(snaps(p), g).toBeLessThanOrEqual(snaps(usual))
+      const count = (x: Project, e: string): number => placed(x).filter((c) => c.effectId === e).length
+      if (count(usual, 'eventail') > 0) expect(count(p, 'balayage'), g).toBeGreaterThan(0)
+    }
+  })
+
+  it('a calm song keeps slow LED bars without the sparkle', () => {
+    for (const g of GENRES) {
+      const bars = placed(project(g, ['scintillement'], { mood: 'planant' })).filter((c) => c.role === 'decor' && c.effectId === 'vague' && Math.floor(c.start / LEN) !== 8 /* the breakdown flickers */)
+      expect(bars.length, g).toBeGreaterThan(0)
+      expect(Math.min(...bars.map((c) => c.params.barsPerCycle as number)), g).toBeGreaterThanOrEqual(4)
+    }
+  })
+
+  it('without any chase nor pulse, the LED bars of a chorus stay brighter than those of a bridge or a verse', () => {
+    for (const g of GENRES) {
+      const p = project(g, ALL)
+      for (const i of [3, 5, 9]) expect(mean(p, i, 'decor'), `${g} ${i}`).toBeGreaterThan(Math.max(0.8, mean(p, 1, 'decor')))
+    }
+  })
+
+  it('with a single effect left, the last chorus is not darker than the first, on every kit', () => {
+    for (const g of GENRES) for (const kit of ['debutant', 'intermediaire', 'pro'] as const) for (const keep of group('Intensité')) {
+      // Over several draws: one chorus may by chance get the brightest of its motifs.
+      const drop = (set: AutoEffectId[]): number => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].reduce((sum, seed) => {
+        const p = project(g, set, { kit, seed })
+        return sum + (mean(p, 3, undefined, 2.37) - mean(p, 9, undefined, 2.37)) / 12
+      }, 0)
+      const d = drop(group('Intensité').filter((e) => e !== keep))
+      if (d >= 0.1) expect(d, `${g} ${kit} ${keep}`).toBeLessThan(drop([]) + 0.05)
+    }
+  }, 30_000)
 
   it('refusing an effect leaves the lights that did not use it as they were', () => {
     const face = (p: Project): string => JSON.stringify(placed(p).filter((c) => c.role === 'face').map(({ id: _id, ...c }) => c))
