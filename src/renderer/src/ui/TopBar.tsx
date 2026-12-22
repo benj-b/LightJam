@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { Beat, BeatGrid, Quality, TabId } from '@core/model/types'
+import type { Beat, BeatGrid, Quality } from '@core/model/types'
 import { barAt, bpmAt, meterAt } from '@core/time/beatGrid'
 import { projectStore, useProjectStore } from '../store/projectStore'
-import { blockedBy, uiStore, useUiStore } from '../store/uiStore'
+import { blockedBy, uiStore, useUiStore, type AppTab } from '../store/uiStore'
 import { getTransport } from '../audio/transport'
 import { toggleSectionLoop } from './timeline/actions'
 import { TAB_LABELS } from './tabs/tabLabels'
@@ -23,10 +23,17 @@ interface Props extends FileCommands {
   busy: boolean
 }
 
-const TABS: readonly TabId[] = ['scene', 'studio', 'programmation', 'live', 'rendu']
+const TABS: readonly AppTab[] = [
+  'scene',
+  'studio',
+  'programmation',
+  'rendu',
+  'setlist',
+  'live'
+]
 
 /** Tabs that need a song (they are disabled without one). */
-const NEEDS_SONG: readonly TabId[] = ['rendu']
+const NEEDS_SONG: readonly AppTab[] = ['rendu']
 
 const QUALITY_LABELS: Record<Quality, string> = {
   basse: 'Basse',
@@ -77,6 +84,8 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null)
   // An export blocks every file command.
   const blocked = useUiStore(blockedBy)
+  // There the file shortcuts are the setlist's.
+  const inSetlist = useUiStore((s) => s.activeTab === 'setlist')
 
   useEffect(() => {
     if (!open) return
@@ -136,7 +145,7 @@ function FileMenu({ busy, ...c }: Props): React.JSX.Element {
                 }}
               >
                 <span>{it.label}</span>
-                {it.shortcut && <kbd aria-hidden="true">{it.shortcut}</kbd>}
+                {it.shortcut && !inSetlist && <kbd aria-hidden="true">{it.shortcut}</kbd>}
               </button>
             )
           )}
@@ -177,8 +186,10 @@ function Transport(): React.JSX.Element {
   const playing = useUiStore((s) => s.playing)
   const audioStatus = useUiStore((s) => s.audioStatus)
   const loop = useUiStore((s) => s.loop)
-  // In the Live tab the playhead belongs to the show.
-  const blocked = useUiStore((s) => blockedBy(s) !== null || s.activeTab === 'live')
+  // In these tabs the playhead belongs to the show.
+  const blocked = useUiStore(
+    (s) => blockedBy(s) !== null || s.activeTab === 'live' || s.activeTab === 'setlist'
+  )
   const grid = useProjectStore((s) => s.project.song?.grid ?? null)
 
   // Created up front so that the song audio is decoded whatever the tab.
@@ -300,7 +311,10 @@ function QualitySelect(): React.JSX.Element {
 }
 
 function History(): React.JSX.Element {
-  const blocked = useUiStore(blockedBy)
+  // The history is the project's, which the Setlist tab does not edit.
+  const blocked = useUiStore(
+    (s) => blockedBy(s) ?? (s.activeTab === 'setlist' ? 'setlist' : null)
+  )
   const canUndo = useProjectStore((s) => s.past.length > 0) && blocked === null
   const canRedo = useProjectStore((s) => s.future.length > 0) && blocked === null
   return (

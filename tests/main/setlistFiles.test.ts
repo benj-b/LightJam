@@ -1,0 +1,44 @@
+import path from 'path'
+import { describe, expect, it } from 'vitest'
+import { createShareGuard, packSetlist, unpackSetlist } from '../../src/main/setlistFiles'
+
+const dir = path.resolve('/concert')
+const at = (...p: string[]): string => path.join(dir, ...p)
+const text = (...songs: object[]): string => JSON.stringify({ format: 'lightjam-setlist', version: 1, songs })
+const paths = (t: string): string[] => JSON.parse(t).songs.map((s: { path: string }) => s.path)
+
+describe('the songs of a setlist file', () => {
+  it('are found again when the whole folder has moved', async () => {
+    const saved = packSetlist(text({ path: at('shows', 'A.show') }, { path: at('..', 'B.show') }), at('x.setlist'))
+    const moved = path.resolve('/ailleurs')
+    const here = new Set([path.join(moved, 'shows', 'A.show')])
+    const out = await unpackSetlist(saved, path.join(moved, 'x.setlist'), createShareGuard(), async (p) => here.has(p))
+    // B did not follow: its old place is kept, to be shown.
+    expect(paths(out)).toEqual([path.join(moved, 'shows', 'A.show'), at('..', 'B.show')])
+  })
+
+  it('a damaged file is passed on as it is', async () => {
+    const read = (t: string): Promise<string> => unpackSetlist(t, at('x.setlist'), createShareGuard(), async () => true)
+    for (const bad of ['{', 'null', '{"songs":3}']) expect(await read(bad)).toBe(bad)
+    const songs = [null, { path: 4 }]
+    expect(JSON.parse(await read(JSON.stringify({ songs })))).toEqual({ songs })
+  })
+})
+
+describe.runIf(process.platform === 'win32')('network paths', () => {
+  it('are only allowed on a share the user picked something from', () => {
+    const g = createShareGuard()
+    expect(g.allows('C:\\Shows\\A.show')).toBe(true)
+    for (const p of ['\\\\nas\\zik\\A.show', '//nas/zik/A.show', '\\\\?\\UNC\\nas\\zik\\A.show']) expect(g.allows(p), p).toBe(false)
+    g.grant('\\\\NAS\\zik\\sous\\B.show')
+    expect(g.allows('//nas/Zik/A.show')).toBe(true)
+    expect(g.allows('\\\\nas\\autre\\A.show')).toBe(false)
+  })
+
+  it('are never even looked for when they come from the file', async () => {
+    const asked: string[] = []
+    const file = text({ path: '\\\\mal\\x\\A.show', relative: '\\\\mal\\x\\A.show' })
+    await unpackSetlist(file, 'C:\\x.setlist', createShareGuard(), async (p) => (asked.push(p), true))
+    expect(asked).toEqual([])
+  })
+})

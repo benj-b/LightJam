@@ -11,6 +11,8 @@ export interface SelectionItem {
   id: Id
 }
 export type { SnapMode }
+/** The setlist is not about the open project: its tab is not recorded in it. */
+export type AppTab = TabId | 'setlist'
 /** State of the song audio in the player: none loaded, decoding, playable, undecodable. */
 export type AudioStatus = 'none' | 'loading' | 'ready' | 'error'
 /** Timeline drawer of the Scène tab. */
@@ -39,7 +41,7 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
 }
 
 export interface UiState {
-  activeTab: TabId
+  activeTab: AppTab
   selection: SelectionItem[]
   playheadBeat: Beat
   playing: boolean
@@ -66,7 +68,14 @@ export interface UiState {
   exporting: boolean
   /** True while a song runs in the Live tab: same things blocked, the playhead is its own. */
   live: boolean
-  setTab(tab: TabId): void
+  /** True while the setlist plays: same things blocked, its songs stand in for the project. */
+  setlist: boolean
+  /**
+   * Files of the project being opened, saved or imported (from the click to the last answer):
+   * the setlist waits, its songs would be taken for the project.
+   */
+  fileWork: number
+  setTab(tab: AppTab): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
   setPlayhead(beat: Beat): void
@@ -85,6 +94,9 @@ export interface UiState {
   setExportSettings(patch: Partial<ExportSettings>): void
   setExporting(exporting: boolean): void
   setLive(live: boolean): void
+  setSetlist(setlist: boolean): void
+  /** Returns the function to call, once, when it is over. */
+  beginFileWork(): () => void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -109,6 +121,8 @@ export function createUiStore(): UiStore {
     exportSettings: { ...DEFAULT_EXPORT_SETTINGS },
     exporting: false,
     live: false,
+    setlist: false,
+    fileWork: 0,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -136,16 +150,41 @@ export function createUiStore(): UiStore {
     setExportSettings: (patch) =>
       set((s) => ({ exportSettings: { ...s.exportSettings, ...patch } })),
     setExporting: (exporting) => set({ exporting }),
-    setLive: (live) => set({ live })
+    setLive: (live) => set({ live }),
+    setSetlist: (setlist) => set({ setlist }),
+    beginFileWork: () => {
+      set((s) => ({ fileWork: s.fileWork + 1 }))
+      return () => set((s) => ({ fileWork: s.fileWork - 1 }))
+    }
   }))
 }
 
 /** Why the app is blocked now, for the tooltips of what is disabled; null when it is not. */
-export function blockedBy(s: Pick<UiState, 'exporting' | 'live'>): string | null {
-  return s.exporting ? 'Export vidéo en cours' : s.live ? 'Morceau en cours en live' : null
+export function blockedBy(s: Pick<UiState, 'exporting' | 'live' | 'setlist'>): string | null {
+  if (s.exporting) return 'Export vidéo en cours'
+  if (s.live) return 'Morceau en cours en live'
+  return s.setlist ? 'Setlist en cours' : null
+}
+
+/** Why the setlist cannot start now; null when it can. */
+export function setlistWaits(
+  s: Pick<UiState, 'exporting' | 'live' | 'setlist' | 'fileWork' | 'retracking'>
+): string | null {
+  if (s.fileWork > 0) return "Un fichier est en cours d'ouverture, d'import ou d'enregistrement"
+  return blockedBy(s) ?? (s.retracking ? 'Calcul du tempo en cours' : null)
 }
 
 export const uiStore = createUiStore()
+
+/** Runs something that reads or writes a file of the project. */
+export async function duringFileWork<T>(work: () => Promise<T>): Promise<T> {
+  const done = uiStore.getState().beginFileWork()
+  try {
+    return await work()
+  } finally {
+    done()
+  }
+}
 
 export function useUiStore<T>(selector: (s: UiState) => T): T {
   return useStore(uiStore, selector)

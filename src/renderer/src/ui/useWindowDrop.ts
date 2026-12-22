@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 
-/** Accepts a file dropped anywhere on the window. */
-export function useWindowDrop(onFile: (file: File) => void): void {
+/** Accepts files dropped anywhere on the window (at least one). */
+export function useWindowDrop(onFiles: (files: File[]) => void): void {
   useEffect(() => {
     // Only files: other drags (effects onto the timeline) must not see the whole window as a target.
     const over = (e: DragEvent): void => {
@@ -9,8 +9,8 @@ export function useWindowDrop(onFile: (file: File) => void): void {
     }
     const drop = (e: DragEvent): void => {
       e.preventDefault()
-      const file = e.dataTransfer?.files[0]
-      if (file) onFile(file)
+      const files = Array.from(e.dataTransfer?.files ?? [])
+      if (files.length > 0) onFiles(files)
     }
     window.addEventListener('dragover', over)
     window.addEventListener('drop', drop)
@@ -18,5 +18,5 @@ export function useWindowDrop(onFile: (file: File) => void): void {
       window.removeEventListener('dragover', over)
       window.removeEventListener('drop', drop)
     }
-  }, [onFile])
+  }, [onFiles])
 }

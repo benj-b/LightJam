@@ -1,0 +1,86 @@
+import type { Id } from '../model/types'
+import { newId } from '../model/ids'
+
+/** What happens between a song and the next one. */
+export interface Transition {
+  kind: 'noir'
+  /** From the end of a song's sound to the start of the next one. */
+  sec: number
+}
+
+export interface SetlistSong {
+  /** Of this line: the same song may be there twice. */
+  id: Id
+  path: string
+  /** As last read in the file; its name before that. */
+  title: string
+  transition: Transition
+}
+
+export interface Setlist {
+  songs: SetlistSong[]
+}
+
+export const TRANSITION_SEC = { min: 1, max: 60, default: 4 } as const
+
+const FORMAT = 'lightjam-setlist'
+const VERSION = 1
+
+export class SetlistFileError extends Error {}
+
+/** « C:\Shows\Morceau.show » → « Morceau ». */
+export function titleOfPath(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? ''
+  return name.replace(/\.show$/i, '') || 'Sans titre'
+}
+
+export function newSetlistSong(path: string): SetlistSong {
+  return {
+    id: newId(),
+    path,
+    title: titleOfPath(path),
+    transition: { kind: 'noir', sec: TRANSITION_SEC.default }
+  }
+}
+
+export function clampTransitionSec(sec: number): number {
+  return Math.min(TRANSITION_SEC.max, Math.max(TRANSITION_SEC.min, sec))
+}
+
+export function serializeSetlist({ songs }: Setlist): string {
+  return JSON.stringify({ format: FORMAT, version: VERSION, songs }, null, 2)
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+/** Reads a .setlist file; what cannot be read of a song falls back, a song without a path is left out. */
+export function parseSetlist(text: string): Setlist {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    raw = null
+  }
+  if (!isRecord(raw) || raw.format !== FORMAT || !Array.isArray(raw.songs))
+    throw new SetlistFileError("Ce fichier est endommagé ou n'est pas une setlist LightJam.")
+  if (typeof raw.version === 'number' && raw.version > VERSION)
+    throw new SetlistFileError(
+      "Cette setlist a été créée avec une version plus récente de LightJam. Mettez l'application à jour pour l'ouvrir."
+    )
+  const ids = new Set<Id>()
+  const songs: SetlistSong[] = []
+  for (const s of raw.songs as unknown[]) {
+    if (!isRecord(s) || typeof s.path !== 'string' || !s.path) continue
+    const song = newSetlistSong(s.path)
+    if (typeof s.id === 'string' && s.id && !ids.has(s.id)) song.id = s.id
+    ids.add(song.id)
+    if (typeof s.title === 'string' && s.title) song.title = s.title
+    const sec = isRecord(s.transition) ? s.transition.sec : null
+    if (typeof sec === 'number' && Number.isFinite(sec))
+      song.transition.sec = clampTransitionSec(sec)
+    songs.push(song)
+  }
+  return { songs }
+}

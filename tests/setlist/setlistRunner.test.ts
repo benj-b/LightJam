@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTransport, type Transport } from '../../src/renderer/src/audio/transport'
+import type { Player } from '../../src/renderer/src/audio/player'
+import { createProjectStore, type ProjectStore } from '../../src/renderer/src/store/projectStore'
+import { createSetlistStore, type SetlistStore } from '../../src/renderer/src/store/setlistStore'
+import { createUiStore, type UiStore } from '../../src/renderer/src/store/uiStore'
+import { createSetlistRunner, type SetlistRunner } from '../../src/renderer/src/setlist/setlistRunner'
+import type { ReadSong } from '../../src/renderer/src/setlist/readSong'
+import { showProject } from '../helpers/shows'
+
+let project: ProjectStore
+let ui: UiStore
+let setlist: SetlistStore
+let transport: Transport
+let runner: SetlistRunner
+let end: () => void
+let played: (string | undefined)[]
+/** What each path gives, and how long its decoding takes. */
+let files: Record<string, { read: ReadSong; decodeMs: number }>
+let readMs: number
+
+const title = (): string | undefined => project.getState().project.song?.title
+const view = (): ReturnType<SetlistRunner['view']['getState']> => runner.view.getState()
+const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+function song(path: string, decodeMs = 100): void {
+  const p = showProject({ title: path })
+  p.ui.quality = 'haute'
+  files[path] = { read: { status: 'ok', project: p, audio: { name: 'a.wav', bytes: new TextEncoder().encode(path) } } as ReadSong, decodeMs }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  files = {}
+  readMs = 50
+  played = []
+  project = createProjectStore()
+  ui = createUiStore()
+  setlist = createSetlistStore()
+  let ended = (): void => {}
+  let sec = 0
+  const player: Player = {
+    load: async (bytes) => {
+      const f = files[new TextDecoder().decode(bytes)]
+      await wait(f?.decodeMs ?? 0)
+      if (f && f.decodeMs < 0) throw new Error('decode')
+    },
+    play: (from) => {
+      sec = from
+      played.push(title())
+    },
+    pause: () => {},
+    currentSec: () => sec,
+    onEnded: (cb) => {
+      ended = cb
+    }
+  }
+  end = () => ended()
+  // The open project: a song with an edit that is not saved.
+  project.getState().loadFrom(showProject({ title: 'Ouvert' }), { name: 'o.wav', bytes: new Uint8Array([9]) }, 'C:\\ouvert.show')
+  project.getState().setStage({ haze: 0.9 })
+  transport = createTransport(player, project, ui, { request: () => 0, cancel: () => {} })
+  runner = createSetlistRunner({
+    project, ui, setlist, transport,
+    read: async (path) => {
+      await wait(readMs)
+      return files[path]?.read ?? { status: 'absent' }
+    }
+  })
+  for (const p of ['A', 'B', 'C']) song(p)
+  setlist.getState().add(['A', 'B', 'C'])
+})
+afterEach(() => vi.useRealTimers())
+
+describe('playing a setlist', () => {
+  it('plays the songs in order, dark in between for the time set, then gives the project back', async () => {
+    await pass(10)
+    const before = { ...project.getState() }
+    ui.getState().setPlayhead(7)
+    ui.getState().setLoop({ start: 4, end: 8 })
+    setlist.getState().setTransition(setlist.getState().songs[0].id, { sec: 6 })
+    runner.start()
+    expect(ui.getState().setlist).toBe(true)
+    expect(view()).toMatchObject({ phase: 'noir', index: 0, curtain: true })
+    // Nothing changes on stage before the light is out.
+    await pass(700)
+    expect(title()).toBe('Ouvert')
+    await pass(400)
+    expect(view()).toMatchObject({ phase: 'joue', index: 0, curtain: false })
+    expect([played, ui.getState().playheadBeat, ui.getState().loop]).toEqual([['A'], 0, null])
+    expect(project.getState()).toMatchObject({ dirty: true, filePath: 'C:\\ouvert.show', past: [], future: [] })
+    expect(project.getState().project.ui.quality).toBe(before.project.ui.quality)
+
+    end()
+    expect(view()).toMatchObject({ phase: 'noir', index: 1, curtain: true })
+    await pass(5900)
+    expect(played).toEqual(['A'])
+    await pass(200)
+    expect(played).toEqual(['A', 'B'])
+    end()
+    await pass(4100)
+    end()
+    expect(view()).toMatchObject({ phase: 'fin', index: 2, curtain: true })
+    await pass(1000)
+    expect(view()).toMatchObject({ phase: 'arret', index: null, curtain: false, skipped: [] })
+    const { project: p, audio, past, future, dirty, filePath } = before
+    expect(project.getState()).toMatchObject({ audio, dirty, filePath })
+    expect(project.getState().project).toBe(p)
+    expect([project.getState().past, project.getState().future]).toEqual([past, future])
+    expect([ui.getState().playheadBeat, ui.getState().loop, ui.getState().setlist]).toEqual([7, { start: 4, end: 8 }, false])
+    project.getState().undo()
+    expect(project.getState().project.stage.haze).not.toBe(0.9)
+  })
+
+  it('stays dark longer when the next song is long to load', async () => {
+    song('B', 9000)
+    runner.start()
+    await pass(1100)
+    end()
+    await pass(8000)
+    expect(view()).toMatchObject({ phase: 'noir', curtain: true })
+    await pass(3000)
+    expect(played).toEqual(['A', 'B'])
+  })
+
+  it('pausing is not the end of the song', async () => {
+    runner.start(1)
+    await pass(1100)
+    runner.togglePause()
+    expect([view().phase, ui.getState().playing]).toEqual(['pause', false])
+    await pass(9000)
+    expect(played).toEqual(['B'])
+    runner.togglePause()
+    expect([view().phase, ui.getState().playing]).toEqual(['joue', true])
+    runner.togglePause()
+    runner.next()
+    await pass(4100)
+    expect([played.at(-1), view().phase]).toEqual(['C', 'joue'])
+    runner.next()
+    expect(view()).toMatchObject({ phase: 'joue', index: 2 })
+  })
+
+  it('« suivant » in the dark goes one further; nothing of the dropped song starts', async () => {
+    runner.start()
+    await pass(30)
+    runner.next()
+    runner.next()
+    await pass(20000)
+    expect(played).toEqual(['C'])
+  })
+
+  it('stopping at any moment gives the project back, and nothing starts later', async () => {
+    for (const ms of [0, 30, 700, 850, 905, 1100, 1500]) {
+      runner.start()
+      await pass(ms)
+      runner.stop()
+      expect([title(), ui.getState().setlist, ui.getState().playing, view().phase], `${ms} ms`).toEqual(['Ouvert', false, false, 'arret'])
+      const n = played.length
+      await pass(20000)
+      expect([title(), played.length], `${ms} ms`).toEqual(['Ouvert', n])
+      expect(ui.getState().audioStatus).toBe('ready')
+    }
+    runner.stop()
+  })
+
+  it('passes over the songs it cannot play, and says so', async () => {
+    song('B', -1)
+    delete files.A
+    runner.start()
+    await pass(20000)
+    expect(played).toEqual(['C'])
+    expect(view().skipped).toEqual(['A : fichier introuvable', 'B : son illisible'])
+    delete files.C
+    runner.stop()
+    runner.start()
+    await pass(20000)
+    expect(view()).toMatchObject({ phase: 'arret', curtain: false })
+    expect(view().skipped).toHaveLength(3)
+    expect(title()).toBe('Ouvert')
+  })
+
+  it('a file whose reading fails outright is passed over', async () => {
+    Object.defineProperty(files, 'A', { get: () => { throw new Error('disk') } })
+    runner.start()
+    await pass(5000)
+    expect([played, view().skipped]).toEqual([['B'], ['A : fichier illisible']])
+  })
+
+  it('does not start over an export, a live song, a tempo search or an import', async () => {
+    const st = ui.getState()
+    for (const set of [st.setExporting, st.setLive, st.setRetracking]) {
+      set(true)
+      runner.start()
+      expect(ui.getState().setlist).toBe(false)
+      set(false)
+    }
+    const done = st.beginFileWork()
+    runner.start()
+    expect(ui.getState().setlist).toBe(false)
+    done()
+    setlist.getState().reset()
+    runner.start()
+    expect(ui.getState().setlist).toBe(false)
+  })
+
+  it('starting stops the open song; the song read at its turn updates the list', async () => {
+    await pass(10)
+    transport.play()
+    runner.start()
+    expect(ui.getState().playing).toBe(false)
+    await pass(1100)
+    const { songs, infos } = setlist.getState()
+    expect(infos[songs[0].id]).toMatchObject({ status: 'ok', durationSec: 16 })
+  })
+})

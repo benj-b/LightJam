@@ -16,6 +16,7 @@ import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
 import { createExportActivity } from './exportActivity'
 import { createTimelineClipboard } from './timelineClipboard'
+import { createShareGuard, packSetlist, unpackSetlist } from './setlistFiles'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
@@ -23,6 +24,9 @@ import icon from '../../resources/icon.png?asset'
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'webm']
 
 const knownPaths = createPathGuard()
+/** Apart from the .show files: a setlist is never written over one of them. */
+const setlistPaths = createPathGuard()
+const shares = createShareGuard()
 /** Video files being exported: the renderer only holds their ids. */
 const exportSink = createExportSink({ open, unlink, rename, access })
 /** The renderer's « export running » flag: keeps the computer awake, and closing asks first. */
@@ -96,12 +100,15 @@ function registerIpc(): void {
     closeConfirmed = true
     senderWindow(e)?.close()
   })
-  ipcMain.handle('app:ask-save-changes', async (e) => {
+  ipcMain.handle('app:ask-save-changes', async (e, what: unknown) => {
     const win = senderWindow(e)
     const options: Electron.MessageBoxOptions = {
       type: 'question',
       title: 'Enregistrer les modifications ?',
-      message: 'Enregistrer les modifications ?',
+      message:
+        what === 'setlist'
+          ? 'Enregistrer les modifications de la setlist ?'
+          : 'Enregistrer les modifications ?',
       buttons: ['Enregistrer', 'Ne pas enregistrer', 'Annuler'],
       defaultId: 0,
       cancelId: 2
@@ -119,6 +126,7 @@ function registerIpc(): void {
     if (r.canceled || r.filePaths.length === 0) return null
     const path = r.filePaths[0]
     knownPaths.allow(path)
+    shares.grant(path)
     return { path, bytes: new Uint8Array(await readFile(path)) }
   })
   // A .show file dropped on the window: only .show paths, which become saveable like opened ones.
@@ -126,6 +134,7 @@ function registerIpc(): void {
     if (typeof path !== 'string' || extname(path).toLowerCase() !== '.show') return null
     const bytes = new Uint8Array(await readFile(path))
     knownPaths.allow(path)
+    shares.grant(path)
     return { path, bytes }
   })
   ipcMain.handle(
@@ -160,6 +169,71 @@ function registerIpc(): void {
     return { name: basename(path), bytes: new Uint8Array(await readFile(path)) }
   })
   registerExportIpc()
+  registerSetlistIpc()
+}
+
+const SHOW_FILTER = { name: 'Projet LightJam', extensions: ['show'] }
+const SETLIST_FILTER = { name: 'Setlist LightJam', extensions: ['setlist'] }
+
+/** Setlists: the songs they name are only read, and only .show files. */
+function registerSetlistIpc(): void {
+  ipcMain.handle('setlist:pick-shows', async (e, multiple: unknown) => {
+    const r = await showOpenDialog(senderWindow(e), {
+      filters: [SHOW_FILTER],
+      properties: multiple === true ? ['openFile', 'multiSelections'] : ['openFile']
+    })
+    if (r.canceled) return []
+    r.filePaths.forEach(shares.grant)
+    return r.filePaths
+  })
+  ipcMain.handle('setlist:read-show', async (_e, path: unknown) => {
+    if (typeof path !== 'string' || extname(path).toLowerCase() !== '.show' || !shares.allows(path))
+      return { status: 'absent' }
+    try {
+      return { status: 'ok', bytes: new Uint8Array(await readFile(path)) }
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException
+      if (code === 'ENOENT' || code === 'ENOTDIR') return { status: 'absent' }
+      throw err
+    }
+  })
+  ipcMain.handle('setlist:open', async (e) => {
+    const r = await showOpenDialog(senderWindow(e), {
+      filters: [SETLIST_FILTER],
+      properties: ['openFile']
+    })
+    if (r.canceled || r.filePaths.length === 0) return null
+    const path = r.filePaths[0]
+    shares.grant(path)
+    const exists = (p: string): Promise<boolean> =>
+      access(p).then(
+        () => true,
+        () => false
+      )
+    const text = await unpackSetlist(await readFile(path, 'utf8'), path, shares, exists)
+    setlistPaths.allow(path)
+    return { path, text }
+  })
+  ipcMain.handle('setlist:save', async (e, text: unknown, path: unknown) => {
+    if (typeof text !== 'string') throw new Error('Setlist invalide')
+    let target = typeof path === 'string' && setlistPaths.isAllowed(path) ? path : null
+    if (!target) {
+      const win = senderWindow(e)
+      const options: Electron.SaveDialogOptions = {
+        defaultPath: 'Concert.setlist',
+        filters: [SETLIST_FILTER]
+      }
+      const r = win
+        ? await dialog.showSaveDialog(win, options)
+        : await dialog.showSaveDialog(options)
+      if (r.canceled || !r.filePath) return null
+      target = r.filePath
+      setlistPaths.allow(target)
+      shares.grant(target)
+    }
+    await writeFile(target, packSetlist(text, target), 'utf8')
+    return target
+  })
 }
 
 /** A file name without the characters Windows refuses (control characters included). */
