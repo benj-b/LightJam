@@ -9,6 +9,17 @@ export type ReadSong =
   | { status: 'absent' | 'sans-morceau' }
   | { status: 'illisible'; message: string }
 
+/** What the setlist needs of a project; LightJam always writes it, a damaged file may lack it. */
+function isComplete({ song, fixtures }: Project): boolean {
+  return (
+    typeof song?.title === 'string' &&
+    Number.isFinite(song.durationSec) &&
+    fixtures.every(
+      (f) => typeof f?.name === 'string' && typeof f.dmx === 'object' && f.dmx !== null
+    )
+  )
+}
+
 /** Reads a song of a setlist as it is on the disk now. */
 export async function readSong(path: string): Promise<ReadSong> {
   try {
@@ -16,6 +27,7 @@ export async function readSong(path: string): Promise<ReadSong> {
     if (file.status === 'absent') return { status: 'absent' }
     const { project, audio } = parseShow(file.bytes)
     const { song } = project
+    if (song && !isComplete(project)) throw new ShowFileError('corrompu')
     return song && audio
       ? { status: 'ok', project: { ...project, song }, audio }
       : { status: 'sans-morceau' }

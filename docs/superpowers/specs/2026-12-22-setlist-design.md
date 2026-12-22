@@ -16,7 +16,7 @@ Regarder tout le concert d'un trait, morceau après morceau, puis en faire une s
 
 ## Ce qu'on voit (livraison 1)
 - Un onglet « Setlist », toujours accessible : la liste à gauche, la 3D à droite.
-- **La liste :** numéro, titre, durée, état de chaque morceau. « Ajouter des morceaux… » en prend plusieurs d'un coup ; un `.show` déposé sur la fenêtre dans cet onglet s'ajoute aussi. On change l'ordre en glissant une ligne ou avec ↑ ↓. Un morceau peut y être deux fois. Durée totale, noirs compris.
+- **La liste :** numéro, titre, durée, état de chaque morceau. « Ajouter des morceaux… » en prend plusieurs d'un coup ; des `.show` déposés sur la fenêtre dans cet onglet s'ajoutent aussi. On change l'ordre en glissant une ligne ou avec ↑ ↓. Un morceau peut y être deux fois. Durée totale, noirs compris.
 - **Entre deux morceaux :** « Noir », de 1 à 60 s (4 s au départ).
 - **Lancer** part du premier morceau, « Lancer d'ici » d'un autre. Ensuite : Pause, Morceau suivant, Arrêter. Au clavier : Espace lance ou met en pause, Échap arrête.
 - **Le noir :** l'image s'éteint en 0,8 s à la fin du son, le morceau suivant se charge dans le noir et part à la fin du délai. Si le chargement est plus long, le noir dure un peu plus.

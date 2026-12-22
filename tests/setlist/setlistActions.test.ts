@@ -46,7 +46,7 @@ describe('the songs of the setlist', () => {
     st().remove(b)
     st().setTransition(a, { sec: 90 })
     expect(st().songs.map((s) => s.transition.sec)).toEqual([60, 4])
-    st().markSaved('C:\\x.setlist', st().songs)
+    await saveSetlist()
     await checkSongs()
     expect(st().dirty).toBe(false)
   })
@@ -83,6 +83,18 @@ describe('the setlist file', () => {
     expect(await saveSetlist(false, report)).toBe(false)
     expect(report).toHaveBeenCalledWith("Échec de l'enregistrement de la setlist")
     expect(st().dirty).toBe(true)
+  })
+
+  it('a title read while saving is not an edit', async () => {
+    st().add(['a.show'])
+    const { id, path } = st().songs[0]
+    api.saveSetlist.mockImplementationOnce(async () => {
+      st().setInfo(id, path, { status: 'absent' }, 'Alpha')
+      return 'C:\\x.setlist'
+    })
+    await saveSetlist()
+    expect(st().songs[0].title).toBe('Alpha')
+    expect(st().dirty).toBe(false)
   })
 
   it('an edit made while saving stays to be saved', async () => {

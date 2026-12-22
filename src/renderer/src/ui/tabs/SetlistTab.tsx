@@ -16,7 +16,7 @@ import {
 import { getSetlistRunner, type SetlistView } from '../../setlist/setlistRunner'
 import { useProjectStore } from '../../store/projectStore'
 import { setlistStore, useSetlistStore, type SongInfo } from '../../store/setlistStore'
-import { blockedBy, uiStore, useUiStore } from '../../store/uiStore'
+import { setlistWaits, uiStore, useUiStore } from '../../store/uiStore'
 import { NumberField } from '../panels/fields'
 import { isEditableTarget, isModalOpen } from '../timeline/actions'
 import { fileLabel } from '../windowTitle'
@@ -32,6 +32,14 @@ const DIFF_LABELS: Record<RigDiff['kind'], string> = {
   'en-plus': 'en plus',
   type: 'autre type',
   dmx: 'autre adresse DMX'
+}
+
+const PHASE_LABELS: Record<SetlistView['phase'], string> = {
+  arret: '',
+  noir: 'Va commencer',
+  joue: 'En cours',
+  pause: 'En pause',
+  fin: 'Fin du concert'
 }
 
 /** The « Setlist » tab: the songs of a concert, played one after the other. */
@@ -220,8 +228,9 @@ function SongRow({
   const { move, remove, setTransition } = setlistStore.getState()
   const { id, title } = song
   const last = index === count - 1
+  const waits = useUiStore(setlistWaits)
   const actions: [string, string, () => void, boolean][] = [
-    ['▶', 'Lancer', () => getSetlistRunner().start(index), false],
+    ['▶', 'Lancer', () => getSetlistRunner().start(index), waits !== null],
     ['↑', 'Monter', () => move(id, index - 1), index === 0],
     ['↓', 'Descendre', () => move(id, index + 1), last],
     ['×', 'Retirer', () => remove(id), false]
@@ -262,7 +271,7 @@ function SongRow({
             type="button"
             className="setlist-act"
             aria-label={`${label} ${title}`}
-            title={label === 'Lancer' ? "Lancer d'ici" : label}
+            title={label === 'Lancer' ? (waits ?? "Lancer d'ici") : label}
             disabled={running || off}
             onClick={run}
           >
@@ -330,11 +339,7 @@ function Status({
 function Controls({ view, running }: PartProps): React.JSX.Element {
   const runner = getSetlistRunner()
   const songs = useSetlistStore((s) => s.songs)
-  const blocked = useUiStore(
-    (s) =>
-      blockedBy(s) ??
-      (s.importing ? 'Import en cours' : s.retracking ? 'Calcul du tempo en cours' : null)
-  )
+  const waits = useUiStore(setlistWaits)
   const { phase, index, skipped } = view
   const song = index === null ? undefined : songs[index]
   const next = index === null ? undefined : songs[index + 1]
@@ -345,8 +350,8 @@ function Controls({ view, running }: PartProps): React.JSX.Element {
           <>
             <h2>{song.title}</h2>
             <p className="pn-dim">
-              {phase === 'noir' ? 'Va commencer' : phase === 'pause' ? 'En pause' : 'En cours'}
-              {next ? `, puis ${next.title}` : ', dernier morceau'}
+              {PHASE_LABELS[phase]}
+              {phase === 'fin' ? '' : next ? `, puis ${next.title}` : ', dernier morceau'}
             </p>
           </>
         ) : (
@@ -359,7 +364,7 @@ function Controls({ view, running }: PartProps): React.JSX.Element {
           <button
             type="button"
             className="pn-button"
-            disabled={phase === 'noir'}
+            disabled={phase === 'noir' || phase === 'fin'}
             onClick={runner.togglePause}
           >
             {phase === 'pause' ? 'Reprendre' : 'Pause'}
@@ -375,8 +380,8 @@ function Controls({ view, running }: PartProps): React.JSX.Element {
         <button
           type="button"
           className="pn-button setlist-start"
-          disabled={songs.length === 0 || blocked !== null}
-          title={blocked ?? undefined}
+          disabled={songs.length === 0 || waits !== null}
+          title={waits ?? undefined}
           onClick={() => runner.start()}
         >
           Lancer

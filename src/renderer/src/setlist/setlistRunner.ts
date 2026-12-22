@@ -3,16 +3,16 @@ import type { SetlistSong } from '@core/setlist/setlist'
 import { getTransport, type Transport } from '../audio/transport'
 import { projectStore, type ProjectState, type ProjectStore } from '../store/projectStore'
 import { setlistStore, type SetlistStore } from '../store/setlistStore'
-import { uiStore, type UiState, type UiStore } from '../store/uiStore'
+import { setlistWaits, uiStore, type UiState, type UiStore } from '../store/uiStore'
 import { publishSong, readSong, type ReadSong } from './readSong'
 
 /** Time the picture takes to go dark (also the transition of the curtain in setlist.css). */
 export const FADE_MS = 800
 
 export interface SetlistView {
-  /** `noir`: between two songs, the next one being loaded. */
-  phase: 'arret' | 'noir' | 'joue' | 'pause'
-  /** Song playing, or about to; null when stopped. */
+  /** `noir`: between two songs, the next one being loaded. `fin`: going dark after the last. */
+  phase: 'arret' | 'noir' | 'joue' | 'pause' | 'fin'
+  /** Song playing, about to, or the last one; null when stopped. */
   index: number | null
   /** The picture is dark. */
   curtain: boolean
@@ -110,11 +110,12 @@ export function createSetlistRunner({
     const mine = ++turn
     const dropped = (): boolean => mine !== turn
     const dark = performance.now() + FADE_MS
-    view.setState({ phase: 'noir', index: Math.min(index, songs.length - 1), curtain: true })
+    view.setState({ curtain: true })
     for (let i = index; i < songs.length; i++) {
       const song = songs[i]
-      view.setState({ index: i })
-      const file = await read(song.path)
+      view.setState({ phase: 'noir', index: i })
+      const unreadable = { status: 'illisible', message: 'Impossible de lire le fichier.' } as const
+      const file = await read(song.path).catch(() => unreadable)
       if (dropped()) return
       publishSong(setlist, song, file)
       if (file.status !== 'ok') {
@@ -142,6 +143,7 @@ export function createSetlistRunner({
       view.setState({ phase: 'joue', curtain: false })
       return
     }
+    view.setState({ phase: 'fin', index: songs.length - 1 })
     await until(dark)
     if (!dropped()) stop()
   }
@@ -159,8 +161,8 @@ export function createSetlistRunner({
     view,
     start(index = 0) {
       const u = ui.getState()
-      // The result of an import or of a tempo search would go to a song of the setlist.
-      if (u.setlist || u.exporting || u.live || u.retracking || u.importing) return
+      // What ends meanwhile (an import, a save, a tempo search) would take a song for the project.
+      if (setlistWaits(u) !== null) return
       songs = setlist.getState().songs
       if (!songs[index]) return
       transport.pause()

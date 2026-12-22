@@ -70,8 +70,11 @@ export interface UiState {
   live: boolean
   /** True while the setlist plays: same things blocked, its songs stand in for the project. */
   setlist: boolean
-  /** True from the choice of an audio file to the last answer: its song goes to the project. */
-  importing: boolean
+  /**
+   * Files of the project being opened, saved or imported (from the click to the last answer):
+   * the setlist waits, its songs would be taken for the project.
+   */
+  fileWork: number
   setTab(tab: AppTab): void
   select(items: SelectionItem[], additive?: boolean): void
   clearSelection(): void
@@ -92,7 +95,8 @@ export interface UiState {
   setExporting(exporting: boolean): void
   setLive(live: boolean): void
   setSetlist(setlist: boolean): void
-  setImporting(importing: boolean): void
+  /** Returns the function to call, once, when it is over. */
+  beginFileWork(): () => void
 }
 
 export type UiStore = StoreApi<UiState>
@@ -118,7 +122,7 @@ export function createUiStore(): UiStore {
     exporting: false,
     live: false,
     setlist: false,
-    importing: false,
+    fileWork: 0,
     setTab: (activeTab) => set({ activeTab }),
     select: (items, additive = false) =>
       set((s) => {
@@ -148,7 +152,10 @@ export function createUiStore(): UiStore {
     setExporting: (exporting) => set({ exporting }),
     setLive: (live) => set({ live }),
     setSetlist: (setlist) => set({ setlist }),
-    setImporting: (importing) => set({ importing })
+    beginFileWork: () => {
+      set((s) => ({ fileWork: s.fileWork + 1 }))
+      return () => set((s) => ({ fileWork: s.fileWork - 1 }))
+    }
   }))
 }
 
@@ -159,7 +166,25 @@ export function blockedBy(s: Pick<UiState, 'exporting' | 'live' | 'setlist'>): s
   return s.setlist ? 'Setlist en cours' : null
 }
 
+/** Why the setlist cannot start now; null when it can. */
+export function setlistWaits(
+  s: Pick<UiState, 'exporting' | 'live' | 'setlist' | 'fileWork' | 'retracking'>
+): string | null {
+  if (s.fileWork > 0) return "Un fichier est en cours d'ouverture, d'import ou d'enregistrement"
+  return blockedBy(s) ?? (s.retracking ? 'Calcul du tempo en cours' : null)
+}
+
 export const uiStore = createUiStore()
+
+/** Runs something that reads or writes a file of the project. */
+export async function duringFileWork<T>(work: () => Promise<T>): Promise<T> {
+  const done = uiStore.getState().beginFileWork()
+  try {
+    return await work()
+  } finally {
+    done()
+  }
+}
 
 export function useUiStore<T>(selector: (s: UiState) => T): T {
   return useStore(uiStore, selector)

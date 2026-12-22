@@ -46,11 +46,12 @@ export async function locateSong(id: Id): Promise<void> {
 
 /** False when cancelled or failed (failures go to `report`). */
 export async function saveSetlist(as = false, report: Report = () => {}): Promise<boolean> {
-  const { songs, filePath } = setlistStore.getState()
+  const { songs, filePath, dirty, edits } = setlistStore.getState()
+  if (songs.length === 0 && !dirty) return true
   try {
     const saved = await window.api.saveSetlist(serializeSetlist({ songs }), as ? null : filePath)
     if (saved === null) return false
-    setlistStore.getState().markSaved(saved, songs)
+    setlistStore.getState().markSaved(saved, edits)
     return true
   } catch {
     report("Échec de l'enregistrement de la setlist")

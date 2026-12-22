@@ -10,7 +10,7 @@ import { isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
-import { blockedBy, uiStore, useUiStore } from './store/uiStore'
+import { blockedBy, duringFileWork, uiStore, useUiStore } from './store/uiStore'
 import { setlistStore } from './store/setlistStore'
 import { bindTabToProject } from './store/tabSync'
 import { bindSystemClipboard, whenClipboardReady } from './store/systemClipboard'
@@ -82,7 +82,7 @@ function App(): React.JSX.Element {
 
   // The setlist waits: an imported song would take the place of one of its own.
   const importing = analyzing || pending !== null || song !== null
-  useEffect(() => uiStore.getState().setImporting(importing), [importing])
+  useEffect(() => (importing ? uiStore.getState().beginFileWork() : undefined), [importing])
 
   // Forward the export flag to the main process (it keeps the computer awake, and closing the
   // window asks first).
@@ -170,16 +170,22 @@ function App(): React.JSX.Element {
   )
 
   const handleDrop = useCallback(
-    async (file: File): Promise<void> => {
+    async (files: File[]): Promise<void> => {
       if (busy.current || isModalOpen() || blockedBy(uiStore.getState())) return
-      const name = baseName(file.name).toLowerCase()
-      if (name.endsWith('.show')) {
-        if (uiStore.getState().activeTab === 'setlist') {
-          const dropped = await window.api.openDroppedShow(file).catch(() => null)
-          if (dropped) await addSongs([dropped.path])
-          else setError('Impossible de lire le fichier')
+      if (uiStore.getState().activeTab === 'setlist') {
+        const shows = files.filter((f) => f.name.toLowerCase().endsWith('.show'))
+        if (shows.length > 0) {
+          const read = await Promise.all(
+            shows.map((f) => window.api.openDroppedShow(f).catch(() => null))
+          )
+          if (read.includes(null)) setError('Impossible de lire un des fichiers')
+          await addSongs(read.flatMap((f) => (f ? [f.path] : [])))
           return
         }
+      }
+      const [file] = files
+      const name = baseName(file.name).toLowerCase()
+      if (name.endsWith('.show')) {
         showOpenResult(await openDroppedProject(file, setError))
         return
       }
@@ -199,9 +205,11 @@ function App(): React.JSX.Element {
     },
     [runImport, confirmReplaceSong, showOpenResult]
   )
-  useWindowDrop(useCallback((f: File) => void handleDrop(f), [handleDrop]))
+  useWindowDrop(
+    useCallback((files: File[]) => void duringFileWork(() => handleDrop(files)), [handleDrop])
+  )
 
-  const handleImportClick = useCallback(async (): Promise<void> => {
+  const pickAndImport = useCallback(async (): Promise<void> => {
     if (busy.current || !(await confirmReplaceSong())) return
     let picked: { name: string; bytes: Uint8Array } | null
     try {
@@ -212,6 +220,7 @@ function App(): React.JSX.Element {
     }
     if (picked) await runImport({ name: baseName(picked.name), bytes: picked.bytes })
   }, [runImport, confirmReplaceSong])
+  const handleImportClick = useCallback(() => duringFileWork(pickAndImport), [pickAndImport])
 
   const handleOpen = async (): Promise<void> => {
     if (busy.current) return
@@ -269,7 +278,7 @@ function App(): React.JSX.Element {
         void shortcuts.current.handleOpen()
       } else if (key === 'n' && !e.shiftKey) {
         e.preventDefault()
-        void shortcuts.current.handleNew()
+        void duringFileWork(shortcuts.current.handleNew)
       } else if (key === 'c' && !e.shiftKey) {
         if (copySelection(projectStore, uiStore)) e.preventDefault()
       } else if (key === 'v' && !e.shiftKey) {
@@ -337,8 +346,8 @@ function App(): React.JSX.Element {
     <div className="app">
       <TopBar
         busy={analyzing}
-        onNew={() => void handleNew()}
-        onNewSongSameRig={() => void handleNewSongSameRig()}
+        onNew={() => void duringFileWork(handleNew)}
+        onNewSongSameRig={() => void duringFileWork(handleNewSongSameRig)}
         onOpen={() => void handleOpen()}
         onSave={() => void saveProject(setError)}
         onSaveAs={() => void saveProjectAs(setError)}

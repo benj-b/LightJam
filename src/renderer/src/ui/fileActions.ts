@@ -1,5 +1,6 @@
 import { parseShow, serializeShow, ShowFileError } from '@core/project/fileFormat'
 import { projectStore } from '../store/projectStore'
+import { duringFileWork } from '../store/uiStore'
 import { askUnsaved } from './dialogs/UnsavedPrompt'
 
 export type OpenResult =
@@ -20,7 +21,11 @@ export function saveProjectAs(report: (message: string) => void = () => {}): Pro
   return save(null, report)
 }
 
-async function save(path: string | null, report: (message: string) => void): Promise<boolean> {
+function save(path: string | null, report: (message: string) => void): Promise<boolean> {
+  return duringFileWork(() => write(path, report))
+}
+
+async function write(path: string | null, report: (message: string) => void): Promise<boolean> {
   // A project without a song (a rig alone) can be saved too.
   const { project, audio } = projectStore.getState()
   try {
@@ -71,7 +76,14 @@ export function openDroppedProject(
   )
 }
 
-async function openFrom(
+function openFrom(
+  read: () => Promise<ShowFile | null>,
+  report?: (message: string) => void
+): Promise<OpenResult> {
+  return duringFileWork(() => replaceWith(read, report))
+}
+
+async function replaceWith(
   read: () => Promise<ShowFile | null>,
   report?: (message: string) => void
 ): Promise<OpenResult> {

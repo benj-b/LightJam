@@ -117,8 +117,9 @@ describe('the Setlist tab', () => {
   })
 
   it('a .show dropped here joins the list; the open project stays', async () => {
-    fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'Alpha.show')] } })
-    await waitFor(() => expect(titles()).toEqual(['Alpha']))
+    const dropped = ['Alpha.show', 'Beta.show'].map((n) => new File(['x'], n))
+    fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: dropped } })
+    await waitFor(() => expect(titles()).toEqual(['Alpha', 'Beta']))
     expect(projectStore.getState().filePath).toBe('C:\\Ouvert.show')
   })
 
@@ -158,6 +159,77 @@ describe('the Setlist tab', () => {
     expect(projectStore.getState().project.song?.title).toBe('Ouvert')
     expect(projectStore.getState().dirty).toBe(true)
     expect(tab('Scène')).toHaveProperty('disabled', false)
+  })
+
+  it('damaged songs are said unreadable, and passed over; the rest is checked and played', async () => {
+    const damaged = (change: (p: ReturnType<typeof showProject>) => void): Uint8Array => {
+      const p = showProject({ title: 'X' })
+      p.fixtures = [par(1)]
+      change(p)
+      return serializeShow(p, { name: 'a.wav', bytes: new Uint8Array([1]) })
+    }
+    const cut = (o: object, k: string): boolean => Reflect.deleteProperty(o, k)
+    files.set('C:\\D0.show', damaged((p) => cut(p.song!, 'title')))
+    files.set('C:\\D1.show', damaged((p) => cut(p.song!, 'durationSec')))
+    files.set('C:\\D2.show', damaged((p) => cut(p.fixtures[0], 'dmx')))
+    files.set('C:\\D3.show', damaged((p) => cut(p.fixtures[0], 'name')))
+    files.set('C:\\D4.show', damaged((p) => p.fixtures.push(null as never)))
+    await withSongs('D0', 'D1', 'D2', 'D3', 'D4', 'Alpha')
+    const text = rows().map((r) => r.textContent)
+    for (const t of text.slice(0, 5)) expect(t).toContain('endommagé')
+    expect(text[5]).toContain('1:00')
+    fireEvent.click(button('Lancer'))
+    await waitFor(() => expect(uiStore.getState().playing).toBe(true), { timeout: 3000 })
+    expect(projectStore.getState().project.song?.title).toBe('Alpha')
+  })
+
+  it('does not start while a project file is being saved, opened or imported', async () => {
+    await withSongs('Alpha')
+    const start = (): boolean => {
+      key(' ')
+      return uiStore.getState().setlist
+    }
+    let finish = (_: unknown): void => {}
+    const slow = (): Promise<never> => new Promise((r) => (finish = r as never))
+    const menu = async (item: string): Promise<void> => {
+      fireEvent.click(button('Fichier'))
+      fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${item}`) }))
+      await act(async () => {})
+    }
+    act(() => projectStore.getState().setStage({ haze: 0.9 }))
+    api.saveShow.mockImplementationOnce(slow)
+    await menu('Enregistrer sous…')
+    expect(start()).toBe(false)
+    expect(button('Lancer')).toHaveProperty('disabled', true)
+    expect(button('Lancer Alpha')).toHaveProperty('disabled', true)
+    await act(async () => finish('C:\\Nouveau.show'))
+    expect(projectStore.getState()).toMatchObject({ filePath: 'C:\\Nouveau.show', dirty: false })
+    api.openShow.mockImplementationOnce(slow)
+    await menu('Ouvrir…')
+    expect(start()).toBe(false)
+    await act(async () => finish(null))
+    api.pickAudio.mockImplementationOnce(slow)
+    await menu('Importer un morceau…')
+    fireEvent.click(button('Remplacer'))
+    await act(async () => {})
+    expect(start()).toBe(false)
+    await act(async () => finish(null))
+    expect(start()).toBe(true)
+  })
+
+  it('Ctrl+S on an empty setlist asks for nothing', async () => {
+    key('s', { ctrlKey: true })
+    await act(async () => {})
+    expect(api.saveSetlist).not.toHaveBeenCalled()
+  })
+
+  it('at the end of the last song, says that it is over', async () => {
+    await withSongs('Alpha')
+    fireEvent.click(button('Lancer'))
+    await waitFor(() => expect(uiStore.getState().playing).toBe(true), { timeout: 3000 })
+    act(() => uiStore.getState().setPlaying(false))
+    expect(screen.getByText('Fin du concert')).toBeTruthy()
+    expect(screen.queryByText(/Va commencer/)).toBeNull()
   })
 
   it('says that the open song is played as last saved', async () => {

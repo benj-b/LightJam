@@ -102,7 +102,7 @@ describe('playing a setlist', () => {
     end()
     await pass(4100)
     end()
-    expect(view()).toMatchObject({ phase: 'noir', curtain: true })
+    expect(view()).toMatchObject({ phase: 'fin', index: 2, curtain: true })
     await pass(1000)
     expect(view()).toMatchObject({ phase: 'arret', index: null, curtain: false, skipped: [] })
     const { project: p, audio, past, future, dirty, filePath } = before
@@ -181,14 +181,25 @@ describe('playing a setlist', () => {
     expect(title()).toBe('Ouvert')
   })
 
+  it('a file whose reading fails outright is passed over', async () => {
+    Object.defineProperty(files, 'A', { get: () => { throw new Error('disk') } })
+    runner.start()
+    await pass(5000)
+    expect([played, view().skipped]).toEqual([['B'], ['A : fichier illisible']])
+  })
+
   it('does not start over an export, a live song, a tempo search or an import', async () => {
     const st = ui.getState()
-    for (const set of [st.setExporting, st.setLive, st.setRetracking, st.setImporting]) {
+    for (const set of [st.setExporting, st.setLive, st.setRetracking]) {
       set(true)
       runner.start()
       expect(ui.getState().setlist).toBe(false)
       set(false)
     }
+    const done = st.beginFileWork()
+    runner.start()
+    expect(ui.getState().setlist).toBe(false)
+    done()
     setlist.getState().reset()
     runner.start()
     expect(ui.getState().setlist).toBe(false)

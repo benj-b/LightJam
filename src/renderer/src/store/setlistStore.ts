@@ -19,6 +19,8 @@ export interface SetlistState {
   songs: SetlistSong[]
   filePath: string | null
   dirty: boolean
+  /** Counts the edits: what is written is compared by it. */
+  edits: number
   /** By song id; none while its file is being read. */
   infos: Record<Id, SongInfo>
   /** Returns the ids of the added songs. */
@@ -31,21 +33,23 @@ export interface SetlistState {
   setInfo(id: Id, path: string, info: SongInfo, title?: string): void
   load(setlist: Setlist, filePath: string | null): void
   reset(): void
-  /** `songs`: what was written; an edit made meanwhile stays to be saved. */
-  markSaved(filePath: string, songs: SetlistSong[]): void
+  /** `edits`: those that were written; one made meanwhile stays to be saved. */
+  markSaved(filePath: string, edits: number): void
 }
 
 export type SetlistStore = StoreApi<SetlistState>
 
 export function createSetlistStore(): SetlistStore {
   return createStore<SetlistState>()((set, get) => {
-    const edit = (songs: SetlistSong[]): void => set({ songs, dirty: true })
+    const edit = (songs: SetlistSong[]): void =>
+      set((s) => ({ songs, dirty: true, edits: s.edits + 1 }))
     const patch = (id: Id, change: (s: SetlistSong) => SetlistSong): SetlistSong[] =>
       get().songs.map((s) => (s.id === id ? change(s) : s))
     return {
       songs: [],
       filePath: null,
       dirty: false,
+      edits: 0,
       infos: {},
       add: (paths) => {
         const added = paths.map(newSetlistSong)
@@ -78,8 +82,8 @@ export function createSetlistStore(): SetlistStore {
       },
       load: ({ songs }, filePath) => set({ songs, filePath, dirty: false, infos: {} }),
       reset: () => set({ songs: [], filePath: null, dirty: false, infos: {} }),
-      markSaved: (filePath, songs) =>
-        set((s) => ({ filePath, dirty: s.songs !== songs && s.dirty }))
+      markSaved: (filePath, edits) =>
+        set((s) => ({ filePath, dirty: s.edits !== edits && s.dirty }))
     }
   })
 }
