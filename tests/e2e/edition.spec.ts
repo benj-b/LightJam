@@ -100,8 +100,13 @@ test.beforeAll(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-edition-'))
   app = await electron.launch({ args: [mainEntry] })
   page = await app.firstWindow()
-  await app.evaluate(({ dialog }) => {
+  await app.evaluate(({ dialog, ipcMain }) => {
     dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never
+    // The computer's clipboard is left alone, and out of this test.
+    for (const name of ['clipboard:read', 'clipboard:write']) {
+      ipcMain.removeHandler(name)
+      ipcMain.handle(name, () => null)
+    }
   })
 })
 

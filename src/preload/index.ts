@@ -34,7 +34,9 @@ const api: LightJamApi = {
   exportWrite: (id, position, bytes) => ipcRenderer.invoke('export:write', id, position, bytes),
   exportClose: (id) => ipcRenderer.invoke('export:close', id),
   exportAbort: (id) => ipcRenderer.invoke('export:abort', id),
-  exportReveal: (id) => ipcRenderer.invoke('export:reveal', id)
+  exportReveal: (id) => ipcRenderer.invoke('export:reveal', id),
+  writeTimelineClipboard: (text) => ipcRenderer.invoke('clipboard:write', text),
+  readTimelineClipboard: () => ipcRenderer.invoke('clipboard:read')
 }
 
 // Only the application API is exposed (context isolation is on, the preload is sandboxed).

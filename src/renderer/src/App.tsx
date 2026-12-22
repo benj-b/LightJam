@@ -12,6 +12,7 @@ import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
 import { blockedBy, uiStore, useUiStore } from './store/uiStore'
 import { bindTabToProject } from './store/tabSync'
+import { bindSystemClipboard, whenClipboardReady } from './store/systemClipboard'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
 import { KitProposal } from './ui/dialogs/KitProposal'
 import { TopBar } from './ui/TopBar'
@@ -59,6 +60,7 @@ function App(): React.JSX.Element {
 
   // The open tab follows the loaded project, and is recorded in it.
   useEffect(() => bindTabToProject(projectStore, uiStore), [])
+  useEffect(() => bindSystemClipboard(uiStore, window.api, window), [])
 
   // Forward the dirty flag to the main process.
   useEffect(() => {
@@ -243,7 +245,8 @@ function App(): React.JSX.Element {
         const { playheadBeat, snap } = uiStore.getState()
         const grid = history.project.song?.grid
         const at = grid ? snapBeat(grid, playheadBeat, snap) : playheadBeat
-        if (pasteClipboard(projectStore, uiStore, at)) e.preventDefault()
+        if (uiStore.getState().timelineClipboard) e.preventDefault()
+        whenClipboardReady(() => pasteClipboard(projectStore, uiStore, at))
       } else if (key === 'd' && !e.shiftKey) {
         if (duplicateSelection(projectStore, uiStore)) e.preventDefault()
       }

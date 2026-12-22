@@ -1,7 +1,9 @@
 import {
   app,
   BrowserWindow,
+  ClipboardItem,
   Menu,
+  clipboard,
   dialog,
   ipcMain,
   powerSaveBlocker,
@@ -13,6 +15,7 @@ import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
 import { createExportActivity } from './exportActivity'
+import { createTimelineClipboard } from './timelineClipboard'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
@@ -24,6 +27,7 @@ const knownPaths = createPathGuard()
 const exportSink = createExportSink({ open, unlink, rename, access })
 /** The renderer's « export running » flag: keeps the computer awake, and closing asks first. */
 const exportActivity = createExportActivity(powerSaveBlocker)
+const timelineClipboard = createTimelineClipboard(clipboard, ClipboardItem)
 let dirty = false
 let closeConfirmed = false
 
@@ -185,6 +189,8 @@ function registerExportIpc(): void {
   ipcMain.handle('export:write', (_e, id: unknown, position: unknown, bytes: unknown) =>
     exportSink.write(id, position, bytes)
   )
+  ipcMain.handle('clipboard:write', (_e, text: unknown) => timelineClipboard.write(text))
+  ipcMain.handle('clipboard:read', () => timelineClipboard.read())
   // Resolves the base name actually used (another one when the target stayed locked).
   ipcMain.handle('export:close', (_e, id: unknown) => exportSink.close(id))
   ipcMain.handle('export:abort', (_e, id: unknown) => exportSink.abort(id))
