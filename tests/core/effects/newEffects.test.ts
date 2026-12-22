@@ -38,8 +38,8 @@ describe('new effects', () => {
     expect(ids.slice(-12)).toEqual(NEW.map(([id]) => id))
     expect(EFFECTS.descente.defaults).toEqual({ from: 1, to: 0 })
     expect(EFFECTS.vague.defaults).toEqual({ barsPerCycle: 1, depth: 1 })
-    expect(EFFECTS.scintillement.defaults).toEqual({ density: 0.3, beatsPerStep: 0.25 })
-    expect(EFFECTS['pair-impair'].defaults).toEqual({ beatsPerStep: 1 })
+    expect(EFFECTS.scintillement.defaults).toEqual({ density: 0.3, beatsPerStep: 0.25, fond: 0 })
+    expect(EFFECTS['pair-impair'].defaults).toEqual({ beatsPerStep: 1, fond: 0 })
     expect(EFFECTS.respiration.defaults).toEqual({ barsPerCycle: 2, depth: 0.8 })
     expect(EFFECTS['arc-en-ciel'].defaults).toEqual({ barsPerCycle: 4, spread: 0.25 })
     expect(EFFECTS['chenillard-couleurs'].defaults).toEqual({
@@ -87,6 +87,13 @@ describe('new effects', () => {
     for (let s = 0; s < N; s++) if (n(ev('scintillement', { t: s * 0.25, index: 1, length: 1000 })) > 0) lit++
     expect(lit / N).toBeGreaterThan(0.25)
     expect(lit / N).toBeLessThan(0.35)
+  })
+
+  it('« fond » keeps some light between the flashes, none in clips saved without it', () => {
+    expect(n(ev('pair-impair', { t: 0, index: 1, params: { beatsPerStep: 1, fond: 0.4 } }))).toBeCloseTo(0.4, 9)
+    expect(n(ev('pair-impair', { t: 0, index: 0, params: { beatsPerStep: 1, fond: 0.4 } }))).toBe(1)
+    expect(n(ev('scintillement', { t: 3.1, params: { density: 0, beatsPerStep: 1, fond: 0.5 } }))).toBe(0.5)
+    expect(n(ev('pair-impair', { t: 0, index: 1, params: { beatsPerStep: 1 } }))).toBe(0)
   })
 
   it('pair-impair alternates per step', () => {

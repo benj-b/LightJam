@@ -24,6 +24,7 @@ import { sectionEnergyClasses, type EnergyClass } from './energy'
 import { paletteFor, type Palette } from './palette'
 import { pyroClips } from './pyro'
 import { hashString, mixSeeds, seeded } from './random'
+import { chorusRank, signedCell } from './signatures'
 import {
   accentBefore,
   color,
@@ -202,6 +203,8 @@ interface Plan {
    * they are.
    */
   regular: boolean
+  /** Drives a single fixture. */
+  alone: boolean
   /** Set on the track of special effects (keyed on its first fixture's type): gets their shots. */
   pyro?: PyroKind
   /** Set on a fixture's own track. */
@@ -246,7 +249,7 @@ function intensityLane(plan: Plan): Lane | undefined {
 }
 
 /** Effects whose look depends on the clip length: two back-to-back copies differ from one long clip. */
-const LENGTH_DEPENDENT = new Set(['montee', 'fondu-couleur', 'flash'])
+const LENGTH_DEPENDENT = new Set(['montee', 'descente', 'fondu-couleur', 'flash'])
 
 /** Joins back-to-back identical clips inside a section (a motif repeated over phrases). */
 function mergeLane(lane: Lane, sectionStarts: Set<number>): void {
@@ -329,6 +332,9 @@ export function generateProgram(project: Project): Program {
   const classes = sectionEnergyClasses(song)
   const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
 
+  const ranks = chorusRank(sections)
+  const rig = new Set(project.fixtures.map((f) => f.role))
+
   const singer = leadSinger(project.members)
   const guitarist = leadGuitarist(project.members)
   const douche =
@@ -357,6 +363,7 @@ export function generateProgram(project: Project): Program {
       track: { id: newId(), target: { kind: 'group', id: group.id }, lanes: makeLanes(members), expanded: false },
       role: members[0].role,
       regular: !isPyro(members[0].typeId),
+      alone: members.length === 1,
       pyro: pyroKind(members[0])
     })
   }
@@ -367,6 +374,7 @@ export function generateProgram(project: Project): Program {
       track: { id: newId(), target: { kind: 'fixture', id: f.id }, lanes: makeLanes([f]), expanded: false },
       role: f.role,
       regular: orphan && !isPyro(f.typeId),
+      alone: true,
       pyro: orphan ? pyroKind(f) : undefined,
       fixture: f
     })
@@ -412,6 +420,11 @@ export function generateProgram(project: Project): Program {
       }
       if (!plan.regular) continue
       let cell: KindCell = KIND_RULES[section.kind][plan.role](style)
+      if (!section.free) {
+        const { role, alone } = plan
+        const { kind } = section
+        cell = signedCell(cell, { song, palette, style, role, alone, rig, kind, rank: ranks.get(section.id) })
+      }
       if (aimSolo && plan.role === 'mobile-spot') {
         const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'
         cell = { section: cell.section.filter(keep), motifs: cell.motifs.map((m) => m.filter(keep)) }
@@ -424,7 +437,8 @@ export function generateProgram(project: Project): Program {
       phrases.forEach(([from, to], k) => {
         const draw = rng()
         if (cell.motifs.length === 0) return
-        previous = chooseMotif(draw, cell.motifs.length, previous)
+        const count = k === 0 && cell.lead ? cell.lead : cell.motifs.length
+        previous = chooseMotif(draw, count, previous)
         for (const original of cell.motifs[previous]) {
           const spec = substitute(original)
           if (spec) place(plan, spec, from, to, whole(k, phrases.length))

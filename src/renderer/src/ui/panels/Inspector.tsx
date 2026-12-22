@@ -476,6 +476,7 @@ const SLIDERS: Record<string, SliderSpec> = {
   barsPerTurn: { label: 'Mesures par tour', min: 0.25, max: 8, step: 0.25, format: bars },
   barsPerSweep: { label: 'Mesures par balayage', min: 0.25, max: 8, step: 0.25, format: bars },
   barsPerCycle: { label: 'Mesures par cycle', min: 0.25, max: 8, step: 0.25, format: bars },
+  fond: { label: 'Niveau de fond', min: 0, max: 1, step: 0.01, format: percent },
   density: { label: 'Densité', min: 0, max: 1, step: 0.01, format: percent },
   bars: { label: 'Mesures par croisement', min: 0.25, max: 8, step: 0.25, format: bars },
   hz: { label: 'Fréquence', min: 0, max: 25, step: 0.5, format: (v) => `${formatNumber(v, 1)} Hz` },

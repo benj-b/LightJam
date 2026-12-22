@@ -78,11 +78,13 @@ export interface KindCell {
   section: ClipSpec[]
   /** Each phrase picks one of these motifs with the seed (never the same twice in a row). */
   motifs: ClipSpec[][]
+  /** When set, the first phrase picks among the first `lead` motifs only. */
+  lead?: number
 }
 
-type ColorKey = 'base' | 'near0' | 'near1' | 'near2' | 'accent' | 'peak'
+export type ColorKey = 'base' | 'near0' | 'near1' | 'near2' | 'accent' | 'peak'
 
-function pick(p: Palette, key: ColorKey): Clip['params'][string] {
+export function pick(p: Palette, key: ColorKey): Clip['params'][string] {
   switch (key) {
     case 'near0': return p.near[0 % p.near.length]
     case 'near1': return p.near[1 % p.near.length]
@@ -92,7 +94,10 @@ function pick(p: Palette, key: ColorKey): Clip['params'][string] {
 }
 
 export const level = (v: number): ClipSpec => ({ effectId: 'niveau', params: () => ({ level: v }) })
-export const ramp = (from: number, to: number): ClipSpec => ({ effectId: 'montee', params: () => ({ from, to }) })
+export const ramp = (from: number, to: number): ClipSpec => ({
+  effectId: to < from ? 'descente' : 'montee',
+  params: () => ({ from, to })
+})
 export const color = (key: ColorKey): ClipSpec => ({
   effectId: 'couleur-fixe',
   params: (c) => ({ color: pick(c.palette, key) })
@@ -106,8 +111,8 @@ const flashFirstBeat: ClipSpec = { effectId: 'flash', params: () => ({}), span: 
 const strobeKicks: ClipSpec = { effectId: 'strobe-kicks', params: () => ({}) }
 
 /** Period in bars (or beats) scaled by the genre speed, never below half a unit. */
-const per = (units: number, s: GenreStyle): number => Math.max(0.5, units / s.speed)
-const amp = (degrees: number, s: GenreStyle): number =>
+export const per = (units: number, s: GenreStyle): number => Math.max(0.5, units / s.speed)
+export const amp = (degrees: number, s: GenreStyle): number =>
   Math.round(degrees * (s.movement === 'lent' ? 0.5 : s.movement === 'sec' ? 1.2 : 1))
 
 /** Chase; `beats` per step at speed 1, halved at every phrase when `accelerate`. */
