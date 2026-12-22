@@ -153,6 +153,69 @@ test('exports a 2 s loop at 720p30 as an MP4 with its sound', async () => {
   expect(Math.abs(duration - 2)).toBeLessThanOrEqual(1 / 30 + 1e-6)
 })
 
+test('« Mes plans »: a part framed with the mouse shows at once, and comes back with an undo', async () => {
+  const shoot = async (name: string): Promise<void> => {
+    if (process.env.PLANS_SHOT) await page.screenshot({ path: process.env.PLANS_SHOT.replace('.png', `-${name}.png`) })
+  }
+  await tab('Rendu').click()
+  await panel().getByLabel('Caméra').selectOption('plans')
+  const parts = panel().getByRole('list', { name: 'Plans par partie' }).getByRole('button')
+  await parts.first().click()
+  const layer = page.getByLabel(/^Cadrage de .*, début$/)
+  await expect(layer).toBeVisible()
+  const canvas = page.locator('.render-frame canvas')
+  /** The image drawn, as 64×36 grey levels. */
+  const image = (): Promise<number[]> =>
+    canvas.evaluate((c) => {
+      const small = new OffscreenCanvas(64, 36)
+      const ctx = small.getContext('2d')!
+      ctx.drawImage(c as HTMLCanvasElement, 0, 0, 64, 36)
+      const { data } = ctx.getImageData(0, 0, 64, 36)
+      return Array.from({ length: 64 * 36 }, (_, k) => (data[k * 4] + data[k * 4 + 1] + data[k * 4 + 2]) / 3)
+    })
+  const gap = (a: number[], b: number[]): number => a.reduce((sum, v, k) => sum + Math.abs(v - b[k]), 0) / a.length
+  /** Waits until two readings in a row are the same. */
+  const still = async (): Promise<number[]> => {
+    let last: number[] = []
+    await expect(async () => {
+      const now = await image()
+      const same = last.length > 0 && gap(now, last) < 0.01
+      last = now
+      expect(same).toBe(true)
+    }).toPass({ timeout: 10_000 })
+    return last
+  }
+  const auto = await still()
+  await shoot('auto')
+  const box = (await layer.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 60, y + 10, { steps: 6 })
+  await page.mouse.up()
+  await expect(parts.first()).toContainText('Mon plan, fixe')
+  const own = gap(await still(), auto)
+  expect(own).toBeGreaterThan(2)
+  await page.mouse.wheel(0, -300)
+  await panel().getByRole('button', { name: 'Cadrer la fin' }).click()
+  await expect(page.getByLabel(/^Cadrage de .*, fin$/)).toBeVisible()
+  await page.mouse.move(x, y)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(x - 80, y, { steps: 6 })
+  await page.mouse.up({ button: 'right' })
+  await expect(parts.first()).toContainText('Mon plan, début → fin')
+  await still()
+  await shoot('fin')
+  // The drag, the wheel, the end: three undo steps.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
+  await expect(parts.first()).toContainText('Auto')
+  await parts.first().click()
+  // The moving lights and the crowd may differ by a hair; the framing is the first one again.
+  await expect.poll(async () => gap(await image(), auto)).toBeLessThan(own / 10)
+  await panel().getByLabel('Caméra').selectOption('face')
+  await page.locator('.tb-play').waitFor()
+})
+
 test('« Annuler » stops an export of the whole song and leaves no file', async () => {
   test.setTimeout(120_000)
   await tab('Rendu').click()
