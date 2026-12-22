@@ -10,7 +10,13 @@ import {
   type ClipboardKeyframe,
   type TimelineClipboard
 } from '@core/project/timelineClipboard'
-import { copyPart, pastePart, sectionTarget, type PartTarget } from '@core/project/partLighting'
+import {
+  copyPart,
+  pastePart,
+  sectionTarget,
+  targetAt,
+  type PartTarget
+} from '@core/project/partLighting'
 import type { ProjectStore } from '../../store/projectStore'
 import type { SelectionItem, UiStore } from '../../store/uiStore'
 
@@ -212,12 +218,7 @@ export function pasteClipboard(
     const isSource =
       clipboard.projectId === p.id && section && Math.abs(section.start - start) < EPS
     if (section && !isSource) return pasteOnSection(project, ui, section.id)
-    const from = Math.max(0, at)
-    return replaceLighting(project, ui, {
-      start: from,
-      end: from + length,
-      intensityEnd: from + length
-    })
+    return replaceLighting(project, ui, targetAt(p, Math.max(0, at), length))
   }
   const own = inPlace(project)
   const usual = targetsFor(p, findTargets(p, clipboard))

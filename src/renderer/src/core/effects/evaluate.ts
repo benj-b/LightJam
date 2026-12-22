@@ -25,7 +25,7 @@ function lerp(a: ParamValue, b: ParamValue, u: number): ParamValue {
   return a
 }
 
-/** Keyframe value at `beat`; undefined before the first keyframe (or without keyframes). */
+/** Keyframe value at `beat`; undefined before the first keyframe, after an end one, or without any. */
 export function keyframeValue(keyframes: Keyframe[], beat: Beat): ParamValue | undefined {
   let prev: Keyframe | undefined
   let next: Keyframe | undefined
@@ -34,7 +34,7 @@ export function keyframeValue(keyframes: Keyframe[], beat: Beat): ParamValue | u
       if (!prev || k.beat >= prev.beat) prev = k
     } else if (!next || k.beat < next.beat) next = k
   }
-  if (!prev) return undefined
+  if (!prev || prev.curve === 'end') return undefined
   if (!next || prev.curve === 'step') return prev.value
   const u = (beat - prev.beat) / (next.beat - prev.beat)
   return lerp(prev.value, next.value, prev.curve === 'ease' ? ease(u) : u)

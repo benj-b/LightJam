@@ -13,7 +13,8 @@ const PAD = 4
 const CURVE_LABELS: [Keyframe['curve'], string][] = [
   ['linear', 'Linéaire'],
   ['step', 'Palier'],
-  ['ease', 'Adouci']
+  ['ease', 'Adouci'],
+  ['end', 'Fin de la courbe']
 ]
 
 function isRGB(v: ParamValue): v is RGB {
@@ -47,14 +48,23 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
     .map((k) => (preview?.id === k.id ? { ...k, beat: preview.beat, value: preview.value } : k))
     .sort((a, b) => a.beat - b.beat)
 
-  // Curve: nothing before the first keyframe (the lane does not respond there), held after the last.
+  // Curve: nothing before the first keyframe nor after an end one (the lane does not respond
+  // there), held after the last.
   let d = ''
   if (range) {
-    const pts: string[] = []
+    let pts: string[] = []
+    const draw = (): void => {
+      if (pts.length > 1) d += `M${pts.join('L')}`
+      pts = []
+    }
     shown.forEach((k, i) => {
       const x = beatToX(k.beat, view)
       const y = valueToY(k.value)
       pts.push(`${x.toFixed(1)} ${y.toFixed(1)}`)
+      if (k.curve === 'end') {
+        draw()
+        return
+      }
       const next = shown[i + 1]
       if (!next) return
       const nx = beatToX(next.beat, view)
@@ -69,10 +79,11 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
       }
     })
     const last = shown[shown.length - 1]
-    pts.push(
-      `${Math.max(width, beatToX(last.beat, view)).toFixed(1)} ${valueToY(last.value).toFixed(1)}`
-    )
-    d = `M${pts.join('L')}`
+    if (last.curve !== 'end')
+      pts.push(
+        `${Math.max(width, beatToX(last.beat, view)).toFixed(1)} ${valueToY(last.value).toFixed(1)}`
+      )
+    draw()
   }
 
   /** Shift+click: the points from the last one chosen on this lane to `k`. */

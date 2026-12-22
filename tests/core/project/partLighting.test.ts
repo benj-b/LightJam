@@ -155,4 +155,94 @@ describe('the lighting of a whole part', () => {
     for (const part of [{ start: 0, length: 0 }, { start: 0, length: 1e-9 }, { start: -4, length: 16 }, { start: 0 }, 'x', { start: 0, length: 1e12 }])
       expect(parseClipboard(JSON.stringify({ ...raw, part }))).toBeNull()
   })
+
+  describe('hand-drawn curves and mixed groups', () => {
+    const FOUR: Part[] = [['couplet', 16], ['couplet', 16], ['couplet', 16], ['couplet', 16]]
+    const k = (beat: Beat, value: number, curve: Keyframe['curve'] = 'linear'): Keyframe => ({ id: `k${beat}`, beat, value, curve })
+    const level = (id: string, start: Beat, length: Beat, v: number): Lane['clips'][number] => ({ id, effectId: 'niveau', start, length, params: { level: v } })
+    /** Four sections; each target has one intensity lane. */
+    const lit = (parts: Part[], tracks: [target: { kind: 'group' | 'fixture'; id: string }, clips: Lane['clips'], keyframes: Keyframe[]][], base?: Project): Project => {
+      const p = structuredClone(base ?? show(parts))
+      p.program.tracks = tracks.map(([target, clips, keyframes], i) => ({ id: `t${i}`, target, expanded: false, lanes: [{ param: 'intensity', clips, keyframes }] }))
+      return p
+    }
+    const base = show(FOUR)
+    const G = { kind: 'group' as const, id: base.groups[0].id }
+    const [x] = base.groups[0].fixtureIds
+    const X = { kind: 'fixture' as const, id: x }
+    const at = (p: Project, beat: Beat, id = x): number => evaluateFixtureState(p, id, beat).intensity
+    const expectMoved = (p: Project, after: Project, from: Beat, to: Beat, length: Beat): void => {
+      for (let t = 0.01; t < length; t += 0.61) expect(Math.abs(at(after, to + t) - at(p, from + t)), `in, ${t}`).toBeLessThan(0.015)
+      for (let t = 0.01; t < 64; t += 0.61) if (t < to || t >= to + length) expect(Math.abs(at(after, t) - at(p, t)), `out, ${t}`).toBeLessThan(0.015)
+    }
+
+    it('a curve that has ended holds its value, before the part and inside it', () => {
+      const p = lit(FOUR, [[G, [], [k(0, 0), k(8, 1)]]], base)
+      expectMoved(p, transfer(p, 's0', p, 's2'), 0, 32, 16)
+    })
+
+    it('repeated: it holds in each copy', () => {
+      const p = lit(FOUR, [[G, [], [k(0, 0), k(2, 1)]]], base)
+      p.song!.sections = p.song!.sections.slice(0, 2).map((s, i) => ({ ...s, start: i * 8, end: i ? 40 : 8 }))
+      const after = transfer(p, 's0', p, 's1')
+      for (const t of [2.5, 5, 7.9]) for (const n of [0, 1, 2, 3]) expect(at(after, 8 + n * 8 + t)).toBeCloseTo(1, 5)
+    })
+
+    it('a curve pasted on a lane without any stops with the part', () => {
+      const from = lit(FOUR, [[G, [], [k(0, 0.8)]]], base)
+      const to = lit(FOUR, [[G, [level('a', 0, 4, 0.5), level('b', 40, 4, 0.5)], []]], base)
+      const after = transfer(from, 's0', to, 's1')
+      for (const t of [6, 15.9, 32, 38, 50, 63]) expect(at(after, t), `${t}`).toBe(at(to, t))
+      for (const t of [16, 25, 31.9]) expect(at(after, t), `${t}`).toBeCloseTo(0.8)
+    })
+
+    it('a solo curve does not cover the group outside the part', () => {
+      const p = lit(FOUR, [[G, [level('a', 0, 64, 0.2)], []], [X, [], [k(32, 0.7), k(47, 0.9)]]], base)
+      expectMoved(p, transfer(p, 's2', p, 's0'), 32, 0, 16)
+    })
+
+    it('an earlier curve does not show through a dark part', () => {
+      const p = lit(FOUR, [[G, [level('a', 32, 8, 0.6)], [k(0, 0), k(8, 1)]]], base)
+      p.program.tracks[0].lanes[0].keyframes.push(k(20, 0.5, 'end'))
+      const lights = lit(FOUR, [[G, [], [k(0, 0), k(8, 1)]]], base)
+      const after = transfer(p, 's2', lights, 's1')
+      expect([17, 23, 25, 31].map((t) => at(after, t))).toEqual([0.6, 0.6, 0, 0])
+      expect(at(after, 33)).toBe(1)
+    })
+
+    it('a soft curve cut in the middle keeps its shape on both sides', () => {
+      const p = lit(FOUR, [[G, [], [k(0, 0, 'ease'), k(48, 1)]]], base)
+      expectMoved(p, transfer(p, 's1', p, 's2'), 16, 32, 16)
+    })
+
+    it('a group mixing confetti and lights: copying changes nothing, pasting cuts blocks at the bounds', () => {
+      const mixed = structuredClone(base)
+      mixed.groups[0].fixtureIds = [x, mixed.fixtures.find((f) => f.typeId === 'confettis')!.id]
+      const p = lit(FOUR, [[G, [level('a', 4, 40, 0.8)], []]], mixed)
+      const before = structuredClone(p)
+      copyPart(p, 's0')
+      expect(p).toEqual(before)
+      expectMoved(p, transfer(p, 's1', p, 's0'), 16, 0, 16)
+      expectMoved(p, transfer(p, 's3', p, 's1'), 48, 16, 16)
+    })
+
+    it('a group whose lights all get a copied lighting loses its own there; not one with other lights', () => {
+      const [, , ...others] = base.fixtures.filter((f) => f.id !== x && !base.groups[0].fixtureIds.includes(f.id))
+      const two = structuredClone(base)
+      two.groups.push({ ...two.groups[0], id: 'H', name: 'H', fixtureIds: [x] }, { ...two.groups[0], id: 'I', name: 'I', fixtureIds: [others[0].id] })
+      const from = lit(FOUR, [[G, [level('a', 0, 16, 0.2)], []]], base)
+      const to = lit(FOUR, [[G, [], []], [{ kind: 'group', id: 'H' }, [level('h', 0, 64, 1)], []], [{ kind: 'group', id: 'I' }, [level('i', 0, 64, 1)], []]], two)
+      const after = transfer(from, 's0', to, 's1')
+      expect([8, 24, 40].map((t) => at(after, t))).toEqual([1, 0.2, 1])
+      expect(at(after, 24, others[0].id)).toBe(at(to, 24, others[0].id))
+    })
+  })
+
+  it('items outside the copied part are damage', () => {
+    const p = show([['couplet', 16], ['couplet', 16]])
+    const raw = JSON.parse(clipboardText(copyPart(p, 's1')))
+    expect(parseClipboard(JSON.stringify(raw))).not.toBeNull()
+    raw.clips[0].clip.start = 2
+    expect(parseClipboard(JSON.stringify(raw))).toBeNull()
+  })
 })

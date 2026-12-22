@@ -29,7 +29,9 @@ Refaire ailleurs ce qu'on a déjà réglé : une courbe dessinée à la main, ou
 - **Coller remplace** l'éclairage de la section d'arrivée, une seule annulation remet tout. Partie plus courte : répétée jusqu'au bout. Plus longue : coupée.
 - Ctrl+V sans autre section choisie : à la tête de lecture, pour la durée copiée.
 - Le noir d'un temps avant la section suivante appartient à celle-ci : il n'est ni copié, ni effacé.
-- Dans un autre projet, les projecteurs sans équivalent dans le projet d'origine gardent leur éclairage.
+- Dans un autre projet, les projecteurs sans équivalent dans le projet d'origine gardent leur éclairage. Un groupe dont tous les projecteurs reçoivent la copie perd le sien à cet endroit ; un groupe qui en a d'autres le garde.
+- **Une courbe peut s'arrêter** : nouveau type de point « Fin de la courbe » (clic droit sur un point). Après lui la piste ne répond plus, jusqu'au point suivant. La copie s'en sert pour que la courbe collée ne déborde pas de la partie.
+- Collée à la tête de lecture, la copie s'arrête à la fin du morceau.
 
 ## Approches
 1. **Presse-papiers de Windows, relu au retour dans la fenêtre (choisi)** : simple, les menus savent tout de suite s'il y a de quoi coller.

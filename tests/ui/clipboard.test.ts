@@ -559,6 +559,19 @@ describe('the lighting of a whole section', () => {
     expect(copySelection(st, ui)).toBe(false)
   })
 
+  it('Ctrl+V at the playhead: stops at the end of the song, keeps the blackout of the next section', () => {
+    const { st, ui, a } = parts()
+    copySectionLighting(st, ui, section(st, 0))
+    ui.getState().clearSelection()
+    pasteClipboard(st, ui, 40)
+    expect(levels(st, a).at(-1)).toEqual([40, 8, 0.1])
+    const p = structuredClone(st.getState().project)
+    p.song!.sections[2].kind = 'silence'
+    st.getState().loadFrom(p, null, null)
+    pasteClipboard(st, ui, 16)
+    expect(levels(st, a)[1]).toEqual([16, 15, 0.1])
+  })
+
   it('never goes on a single lane, and blocks never go on a section', () => {
     const { st, ui, a } = parts()
     copySectionLighting(st, ui, section(st, 0))

@@ -294,6 +294,17 @@ describe('Timeline', () => {
     expect(kfs[1].curve).toBe('linear')
   })
 
+  it('an end point: the curve is not drawn after it', () => {
+    render(<Timeline />)
+    const last = (): number => Math.max(...el('.tl-kf-curve').getAttribute('d')!.split(/[ML]/).filter(Boolean).map((p) => Number(p.split(' ')[0])))
+    act(() => projectStore.getState().addKeyframe('T1', 'intensity', { id: 'K9', beat: 24, value: 1, curve: 'linear' }))
+    const held = last()
+    fireEvent.contextMenu(el('[data-keyframe-id="K9"]'), { clientX: 580, clientY: 10 })
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Fin de la courbe' }))
+    expect(last()).toBeLessThan(held)
+    expect(last()).toBeCloseTo(24 * 24, 0)
+  })
+
   it('right-click on a keyframe changes its curve', () => {
     render(<Timeline />)
     fireEvent.contextMenu(el('[data-keyframe-id="K1"]'), { clientX: 480, clientY: 10 })

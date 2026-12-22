@@ -12,7 +12,7 @@ import type {
 import { newId } from '../model/ids'
 import { carve } from '../autoprog/generate'
 import { drivesConfetti, inside, sectionWriteRange } from '../autoprog/generateSection'
-import { keyframeValue } from '../effects/evaluate'
+import { joinCurves, sliceCurve } from '../effects/curve'
 import {
   copiedParams,
   describeTrack,
@@ -22,8 +22,6 @@ import {
 } from './timelineClipboard'
 
 const EPS = 1e-6
-/** A curve cut at a bound gets a point this long before it, so that it does not reach past it. */
-const MARGIN: Beat = 1 / 16
 
 interface Range {
   start: Beat
@@ -32,6 +30,16 @@ interface Range {
 /** Where a part is pasted. The blackout beat before the next section is that section's. */
 export interface PartTarget extends Range {
   intensityEnd: Beat
+}
+
+/** From `start`, as long as the copied part, up to the end of the song. */
+export function targetAt(project: Project, start: Beat, length: Beat): PartTarget {
+  const sections = project.song?.sections ?? []
+  const songEnd = Math.max(0, ...sections.map((s) => s.end))
+  const end = songEnd > start + EPS ? Math.min(start + length, songEnd) : start + length
+  const last = sections.find((s) => Math.abs(s.end - end) < EPS)
+  const intensityEnd = last ? sectionWriteRange(project, last.id).intensity.end : end
+  return { start, end, intensityEnd: Math.max(start, intensityEnd) }
 }
 
 export function sectionTarget(project: Project, sectionId: Id): PartTarget {
@@ -47,35 +55,13 @@ const rangeOf = ({ start, end, intensityEnd }: PartTarget, param: ParamId): Rang
 const within = (beat: Beat, { start, end }: Range): boolean =>
   beat >= start - EPS && beat < end - EPS
 
-/** Pieces of `clips` in the range. A confetti shot fires at its start only: whole, or not at all. */
-const clipsIn = (clips: Clip[], range: Range, confetti: boolean): Clip[] =>
-  confetti ? clips.filter((c) => within(c.start, range)) : inside(clips, range)
+/** A confetti shot fires at the start of its block only: whole, or not at all. */
+const isShot = (project: Project, track: Track, param: ParamId): boolean =>
+  param === 'tir' && drivesConfetti(project, track)
 
-/** A point keeping the curve's value at `beat`. */
-function pointAt(curve: Keyframe[], beat: Beat, shape: Keyframe['curve']): Keyframe[] {
-  const value = keyframeValue(curve, beat)
-  return value === undefined
-    ? []
-    : [{ id: newId(), beat, value: structuredClone(value), curve: shape }]
-}
-
-/** The part of a curve before `end`, which still reaches its value there when it goes on after. */
-function curveBefore(curve: Keyframe[], end: Beat): Keyframe[] {
-  const before = curve.filter((k) => k.beat < end - EPS)
-  const last = before.at(-1)
-  if (!last || before.length === curve.length || last.curve === 'step') return before
-  return last.beat < end - MARGIN - EPS
-    ? [...before, ...pointAt(curve, end - MARGIN, 'step')]
-    : before
-}
-
-/** The part of a curve from `start` on, which begins at its value there. */
-function curveFrom(curve: Keyframe[], start: Beat): Keyframe[] {
-  const after = curve.filter((k) => k.beat >= start - EPS)
-  const last = curve.findLast((k) => k.beat < start - EPS)
-  if (!last || (after[0] && after[0].beat < start + EPS)) return after
-  return [...pointAt(curve, start, last.curve), ...after]
-}
+/** Copies of the pieces of `clips` in the range. */
+const clipsIn = (clips: Clip[], range: Range, shot: boolean): Clip[] =>
+  shot ? structuredClone(clips.filter((c) => within(c.start, range))) : inside(clips, range)
 
 /** What lights section `sectionId`: the pieces of blocks and curves in it, on every track. */
 export function copyPart(project: Project, sectionId: Id): TimelineClipboard {
@@ -89,20 +75,28 @@ export function copyPart(project: Project, sectionId: Id): TimelineClipboard {
     part: { start, length: end - start }
   }
   for (const track of project.program.tracks) {
-    const confetti = drivesConfetti(project, track)
     for (const { param, clips, keyframes } of track.lanes) {
-      const range = rangeOf(target, param)
-      for (const clip of clipsIn(clips, range, confetti)) {
+      const shot = isShot(project, track, param)
+      for (const clip of clipsIn(clips, rangeOf(target, param), shot)) {
         // Without the blackout before the next section, which is not part of this one.
         const cut = param === 'intensity' && clip.start + clip.length > intensityEnd - EPS
         if (cut) clip.length = end - clip.start
-        clipboard.clips.push({ trackId: track.id, param, clip: structuredClone(clip) })
+        clipboard.clips.push({ trackId: track.id, param, clip })
       }
-      for (const keyframe of curveFrom(curveBefore(keyframes, range.end), start))
-        clipboard.keyframes.push({ trackId: track.id, param, keyframe: structuredClone(keyframe) })
+      for (const keyframe of sliceCurve(keyframes, start, end))
+        clipboard.keyframes.push({ trackId: track.id, param, keyframe })
     }
   }
   return clipboard
+}
+
+/** Puts `curve` in the range, in place of what the lane had there. */
+function putCurve(lane: Lane, { start, end }: Range, curve: Keyframe[]): void {
+  lane.keyframes = joinCurves(
+    sliceCurve(lane.keyframes, -Infinity, start),
+    curve,
+    sliceCurve(lane.keyframes, end, Infinity)
+  )
 }
 
 /**
@@ -119,21 +113,20 @@ export function pastePart(
   const found = findTargets(project, clipboard)
   if (!part || found.size === 0) return { program: null, pasted: 0 }
 
-  // The lights of the copied tracks, alone or in their group.
+  // The lights of the copied tracks, alone or in their group, and the groups made only of them.
   const lit = new Set([...found.values()].flat().map((t) => t.id))
   for (const g of project.groups) if (lit.has(g.id)) g.fixtureIds.forEach((id) => lit.add(id))
+  for (const g of project.groups)
+    if (g.fixtureIds.length > 0 && g.fixtureIds.every((id) => lit.has(id))) lit.add(g.id)
   const program = structuredClone(project.program)
   for (const track of program.tracks) {
     if (!lit.has(track.target.id)) continue
-    const confetti = drivesConfetti(project, track)
     for (const lane of track.lanes) {
       const range = rangeOf(to, lane.param)
-      if (confetti) lane.clips = lane.clips.filter((c) => !within(c.start, range))
+      if (isShot(project, track, lane.param))
+        lane.clips = lane.clips.filter((c) => !within(c.start, range))
       else carve(lane, range.start, range.end)
-      lane.keyframes = [
-        ...curveBefore(lane.keyframes, range.start),
-        ...curveFrom(lane.keyframes, range.end)
-      ]
+      putCurve(lane, range, [])
     }
   }
 
@@ -160,7 +153,7 @@ export function pastePart(
     for (const target of targets) {
       const { track, lane } = laneOf(target, param)
       const copies = shifts.map((shift) => ({ ...clip, start: clip.start + shift }))
-      for (const c of clipsIn(copies, rangeOf(to, param), drivesConfetti(project, track))) {
+      for (const c of clipsIn(copies, rangeOf(to, param), isShot(project, track, param))) {
         lane.clips.push({ ...c, id: newId(), params: structuredClone(copiedParams(c)) })
       }
     }
@@ -175,17 +168,16 @@ export function pastePart(
     const targets = place(trackId, param)
     if (targets.length > 0) pasted += points.length
     const range = rangeOf(to, param)
-    const curve = shifts.flatMap((shift) =>
+    const copies = shifts.map((shift) =>
       points.map(({ keyframe }) => ({ ...keyframe, beat: keyframe.beat + shift }))
     )
-    for (const target of targets) {
-      const { lane } = laneOf(target, param)
-      const copies = curveBefore(curve, range.end).map((k) => ({
-        ...structuredClone(k),
-        id: newId()
-      }))
-      lane.keyframes = [...lane.keyframes, ...copies].sort((a, b) => a.beat - b.beat)
-    }
+    const curve = sliceCurve(joinCurves(...copies), range.start, range.end)
+    for (const target of targets)
+      putCurve(
+        laneOf(target, param).lane,
+        range,
+        curve.map((k) => ({ ...structuredClone(k), id: newId() }))
+      )
   }
   return { program, pasted }
 }

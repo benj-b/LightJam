@@ -53,6 +53,7 @@ type Target = Track['target']
 
 const FORMAT = 'lightjam-timeline'
 const VERSION = 1
+const EPS = 1e-6
 /** Beats: longer than any song. */
 const MAX_PART = 100_000
 
@@ -65,7 +66,7 @@ const PARAMS: readonly ParamId[] = [
   'strobe',
   'tir'
 ]
-const CURVES: readonly Keyframe['curve'][] = ['linear', 'step', 'ease']
+const CURVES: readonly Keyframe['curve'][] = ['linear', 'step', 'ease', 'end']
 
 /** The lights of a target: the fixture itself, or those of the group. */
 function fixturesOf(project: Project, target: Target): Fixture[] {
@@ -298,5 +299,9 @@ export function parseClipboard(text: string): TimelineClipboard | null {
   const { part } = raw
   if (!isRaw(part) || !isBeat(part.start) || !isNumber(part.length)) return null
   if (part.length < 1 || part.length > MAX_PART) return null
+  const from = part.start - EPS
+  const to = part.start + part.length + EPS
+  if (clips.some(({ clip: c }) => c.start < from || c.start > to)) return null
+  if (keyframes.some(({ keyframe: k }) => k.beat < from || k.beat > to)) return null
   return { ...board, part: { start: part.start, length: part.length } }
 }

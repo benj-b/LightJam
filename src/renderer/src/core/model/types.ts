@@ -40,7 +40,8 @@ export interface BeatGrid { beatTimes: number[]; meters: MeterChange[]; tempoMar
 export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur'; genre: GenreId; mainColor: RGB; mainColorCustom: boolean; programSeed: number; baseBpm: number; autoExcluded?: AutoEffectId[] }   // autoExcluded : effets refusés à l'éclairage automatique, absent = aucun
 export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe' | 'tir'
 export type ParamValue = number | RGB | PanTilt
-export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' }
+/** `curve`: how the value goes to the next point. 'end': the lane stops responding, until the next point. */
+export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' | 'end' }
 export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage' | 'tir' | 'descente' | 'vague' | 'scintillement' | 'pair-impair' | 'respiration' | 'arc-en-ciel' | 'chenillard-couleurs' | 'alternance-couleurs' | 'huit' | 'ballyhoo' | 'eventail' | 'vague-tilt'
 /** What the user may refuse to the automatic lighting: effects, and kinds of special effects. */
 export type AutoEffectId =
