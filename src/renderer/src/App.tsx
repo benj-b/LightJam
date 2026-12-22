@@ -28,7 +28,7 @@ import {
   type OpenResult
 } from './ui/fileActions'
 import { isEditableTarget, isModalOpen } from './ui/timeline/actions'
-import { copySelectedClips, duplicateSelectedClips, pasteClips } from './ui/timeline/clipboard'
+import { copySelection, duplicateSelection, pasteClipboard } from './ui/timeline/clipboard'
 import { ConfirmDialog } from './ui/panels/fields'
 import { StageHost } from './ui/tabs/StageSlot'
 import { SceneTab } from './ui/tabs/SceneTab'
@@ -49,6 +49,7 @@ function App(): React.JSX.Element {
   const venue = useProjectStore((s) => s.project.stage.venue)
   const [analyzing, setAnalyzing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const notice = useUiStore((s) => s.notice)
   const [usedFallback, setUsedFallback] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
   const [song, setSong] = useState<PendingSong | null>(null)
@@ -206,7 +207,7 @@ function App(): React.JSX.Element {
     await handleImportClick()
   }
 
-  // File, history and clip clipboard shortcuts (ignored while typing, while a modal is open and
+  // File, history and timeline clipboard shortcuts (ignored while typing, while a modal is open and
   // during a video export).
   // The only handler for them: they work on every tab, with or without a song.
   const shortcuts = useRef({ handleNew, handleOpen })
@@ -236,15 +237,15 @@ function App(): React.JSX.Element {
         e.preventDefault()
         void shortcuts.current.handleNew()
       } else if (key === 'c' && !e.shiftKey) {
-        if (copySelectedClips(projectStore, uiStore)) e.preventDefault()
+        if (copySelection(projectStore, uiStore)) e.preventDefault()
       } else if (key === 'v' && !e.shiftKey) {
         // At the snapped playhead (the playhead itself without a song).
         const { playheadBeat, snap } = uiStore.getState()
         const grid = history.project.song?.grid
         const at = grid ? snapBeat(grid, playheadBeat, snap) : playheadBeat
-        if (pasteClips(projectStore, uiStore, at)) e.preventDefault()
+        if (pasteClipboard(projectStore, uiStore, at)) e.preventDefault()
       } else if (key === 'd' && !e.shiftKey) {
-        if (duplicateSelectedClips(projectStore, uiStore)) e.preventDefault()
+        if (duplicateSelection(projectStore, uiStore)) e.preventDefault()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -308,9 +309,9 @@ function App(): React.JSX.Element {
         onSaveAs={() => void saveProjectAs(setError)}
         onImport={() => void handleImportClick()}
       />
-      {(analyzing || usedFallback || error) && (
+      {(analyzing || usedFallback || error || notice) && (
         <div className="app-status">
-          <AnalysisStatus analyzing={analyzing} usedFallback={usedFallback} error={error} />
+          <AnalysisStatus analyzing={analyzing} usedFallback={usedFallback} error={error} notice={notice} />
           {!analyzing && (
             <button
               type="button"
@@ -320,6 +321,7 @@ function App(): React.JSX.Element {
               onClick={() => {
                 setError(null)
                 setUsedFallback(false)
+                uiStore.getState().setNotice(null)
               }}
             >
               ×

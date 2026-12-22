@@ -142,7 +142,7 @@ beforeEach(() => {
     snap: 'beat',
     timelineZoom: 24,
     audioStatus: 'none',
-    clipClipboard: []
+    timelineClipboard: null
   })
 })
 afterEach(() => {
@@ -362,15 +362,16 @@ describe('top bar', () => {
     fireEvent.click(tab('Studio'))
     act(() => {
       uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
-      uiStore.getState().setClipClipboard([
-        { trackId: 'T1', param: 'intensity', clip: { id: 'X', effectId: 'flash', start: 2, length: 1, params: {} } }
-      ])
+      uiStore.getState().setTimelineClipboard({
+        projectId: 'p', tracks: [], keyframes: [],
+        clips: [{ trackId: 'T1', param: 'intensity', clip: { id: 'X', effectId: 'flash', start: 2, length: 1, params: {} } }]
+      })
     })
     const input = document.querySelector('.studio-library input') as HTMLInputElement
     for (const key of ['c', 'v', 'd']) {
       expect(fireEvent.keyDown(input, { key, ctrlKey: true })).toBe(true)
     }
-    expect(uiStore.getState().clipClipboard.map((c) => c.clip.id)).toEqual(['X'])
+    expect(uiStore.getState().timelineClipboard!.clips.map((c) => c.clip.id)).toEqual(['X'])
     expect(projectStore.getState().project.program.tracks[0].lanes[0].clips).toHaveLength(1)
     expect(projectStore.getState().past).toHaveLength(0)
   })

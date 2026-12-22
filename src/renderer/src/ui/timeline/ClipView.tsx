@@ -3,7 +3,13 @@ import type { Clip, Id, ParamId, RGB } from '@core/model/types'
 import { EFFECTS } from '@core/effects/registry'
 import { clipRect, dragClip, type ClipDragMode } from './geometry'
 import { startDrag, useTimeline, type MenuEntry } from './context'
-import { copySelectedClips, duplicateClipAt, duplicateSelectedClips, pasteClips } from './clipboard'
+import {
+  copySelection,
+  duplicateClipAt,
+  duplicateSelection,
+  fitsLane,
+  pasteClipboard
+} from './clipboard'
 import { deleteSelection } from './actions'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
@@ -129,19 +135,18 @@ export function ClipView({
     // A clip already selected keeps the selection: copy and duplicate act on all of it.
     if (!selected) ui.select([{ kind: 'clip', id: clip.id }])
     openMenu(e, [
-      { label: 'Copier', onSelect: () => copySelectedClips(projectStore, uiStore) },
+      { label: 'Copier', onSelect: () => copySelection(projectStore, uiStore) },
       {
         label: 'Coller',
-        disabled: ui.clipClipboard.length === 0,
-        // Right after the clip; on its lane when every copied clip has its param.
+        disabled: ui.timelineClipboard === null,
+        // Right after the clip; on its lane when all that was copied fits there.
         onSelect: () => {
-          const board = uiStore.getState().clipClipboard
-          const fits = board.length > 0 && board.every((c) => c.param === param)
+          const fits = fitsLane(uiStore.getState().timelineClipboard, param)
           const end = clip.start + clip.length
-          pasteClips(projectStore, uiStore, end, fits ? { trackId, param } : undefined)
+          pasteClipboard(projectStore, uiStore, end, fits ? { trackId, param } : undefined)
         }
       },
-      { label: 'Dupliquer', onSelect: () => duplicateSelectedClips(projectStore, uiStore) },
+      { label: 'Dupliquer', onSelect: () => duplicateSelection(projectStore, uiStore) },
       'separator',
       ...colorEntries(clip, ui.colorClipboard),
       {

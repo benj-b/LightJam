@@ -3,6 +3,8 @@ import type { Keyframe, ParamId, ParamValue, RGB } from '@core/model/types'
 import { beatToX } from './geometry'
 import { startDrag, useTimeline } from './context'
 import { PARAM_RANGES } from './params'
+import { copySelection, duplicateSelection } from './clipboard'
+import { deleteSelection } from './actions'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 import { sameColor } from '../colorKeys'
@@ -13,6 +15,13 @@ const CURVE_LABELS: [Keyframe['curve'], string][] = [
   ['step', 'Palier'],
   ['ease', 'Adouci']
 ]
+
+export const SELECT_CURVE = 'Sélectionner toute la courbe'
+
+export function selectKeyframes(keyframes: Keyframe[], additive = false): void {
+  const items = keyframes.map((k) => ({ kind: 'keyframe' as const, id: k.id }))
+  uiStore.getState().select(items, additive)
+}
 
 function isRGB(v: ParamValue): v is RGB {
   return typeof v === 'object' && 'r' in v
@@ -73,11 +82,25 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
     d = `M${pts.join('L')}`
   }
 
+  /** Shift+click: the points from the last one chosen on this lane to `k`. */
+  const selectUpTo = (k: Keyframe): void => {
+    const last = uiStore
+      .getState()
+      .selection.findLast((s) => s.kind === 'keyframe' && keyframes.some((x) => x.id === s.id))
+    const from = keyframes.find((x) => x.id === last?.id) ?? k
+    const [a, b] = from.beat <= k.beat ? [from.beat, k.beat] : [k.beat, from.beat]
+    selectKeyframes(
+      keyframes.filter((x) => x.beat >= a && x.beat <= b),
+      true
+    )
+  }
+
   const onPointerDown = (e: React.PointerEvent, k: Keyframe): void => {
     if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
-    const additive = e.shiftKey || e.ctrlKey || e.metaKey
+    const additive = e.ctrlKey || e.metaKey
+    const upTo = e.shiftKey
     const at = (dx: number, dy: number): { beat: number; value: ParamValue } => {
       const beat = Math.max(0, snap(k.beat + dx / view.zoom))
       if (!range || typeof k.value !== 'number') return { beat, value: k.value }
@@ -89,13 +112,14 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
       end: (dx, dy, moved) => {
         setPreview(null)
         if (!moved) {
-          uiStore.getState().select([{ kind: 'keyframe', id: k.id }], additive)
+          if (upTo) selectUpTo(k)
+          else selectKeyframes([k], additive)
           return
         }
         const r = at(dx, dy)
         if (r.beat !== k.beat || r.value !== k.value)
           projectStore.getState().updateKeyframe(k.id, r)
-        uiStore.getState().select([{ kind: 'keyframe', id: k.id }])
+        selectKeyframes([k])
       },
       cancel: () => setPreview(null)
     })
@@ -128,6 +152,8 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
               e.preventDefault()
               e.stopPropagation()
               const st = projectStore.getState()
+              // A point already selected keeps the selection: the menu acts on all of it.
+              if (!selected) selectKeyframes([k])
               const clipboard = uiStore.getState().colorClipboard
               const value = k.value
               // A colour keyframe: copy its colour, or paste one (one `updateKeyframe`).
@@ -149,6 +175,10 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
                   ]
                 : []
               openMenu(e, [
+                { label: 'Copier', onSelect: () => copySelection(projectStore, uiStore) },
+                { label: 'Dupliquer', onSelect: () => duplicateSelection(projectStore, uiStore) },
+                { label: SELECT_CURVE, onSelect: () => selectKeyframes(keyframes) },
+                'separator' as const,
                 ...CURVE_LABELS.map(([curve, label]) => ({
                   label,
                   checked: k.curve === curve,
@@ -158,7 +188,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
                 })),
                 ...colorItems,
                 'separator' as const,
-                { label: 'Supprimer', onSelect: () => st.removeKeyframe(k.id) }
+                { label: 'Supprimer', onSelect: () => deleteSelection(projectStore, uiStore) }
               ])
             }}
           />

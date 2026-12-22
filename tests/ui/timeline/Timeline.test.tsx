@@ -4,9 +4,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { Timeline } from '../../../src/renderer/src/ui/timeline/Timeline'
 import { projectStore } from '../../../src/renderer/src/store/projectStore'
 import { uiStore } from '../../../src/renderer/src/store/uiStore'
+import { copySelection } from '../../../src/renderer/src/ui/timeline/clipboard'
 import { getTransport } from '../../../src/renderer/src/audio/transport'
 import { createEmptyProject } from '@core/model/defaults'
 import { constantGrid } from '@core/time/beatGrid'
+import type { ClipboardClip, TimelineClipboard } from '@core/project/timelineClipboard'
 import type { Lane, Project } from '@core/model/types'
 
 function testProject(): Project {
@@ -38,6 +40,19 @@ function testProject(): Project {
   return p
 }
 
+/** A clipboard filled from track T1 of the open project. */
+function board(clips: ClipboardClip[]): TimelineClipboard {
+  return {
+    projectId: projectStore.getState().project.id,
+    tracks: [{ id: 'T1', target: { kind: 'group', id: 'G1' }, name: 'G', role: null, typeId: null }],
+    clips,
+    keyframes: []
+  }
+}
+
+const lane = (track: number, param: string): Lane =>
+    projectStore.getState().project.program.tracks[track].lanes.find((l) => l.param === param)!
+
 function clipOf(id: string) {
   return projectStore.getState().project.program.tracks[0].lanes
     .flatMap((l) => l.clips).find((c) => c.id === id)
@@ -53,7 +68,7 @@ beforeEach(() => {
   projectStore.getState().loadFrom(testProject(), null, null)
   uiStore.setState({
     selection: [], playheadBeat: 0, playing: false, loop: null, snap: 'beat', timelineZoom: 24, audioStatus: 'none',
-    clipClipboard: []
+    timelineClipboard: null
   })
 })
 afterEach(() => {
@@ -144,11 +159,11 @@ describe('Timeline', () => {
       .toEqual(['Copier', 'Coller', 'Dupliquer', '—', 'Supprimer'])
     expect((screen.getByRole('menuitem', { name: 'Coller' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copier' }))
-    expect(uiStore.getState().clipClipboard.map((c) => c.clip.id)).toEqual(['C1'])
+    expect(uiStore.getState().timelineClipboard!.clips.map((c) => c.clip.id)).toEqual(['C1'])
 
     // An empty spot of the lane: one entry, pasting on this lane at the snapped beat.
     fireEvent.contextMenu(el('[data-lane="T1:intensity"]'), { clientX: 24 * 20.4, clientY: 10 })
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Coller ici'])
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Coller ici', 'Sélectionner toute la courbe'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Coller ici' }))
     const clips = projectStore.getState().project.program.tracks[0].lanes[0].clips
     expect(clips.map((c) => c.start)).toEqual([4, 20])
@@ -164,7 +179,7 @@ describe('Timeline', () => {
 
   it('« Coller ici » is disabled for clips of another param', () => {
     uiStore.setState({
-      clipClipboard: [{ trackId: 'T1', param: 'color', clip: { id: 'X', effectId: 'couleur-fixe', start: 0, length: 1, params: {} } }]
+      timelineClipboard: board([{ trackId: 'T1', param: 'color', clip: { id: 'X', effectId: 'couleur-fixe', start: 0, length: 1, params: {} } }])
     })
     render(<Timeline />)
     fireEvent.contextMenu(el('[data-lane="T1:intensity"]'), { clientX: 24 * 20.4, clientY: 10 })
@@ -284,6 +299,80 @@ describe('Timeline', () => {
     fireEvent.contextMenu(el('[data-keyframe-id="K1"]'), { clientX: 480, clientY: 10 })
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Palier' }))
     expect(projectStore.getState().project.program.tracks[0].lanes[0].keyframes[0].curve).toBe('step')
+  })
+
+  /** Track T1, intensity: points K1 (20), K2 (22), K3 (24), K4 (26). */
+  const curve = (): void => {
+    for (const [i, beat] of [22, 24, 26].entries())
+      projectStore.getState().addKeyframe('T1', 'intensity', { id: `K${i + 2}`, beat, value: i / 4, curve: 'linear' })
+  }
+  const point = (id: string): Element => el(`[data-keyframe-id="${id}"]`)
+  const press = (id: string, keys: object = {}): void => {
+    fireEvent.pointerDown(point(id), { clientX: 0, clientY: 0, button: 0, pointerId: 1, ...keys })
+    fireEvent.pointerUp(point(id), { clientX: 0, clientY: 0, pointerId: 1, ...keys })
+  }
+  const chosen = (): string[] => uiStore.getState().selection.map((s) => s.id).sort()
+
+  it('Shift+click selects the points in between, Ctrl+click one more', () => {
+    curve()
+    render(<Timeline />)
+    press('K1')
+    press('K3', { shiftKey: true })
+    expect(chosen()).toEqual(['K1', 'K2', 'K3'])
+    press('K4')
+    press('K2', { ctrlKey: true })
+    expect(chosen()).toEqual(['K2', 'K4'])
+    // From the last one chosen, backwards too.
+    press('K1', { shiftKey: true })
+    expect(chosen()).toEqual(['K1', 'K2', 'K4'])
+    // With nothing chosen on this lane, only that point.
+    act(() => uiStore.getState().select([{ kind: 'clip', id: 'C1' }]))
+    press('K3', { shiftKey: true })
+    expect(chosen()).toEqual(['C1', 'K3'])
+  })
+
+  it('point menu: select the whole curve, copy, duplicate, delete the selection', () => {
+    curve()
+    render(<Timeline />)
+    const menu = (id: string, name: string): void => {
+      fireEvent.contextMenu(point(id), { clientX: 480, clientY: 10 })
+      fireEvent.click(screen.getByRole('menuitem', { name }))
+    }
+    menu('K2', 'Copier')
+    expect(uiStore.getState().timelineClipboard!.keyframes.map((k) => k.keyframe.id)).toEqual(['K2'])
+    menu('K2', 'Sélectionner toute la courbe')
+    expect(chosen()).toEqual(['K1', 'K2', 'K3', 'K4'])
+    menu('K3', 'Copier')
+    expect(uiStore.getState().timelineClipboard!.keyframes).toHaveLength(4)
+    menu('K3', 'Dupliquer')
+    const beats = (): number[] => lane(0, 'intensity').keyframes.map((k) => k.beat)
+    expect(beats()).toEqual([20, 22, 24, 26, 28, 30, 32, 34])
+    // The copies are selected: « Supprimer » on one of them removes them all, in one step.
+    const past = projectStore.getState().past.length
+    menu(uiStore.getState().selection[0].id, 'Supprimer')
+    expect(beats()).toEqual([20, 22, 24, 26])
+    expect(projectStore.getState().past).toHaveLength(past + 1)
+    menu('K4', 'Supprimer')
+    expect(beats()).toEqual([20, 22, 24])
+  })
+
+  it('lane menu: paste a curve here, select the whole curve', () => {
+    render(<Timeline />)
+    const empty = (param: string, x: number): void => {
+      fireEvent.contextMenu(el(`[data-lane="T1:${param}"]`), { clientX: x, clientY: 10 })
+    }
+    act(() => uiStore.getState().select([{ kind: 'keyframe', id: 'K1' }]))
+    act(() => void copySelection(projectStore, uiStore))
+    empty('color', 24 * 2)
+    expect((screen.getByRole('menuitem', { name: 'Coller ici' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('menuitem', { name: 'Sélectionner toute la courbe' })).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    empty('intensity', 24 * 2)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coller ici' }))
+    expect(lane(0, 'intensity').keyframes.map((k) => k.beat)).toEqual([2, 20])
+    empty('intensity', 24 * 2)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sélectionner toute la courbe' }))
+    expect(uiStore.getState().selection).toHaveLength(2)
   })
 
   it('drags a keyframe in time as one undo step', () => {
@@ -452,8 +541,6 @@ describe('Timeline', () => {
 })
 
 describe('Timeline: final review fixes', () => {
-  const lane = (track: number, param: string): Lane =>
-    projectStore.getState().project.program.tracks[track].lanes.find((l) => l.param === param)!
 
   it('« Supprimer » on a clip of a multi-selection deletes the whole selection, one undo step (I2)', () => {
     act(() => {
@@ -486,7 +573,7 @@ describe('Timeline: final review fixes', () => {
     const t2 = projectStore.getState().project.program.tracks[1].id
     act(() => projectStore.getState().addClip(t2, 'intensity', { id: 'D1', effectId: 'flash', start: 30, length: 2, params: {} }))
     uiStore.setState({
-      clipClipboard: [{ trackId: 'T1', param: 'intensity', clip: { id: 'C1', effectId: 'niveau', start: 4, length: 4, params: { level: 1 } } }]
+      timelineClipboard: board([{ trackId: 'T1', param: 'intensity', clip: { id: 'C1', effectId: 'niveau', start: 4, length: 4, params: { level: 1 } } }])
     })
     render(<Timeline />)
     fireEvent.contextMenu(el('[data-clip-id="D1"]'), { clientX: 24 * 31, clientY: 10 })
@@ -501,7 +588,7 @@ describe('Timeline: final review fixes', () => {
       id: 'P1', effectId: 'couleur-fixe', start: 0, length: 2, params: { color: { r: 1, g: 0, b: 0 } }
     }))
     uiStore.setState({
-      clipClipboard: [{ trackId: 'T1', param: 'color', clip: { id: 'P1', effectId: 'couleur-fixe', start: 0, length: 2, params: { color: { r: 1, g: 0, b: 0 } } } }]
+      timelineClipboard: board([{ trackId: 'T1', param: 'color', clip: { id: 'P1', effectId: 'couleur-fixe', start: 0, length: 2, params: { color: { r: 1, g: 0, b: 0 } } } }])
     })
     render(<Timeline />)
     fireEvent.contextMenu(el('[data-clip-id="C1"]'), { clientX: 24 * 5, clientY: 10 })
