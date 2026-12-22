@@ -1,11 +1,12 @@
 # Builds the Mac installer, which cannot be made on Windows, and tries it on both kinds of Mac.
-# Starts on a tag `mac-…` only, since Mac minutes are the dearest. Publishes nothing: the
+# Starts on a tag `mac-…` or by hand only, since Mac minutes are the dearest. Publishes nothing: the
 # installer is a file of the run, and a release is made from it by hand.
 name: Installateur Mac
 
 on:
   push:
     tags: ['mac-*']
+  workflow_dispatch:
 
 permissions:
   contents: read
