@@ -11,8 +11,11 @@ import { analyzeInWorker } from './audio/analyzeInWorker'
 import type { AnalysisResult } from '@core/analysis/analyzeSong'
 import { projectStore, useProjectStore } from './store/projectStore'
 import { blockedBy, uiStore, useUiStore } from './store/uiStore'
+import { setlistStore } from './store/setlistStore'
 import { bindTabToProject } from './store/tabSync'
 import { bindSystemClipboard, whenClipboardReady } from './store/systemClipboard'
+import { addSongs, confirmDiscardSetlist, newSetlist, openSetlist, saveSetlist } from './setlist/setlistActions'
+import { getSetlistRunner } from './setlist/setlistRunner'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
 import { KitProposal } from './ui/dialogs/KitProposal'
 import { TopBar } from './ui/TopBar'
@@ -36,6 +39,7 @@ import { SceneTab } from './ui/tabs/SceneTab'
 import { StudioTab } from './ui/tabs/StudioTab'
 import { ProgrammingTab } from './ui/tabs/ProgrammingTab'
 import { LiveTab } from './ui/tabs/LiveTab'
+import { SetlistTab } from './ui/tabs/SetlistTab'
 import { RenderTab } from './ui/tabs/RenderTab'
 
 interface Pending { analysis: AnalysisResult; audio: AudioFile }
@@ -62,13 +66,23 @@ function App(): React.JSX.Element {
   useEffect(() => bindTabToProject(projectStore, uiStore), [])
   useEffect(() => bindSystemClipboard(uiStore, window.api, window), [])
 
-  // Forward the dirty flag to the main process.
+  // Forward the dirty flag to the main process: the project's or the setlist's.
   useEffect(() => {
-    window.api.setDirty(projectStore.getState().dirty)
-    return projectStore.subscribe((s, prev) => {
-      if (s.dirty !== prev.dirty) window.api.setDirty(s.dirty)
-    })
+    const dirty = (): boolean => projectStore.getState().dirty || setlistStore.getState().dirty
+    let sent = dirty()
+    window.api.setDirty(sent)
+    const send = (): void => {
+      if (dirty() === sent) return
+      sent = !sent
+      window.api.setDirty(sent)
+    }
+    const offs = [projectStore.subscribe(send), setlistStore.subscribe(send)]
+    return () => offs.forEach((off) => off())
   }, [])
+
+  // The setlist waits: an imported song would take the place of one of its own.
+  const importing = analyzing || pending !== null || song !== null
+  useEffect(() => uiStore.getState().setImporting(importing), [importing])
 
   // Forward the export flag to the main process (it keeps the computer awake, and closing the
   // window asks first).
@@ -90,13 +104,16 @@ function App(): React.JSX.Element {
     })
   }, [])
 
-  // The main process intercepts the window close while the project is dirty.
+  // The main process intercepts the window close while the project or the setlist is dirty.
   const closing = useRef(false)
   useEffect(() => {
     return window.api.onCloseRequested(() => {
       if (closing.current) return
       closing.current = true
+      // The open project comes back before it is asked about, or saved.
+      if (uiStore.getState().setlist) getSetlistRunner().stop()
       void confirmDiscardChanges(setError)
+        .then((ok) => ok && confirmDiscardSetlist(setError))
         .then((ok) => {
           if (ok) window.api.confirmClose()
         })
@@ -157,6 +174,12 @@ function App(): React.JSX.Element {
       if (busy.current || isModalOpen() || blockedBy(uiStore.getState())) return
       const name = baseName(file.name).toLowerCase()
       if (name.endsWith('.show')) {
+        if (uiStore.getState().activeTab === 'setlist') {
+          const dropped = await window.api.openDroppedShow(file).catch(() => null)
+          if (dropped) await addSongs([dropped.path])
+          else setError('Impossible de lire le fichier')
+          return
+        }
         showOpenResult(await openDroppedProject(file, setError))
         return
       }
@@ -221,6 +244,15 @@ function App(): React.JSX.Element {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
       if (isEditableTarget(e.target) || isModalOpen() || blockedBy(uiStore.getState())) return
       const key = e.key.toLowerCase()
+      if (uiStore.getState().activeTab === 'setlist') {
+        // The project is not what is being edited here: neither saved, nor undone.
+        if (key === 's') void saveSetlist(e.shiftKey, setError)
+        else if (key === 'o' && !e.shiftKey) void openSetlist(setError)
+        else if (key === 'n' && !e.shiftKey) void newSetlist(setError)
+        else return
+        e.preventDefault()
+        return
+      }
       const history = projectStore.getState()
       if (key === 'z') {
         e.preventDefault()
@@ -339,6 +371,8 @@ function App(): React.JSX.Element {
           <ProgrammingTab />
         ) : tab === 'rendu' ? (
           <RenderTab />
+        ) : tab === 'setlist' ? (
+          <SetlistTab />
         ) : tab === 'live' ? (
           <LiveTab />
         ) : (

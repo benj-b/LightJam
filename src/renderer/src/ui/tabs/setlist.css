@@ -1,0 +1,156 @@
+/* The « Setlist » tab: the songs on the left, the show on the right. */
+.setlist-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+}
+.setlist-side {
+  border-right: 1px solid var(--pn-line);
+}
+.setlist-side p,
+.setlist-bar p {
+  margin: 0;
+}
+.setlist-side .pn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.setlist-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--pn-line);
+}
+.setlist-head .pn-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setlist-files {
+  display: flex;
+  gap: 6px;
+}
+.setlist-files .pn-button {
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.setlist-songs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setlist-song {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--pn-line);
+  border-radius: 4px;
+  background: var(--pn-panel);
+}
+.setlist-song[draggable='true'] {
+  cursor: grab;
+}
+.setlist-song[data-target='true']:hover {
+  border-color: var(--pn-accent);
+}
+.setlist-song[aria-current] {
+  border-color: var(--pn-accent);
+  background: var(--pn-panel-2);
+}
+.setlist-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.setlist-number {
+  min-width: 18px;
+  color: var(--pn-text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.setlist-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pn .setlist-act {
+  width: 22px;
+  padding: 2px 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+}
+.pn .setlist-act:not(:disabled):hover {
+  background: #2c3038;
+}
+.setlist-warn {
+  color: #ffb866;
+}
+.setlist-gap {
+  padding-top: 4px;
+  border-top: 1px dashed var(--pn-line);
+}
+.setlist-total {
+  padding: 8px 10px;
+  border-top: 1px solid var(--pn-line);
+}
+.setlist-show {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.setlist-stage {
+  flex: 1;
+}
+/* Falls in FADE_MS (setlistRunner.ts), lifts faster: the light comes with the first beat. */
+.setlist-curtain {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s linear;
+}
+.setlist-curtain[data-dark='true'] {
+  opacity: 1;
+  transition-duration: 0.8s;
+}
+.pn.setlist-bar {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--pn-line);
+}
+.setlist-bar .pn-button {
+  align-self: center;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.setlist-bar .setlist-start {
+  border-color: var(--pn-accent);
+}
+.setlist-now {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+}
+.setlist-now h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 24px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -23,7 +23,7 @@ export function wavBytes(samples: Float32Array, sampleRate: number): Buffer {
 }
 
 /** A 120 BPM, 32-bar click track as WAV bytes. */
-export function clickTrackWav(): Buffer {
-  const audio = clickTrack({ bpm: 120, bars: 32, sampleRate: 22050 })
+export function clickTrackWav(bars = 32): Buffer {
+  const audio = clickTrack({ bpm: 120, bars, sampleRate: 22050 })
   return wavBytes(audio.samples, audio.sampleRate)
 }
