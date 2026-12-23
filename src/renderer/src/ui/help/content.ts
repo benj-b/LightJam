@@ -96,6 +96,7 @@ export const HELP: HelpSection[] = [
           'Menu **Fichier** > **Importer un morceau…**, ou glisse le fichier audio sur la fenêtre.',
           "Attends la fin de l'analyse.",
           'Réponds aux questions : **Reprise** ou **Compo**, **Titre**, ambiance, **Genre**, **Couleur principale**.',
+          "Si plusieurs tempos sont proposés (par exemple 93 et 186 BPM), choisis celui que tu tapes du pied. LightJam coche déjà le plus probable.",
           "Clique sur **Générer l'éclairage**.",
           "S'il n'y a encore aucun projecteur, LightJam te propose un kit : **Utiliser ce kit** ou **Choisir un autre kit**."
         ],
