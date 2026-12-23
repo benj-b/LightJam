@@ -13,7 +13,6 @@ import type {
   MoodId,
   ParamId,
   Project,
-  RGB,
   SecondInstrument,
   Section,
   SectionKind,
@@ -47,7 +46,9 @@ import {
 } from './fields'
 import { AutoEffects } from './AutoEffects'
 import { formatNumber } from './format'
-import { INSTRUMENT_LABELS, MOUNT_LABELS, ROLE_LABELS } from './labels'
+import { INSTRUMENT_LABELS, LIGHT_ROLES, MOUNT_LABELS, ROLE_LABELS } from './labels'
+import { FixturesInspector } from './FixturesInspector'
+import { differ, duplicateFixtures } from './shared'
 import { MemberLookFields } from './MemberLookFields'
 import { COLOR_LABELS, isRGB, programColors } from '../colorKeys'
 import './panels.css'
@@ -77,15 +78,30 @@ function InspectorBody({
   project: Project
   selection: SelectionItem[]
 }): React.JSX.Element {
-  if (selection.length > 1) {
+  // What an undo or a deletion took away is no longer selected.
+  const fixtures = selection.flatMap((s) =>
+    s.kind === 'fixture' ? project.fixtures.filter((f) => f.id === s.id) : []
+  )
+  const clips = selection.flatMap((s) => (s.kind === 'clip' ? (findClip(project, s.id) ?? []) : []))
+  const others = selection.filter((s) => s.kind !== 'fixture' && s.kind !== 'clip')
+  const ids = selection.map((s) => s.id).join()
+  if (fixtures.length > 1 && clips.length + others.length === 0)
+    return <FixturesInspector key={ids} fixtures={fixtures} />
+  if (clips.length > 0 && fixtures.length + others.length === 0)
+    return <ClipsInspector key={ids} hits={clips} project={project} />
+  if (fixtures.length + clips.length + others.length > 1) {
     return (
       <>
         <h2 className="pn-title">Sélection</h2>
         <p className="pn-hint">{selection.length} éléments sélectionnés.</p>
+        <p className="pn-hint">
+          Pour les régler ensemble, choisis seulement des projecteurs, ou seulement des blocs
+          d&apos;effet.
+        </p>
       </>
     )
   }
-  const item = selection[0]
+  const item = others[0] ?? selection.find((s) => s.id === fixtures[0]?.id)
   if (item) {
     // `key`: fields being edited start fresh when the selection changes.
     switch (item.kind) {
@@ -102,20 +118,6 @@ function InspectorBody({
       case 'member': {
         const m = project.members.find((x) => x.id === item.id)
         if (m) return <MemberInspector key={m.id} member={m} />
-        break
-      }
-      case 'clip': {
-        const hit = findClip(project, item.id)
-        if (hit)
-          return (
-            <ClipInspector
-              key={hit.clip.id}
-              clip={hit.clip}
-              param={hit.param}
-              pyro={pyroKinds(project, hit.track)}
-              swatches={programColors(project)}
-            />
-          )
         break
       }
       case 'section': {
@@ -156,7 +158,13 @@ function InspectorBody({
   return <SongInspector song={project.song} />
 }
 
-function findClip(project: Project, id: string): { clip: Clip; param: ParamId; track: Track } | null {
+interface ClipHit {
+  clip: Clip
+  param: ParamId
+  track: Track
+}
+
+function findClip(project: Project, id: string): ClipHit | null {
   for (const t of project.program.tracks)
     for (const lane of t.lanes) {
       const clip = lane.clips.find((c) => c.id === id)
@@ -220,9 +228,6 @@ function PositionFields({
     </>
   )
 }
-
-/** Roles a light fixture can take (« Effet spécial » is for special effects only). */
-const LIGHT_ROLES = entries(ROLE_LABELS).filter(([role]) => role !== 'pyro')
 
 function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element {
   const update = (patch: Partial<Fixture>): void =>
@@ -307,6 +312,13 @@ function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element 
       <p className="pn-hint">Utilisé plus tard pour piloter les vrais appareils</p>
       <button
         type="button"
+        className="pn-button"
+        onClick={() => duplicateFixtures([fixture.id])}
+      >
+        Dupliquer l&apos;appareil
+      </button>
+      <button
+        type="button"
         className="pn-button pn-danger"
         onClick={() => {
           projectStore.getState().removeFixture(fixture.id)
@@ -347,6 +359,17 @@ function GroupInspector({
           ))}
         </ul>
       )}
+      <button
+        type="button"
+        className="pn-button"
+        disabled={names.length === 0}
+        title="Pour les régler, les déplacer ou les dupliquer ensemble"
+        onClick={() =>
+          uiStore.getState().select(group.fixtureIds.map((id) => ({ kind: 'fixture', id })))
+        }
+      >
+        Sélectionner ses appareils
+      </button>
       <button
         type="button"
         className="pn-button pn-danger"
@@ -524,49 +547,85 @@ const ENUMS: Record<string, { label: string; options: [string, string][] }> = {
 }
 
 /**
- * `pyro`: special-effect kinds driven by the clip's track (they choose the « Tir » settings).
- * `swatches`: the « Couleurs du morceau » offered under its colour fields.
+ * Settings of the selected clips. Several clips: the settings their effects have in common, each
+ * with the common value or « Différents »; a change goes to all of them, in one undo step.
  */
-function ClipInspector({
-  clip,
-  param,
-  pyro,
-  swatches
+function ClipsInspector({
+  hits,
+  project
 }: {
-  clip: Clip
-  param: ParamId
-  pyro: PyroKind[]
-  swatches: RGB[]
+  hits: ClipHit[]
+  project: Project
 }): React.JSX.Element {
-  const fx = Object.prototype.hasOwnProperty.call(EFFECTS, clip.effectId)
-    ? EFFECTS[clip.effectId]
-    : undefined
-  if (!fx) {
+  const clips = hits.map((h) => h.clip)
+  const single = clips.length === 1
+  if (clips.some((c) => !Object.prototype.hasOwnProperty.call(EFFECTS, c.effectId))) {
     return (
       <div className="pn-form">
         <h2 className="pn-title">Effet inconnu</h2>
-        <p className="pn-hint">Ce clip utilise un effet que cette version ne connaît pas.</p>
+        <p className="pn-hint">
+          {single ? 'Ce clip utilise' : 'Un de ces clips utilise'} un effet que cette version ne
+          connaît pas.
+        </p>
       </div>
     )
   }
-  // « Tir »: only the settings of the targeted kinds, the height within their range.
-  const tir = clip.effectId === 'tir' ? pyroClipSettings(pyro) : null
-  const keys = tir ? tir.keys.filter((k) => k in fx.defaults) : Object.keys(fx.defaults)
+  const effects = clips.map((c) => EFFECTS[c.effectId])
+  const [fx] = effects
+  const sameEffect = !differ(clips.map((c) => c.effectId))
+  const swatches = programColors(project)
+  // « Tir »: only the settings of the special effects its track drives, the height in their range.
+  const tir =
+    sameEffect && clips[0].effectId === 'tir'
+      ? pyroClipSettings([...new Set(hits.flatMap((h) => pyroKinds(project, h.track)))])
+      : null
+  const keys = (tir ? tir.keys : Object.keys(fx.defaults)).filter((k) =>
+    effects.every((e) => k in e.defaults && typeof e.defaults[k] === typeof fx.defaults[k])
+  )
+  const valuesOf = (key: string): Clip['params'][string][] =>
+    clips.map((c, i) => c.params[key] ?? effects[i].defaults[key])
   // « Troisième couleur » is only used with three colours.
   const visible = keys.filter(
-    (k) => !(k === 'color3' && (clip.params.nombre ?? fx.defaults.nombre) === '2')
+    (k) => !(k === 'color3' && valuesOf('nombre').every((nombre) => nombre === '2'))
   )
   const set = (key: string, value: Clip['params'][string]): void =>
-    projectStore.getState().updateClip(clip.id, { params: { ...clip.params, [key]: value } })
+    projectStore.getState().setClipsParam(
+      clips.map((c) => c.id),
+      key,
+      value
+    )
 
   return (
     <div className="pn-form">
-      <h2 className="pn-title">Effet : {fx.label}</h2>
-      <p className="pn-dim">Ligne : {PARAM_LABELS[param]}</p>
-      {keys.length === 0 && <p className="pn-hint">Cet effet n&apos;a pas de réglage.</p>}
+      <h2 className="pn-title">
+        {single
+          ? `Effet : ${fx.label}`
+          : sameEffect
+            ? `${clips.length} blocs : ${fx.label}`
+            : `${clips.length} blocs`}
+      </h2>
+      {!differ(hits.map((h) => h.param)) && (
+        <p className="pn-dim">Ligne : {PARAM_LABELS[hits[0].param]}</p>
+      )}
+      {!single && keys.length > 0 && (
+        <p className="pn-hint">
+          {sameEffect
+            ? "Ce que tu changes ici s'applique à tous."
+            : "Voici les réglages que ces effets ont en commun. Ce que tu changes ici s'applique à tous."}
+        </p>
+      )}
+      {keys.length === 0 && (
+        <p className="pn-hint">
+          {sameEffect
+            ? "Cet effet n'a pas de réglage."
+            : "Ces effets n'ont aucun réglage en commun."}
+        </p>
+      )}
       {visible.map((key) => {
         const def = fx.defaults[key]
-        const value = clip.params[key] ?? def
+        const values = valuesOf(key)
+        const mixed = differ(values)
+        const [value] = values
         if (typeof def === 'number') {
           let n = typeof value === 'number' ? value : def
           let spec: SliderSpec | undefined = SLIDERS[key]
@@ -582,6 +641,7 @@ function ClipInspector({
                 param={key}
                 label={spec.label}
                 value={n}
+                mixed={mixed}
                 min={spec.min}
                 max={spec.max}
                 step={spec.step}
@@ -589,7 +649,15 @@ function ClipInspector({
                 onCommit={(v) => set(key, v)}
               />
             )
-          return <NumberField key={key} label={key} value={n} onCommit={(v) => set(key, v)} />
+          return (
+            <NumberField
+              key={key}
+              label={key}
+              value={n}
+              mixed={mixed}
+              onCommit={(v) => set(key, v)}
+            />
+          )
         }
         if (isRGB(def)) {
           return (
@@ -598,6 +666,7 @@ function ClipInspector({
               param={key}
               label={COLOR_LABELS[key] ?? key}
               value={isRGB(value) ? value : def}
+              mixed={mixed}
               swatches={swatches}
               onCommit={(v) => set(key, v)}
             />
@@ -612,6 +681,7 @@ function ClipInspector({
               param={key}
               label={en.label}
               value={text}
+              mixed={mixed}
               options={en.options}
               onChange={(v) => set(key, v)}
             />

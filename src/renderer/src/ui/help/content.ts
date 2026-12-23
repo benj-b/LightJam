@@ -319,6 +319,23 @@ export const HELP: HelpSection[] = [
         ]
       },
       {
+        id: 'plusieurs-projecteurs',
+        title: 'Régler, déplacer ou dupliquer plusieurs projecteurs à la fois',
+        words: 'sélection multiple aligner espacer copier dupliquer supprimer ensemble lot',
+        steps: [
+          "Clique sur le premier, puis [[Maj+clic]] sur les autres : dans la 3D, ou sur le plan de l'onglet **Programmation**. [[Maj+clic]] une deuxième fois en retire un.",
+          "Dans **Studio**, le panneau de droite les règle tous : ce que tu changes s'applique à toute la sélection. « Différents » veut dire qu'ils n'ont pas la même valeur.",
+          "Pour les déplacer ensemble : glisse l'un d'eux, les autres suivent."
+        ],
+        points: [
+          'Prendre tout un groupe : clique sur le nom de sa ligne à gauche de la timeline, puis **Sélectionner ses appareils**.',
+          '**Aligner sur le premier choisi** les met tous à sa profondeur. **Espacer régulièrement** met le même écart entre voisins, sans bouger les deux du bout.',
+          "« Dupliquer les appareils », en bas du panneau, pose des copies juste à côté, déjà sélectionnées. Pour un seul projecteur : **Dupliquer l'appareil**. Elles s'allument comme leurs originaux.",
+          "« Supprimer les appareils » les enlève d'un coup. [[Ctrl+Z]] annule."
+        ],
+        see: ['grouper', 'placer']
+      },
+      {
         id: 'grouper',
         title: 'Faire un groupe de projecteurs',
         words: 'ensemble grouper plusieurs dégrouper',
@@ -432,6 +449,20 @@ export const HELP: HelpSection[] = [
           'En sélectionner plusieurs : [[Maj+clic]] ou [[Ctrl+clic]].'
         ],
         see: ['aimantation', 'couleur-bloc']
+      },
+      {
+        id: 'plusieurs-blocs',
+        title: "Régler plusieurs effets d'un coup",
+        words: 'sélection multiple blocs ensemble même réglage couleur lot',
+        steps: [
+          "Clique sur le premier bloc, puis [[Maj+clic]] sur les autres. Ou clic droit sur un bloc > **Sélectionner les mêmes effets de la rangée**.",
+          "Dans **Studio**, change un réglage à droite : il s'applique à tous les blocs choisis."
+        ],
+        points: [
+          "« Différents » veut dire que les blocs n'ont pas la même valeur. Elle ne change que si tu y touches.",
+          "Avec des effets différents, seuls leurs réglages communs s'affichent."
+        ],
+        see: ['regler-effet']
       },
       {
         id: 'couleur-bloc',
@@ -932,7 +963,7 @@ export const HELP: HelpSection[] = [
           '[[Suppr]] : supprimer ce qui est sélectionné dans la timeline.',
           '[[Ctrl+molette]] : zoomer dans la timeline. [[Maj+molette]] : avancer dans le temps.',
           '[[Maj+glisser]] sur les mesures : définir la boucle.',
-          '[[Maj+clic]] : ajouter à la sélection.',
+          '[[Maj+clic]] : ajouter à la sélection, ou en retirer.',
           '[[Alt+glisser]] un bloc : le copier. [[Alt+clic]] sur une rangée : poser un point de courbe.',
           "Dans l'onglet **Setlist**, enregistrer, ouvrir et nouveau concernent la setlist.",
           "Sur Mac : la touche Alt s'appelle Option, et le clic droit se fait avec deux doigts ou en tenant la touche Contrôle."

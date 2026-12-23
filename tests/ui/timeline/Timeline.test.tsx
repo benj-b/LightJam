@@ -156,7 +156,7 @@ describe('Timeline', () => {
     fireEvent.contextMenu(el('[data-clip-id="C1"]'), { clientX: 120, clientY: 10 })
     const menu = screen.getByRole('menu')
     expect([...menu.children].map((c) => (c.getAttribute('role') === 'separator' ? '—' : c.textContent)))
-      .toEqual(['Copier', 'Coller', 'Dupliquer', '—', 'Supprimer'])
+      .toEqual(['Copier', 'Coller', 'Dupliquer', 'Sélectionner les mêmes effets de la rangée', '—', 'Supprimer'])
     expect((screen.getByRole('menuitem', { name: 'Coller' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copier' }))
     expect(uiStore.getState().timelineClipboard!.clips.map((c) => c.clip.id)).toEqual(['C1'])

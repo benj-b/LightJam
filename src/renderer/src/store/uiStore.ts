@@ -77,6 +77,8 @@ export interface UiState {
   fileWork: number
   setTab(tab: AppTab): void
   select(items: SelectionItem[], additive?: boolean): void
+  /** Maj+clic: adds the item to the selection, or takes it out. */
+  toggleSelected(item: SelectionItem): void
   clearSelection(): void
   setPlayhead(beat: Beat): void
   setPlaying(playing: boolean): void
@@ -132,6 +134,11 @@ export function createUiStore(): UiStore {
           if (!next.some((x) => x.kind === it.kind && x.id === it.id)) next.push(it)
         }
         return { selection: next }
+      }),
+    toggleSelected: (item) =>
+      set(({ selection }) => {
+        const rest = selection.filter((x) => x.kind !== item.kind || x.id !== item.id)
+        return { selection: rest.length < selection.length ? rest : [...selection, item] }
       }),
     clearSelection: () => set({ selection: [] }),
     setPlayhead: (playheadBeat) => set({ playheadBeat }),

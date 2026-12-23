@@ -58,6 +58,11 @@ export const ROLE_LABELS: Record<FixtureRole, string> = {
   pyro: 'Effet spécial'
 }
 
+/** Roles a light can take (« Effet spécial » is for special effects only). */
+export const LIGHT_ROLES = (Object.entries(ROLE_LABELS) as [FixtureRole, string][]).filter(
+  ([role]) => role !== 'pyro'
+)
+
 export const MOUNT_LABELS: Record<Mount, string> = {
   sol: 'Au sol',
   pont: 'Au pont',

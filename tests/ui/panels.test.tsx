@@ -83,7 +83,7 @@ function dragEvent(kind: 'dragOver' | 'drop', target: Element, dataTransfer: obj
  * every change, so a spy from an earlier test can live on in later states; vi.spyOn then
  * returns that same mock with its old calls.
  */
-type StoreAction = 'newProgramSeed' | 'setSectionKind' | 'updateFixture' | 'updateMember' | 'updateClip' | 'regenerateProgram' | 'setStage' | 'setMeter'
+type StoreAction = 'newProgramSeed' | 'setSectionKind' | 'updateFixture' | 'updateMember' | 'setClipsParam' | 'moveItems' | 'regenerateProgram' | 'setStage' | 'setMeter'
 
 function spyStore<K extends StoreAction>(name: K): MockInstance<ProjectState[K]> {
   const spy = vi.spyOn(projectStore.getState(), name) as unknown as MockInstance<ProjectState[K]>
@@ -171,8 +171,8 @@ describe('PlanView', () => {
     ])
   })
 
-  it('dragging a dot 50 px moves the fixture with one updateFixture call on release', () => {
-    const spy = spyStore('updateFixture')
+  it('dragging a dot 50 px moves the fixture with one moveItems call on release', () => {
+    const spy = spyStore('moveItems')
     render(<PlanView />)
     const f1 = el('[data-fixture-id="F1"]')
     fireEvent.pointerDown(f1, { clientX: 100, clientY: 100, button: 0, pointerId: 1 })
@@ -181,7 +181,7 @@ describe('PlanView', () => {
     expect(spy).not.toHaveBeenCalled()
     fireEvent.pointerUp(f1, { clientX: 150, clientY: 100, pointerId: 1 })
     expect(spy).toHaveBeenCalledTimes(1)
-    const [id, patch] = spy.mock.calls[0]
+    const [{ id, ...patch }] = spy.mock.calls[0][0]
     expect(id).toBe('F1')
     expect(patch.position!.x).toBeGreaterThan(0)
     expect(patch.position!.z).toBe(-2)
@@ -204,9 +204,9 @@ describe('PlanView', () => {
 describe('Inspector', () => {
   beforeEach(() => projectStore.getState().loadFrom(fullProject(), null, null))
 
-  it('a `cercle` clip shows the barsPerTurn, amplitude and spread sliders; releasing one calls updateClip once', () => {
+  it('a `cercle` clip shows the barsPerTurn, amplitude and spread sliders; releasing one calls setClipsParam once', () => {
     uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
-    const spy = spyStore('updateClip')
+    const spy = spyStore('setClipsParam')
     render(<Inspector />)
     const sliders = screen.getAllByRole('slider')
     expect(sliders.map((s) => s.getAttribute('data-param'))).toEqual(['barsPerTurn', 'amplitude', 'spread'])
@@ -217,7 +217,7 @@ describe('Inspector', () => {
     expect(spy).not.toHaveBeenCalled()
     fireEvent.pointerUp(amplitude)
     expect(spy).toHaveBeenCalledTimes(1)
-    expect(spy).toHaveBeenCalledWith('C1', { params: { barsPerTurn: 1, amplitude: 60, spread: 0.25 } })
+    expect(spy).toHaveBeenCalledWith(['C1'], 'amplitude', 60)
   })
 
   it('a « Tir » clip shows Hauteur, Couleurs and Ensemble / En alternance', () => {
@@ -596,14 +596,14 @@ describe('Fields follow the store (fix round 1)', () => {
     fireEvent.input(amplitude, { target: { value: '60' } })
     act(() => projectStore.getState().updateClip('C1', { params: { barsPerTurn: 1, amplitude: 10, spread: 0.25 } }))
     expect(amplitude.value).toBe('10')
-    const spy = spyStore('updateClip')
+    const spy = spyStore('setClipsParam')
     fireEvent.pointerUp(amplitude)
     expect(spy).not.toHaveBeenCalled()
   })
 
   it('a slider moved but not released commits once when the selection changes', () => {
     uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
-    const spy = spyStore('updateClip')
+    const spy = spyStore('setClipsParam')
     render(<Inspector />)
     const amplitude = screen.getAllByRole('slider')[1]
     fireEvent.pointerDown(amplitude)
@@ -611,12 +611,12 @@ describe('Fields follow the store (fix round 1)', () => {
     expect(spy).not.toHaveBeenCalled()
     act(() => uiStore.getState().clearSelection())
     expect(spy).toHaveBeenCalledTimes(1)
-    expect(spy).toHaveBeenCalledWith('C1', { params: { barsPerTurn: 1, amplitude: 70, spread: 0.25 } })
+    expect(spy).toHaveBeenCalledWith(['C1'], 'amplitude', 70)
   })
 
   it('no commit on unmount without a pending gesture', () => {
     uiStore.getState().select([{ kind: 'clip', id: 'C1' }])
-    const spy = spyStore('updateClip')
+    const spy = spyStore('setClipsParam')
     render(<Inspector />)
     const amplitude = screen.getAllByRole('slider')[1]
     fireEvent.input(amplitude, { target: { value: '70' } })
@@ -768,20 +768,18 @@ describe('PlanView (fix round 1)', () => {
 
   it('dragging keeps fixtures on the stage (front truss allowed) and members on the stage', () => {
     projectStore.getState().loadFrom(fullProject(), null, null)
-    const spyF = spyStore('updateFixture')
-    const spyM = spyStore('updateMember')
     render(<PlanView />)
     const f1 = el('[data-fixture-id="F1"]')
     fireEvent.pointerDown(f1, { clientX: 100, clientY: 100, button: 0, pointerId: 1 })
     fireEvent.pointerMove(f1, { clientX: 2000, clientY: 2000, pointerId: 1 })
     fireEvent.pointerUp(f1, { clientX: 2000, clientY: 2000, pointerId: 1 })
-    expect(spyF.mock.calls[0][1].position).toEqual({ x: 5, y: 6, z: 0.5 })
+    expect(projectStore.getState().project.fixtures[0].position).toEqual({ x: 5, y: 6, z: 0.5 })
 
     const m1 = el('[data-member-id="M1"]')
     fireEvent.pointerDown(m1, { clientX: 100, clientY: 100, button: 0, pointerId: 1 })
     fireEvent.pointerMove(m1, { clientX: -2000, clientY: -2000, pointerId: 1 })
     fireEvent.pointerUp(m1, { clientX: -2000, clientY: -2000, pointerId: 1 })
-    expect(spyM.mock.calls[0][1].position).toEqual({ x: -5, y: 0, z: -7 })
+    expect(projectStore.getState().project.members[0].position).toEqual({ x: -5, y: 0, z: -7 })
   })
 })
 
