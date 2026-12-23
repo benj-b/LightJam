@@ -45,6 +45,7 @@ import {
   TextField
 } from './fields'
 import { AutoEffects } from './AutoEffects'
+import { GroupLine } from './GroupLine'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, LIGHT_ROLES, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { FixturesInspector } from './FixturesInspector'
@@ -361,6 +362,7 @@ function GroupInspector({
           ))}
         </ul>
       )}
+      <GroupLine group={group} />
       <button
         type="button"
         className="pn-button"

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { Inspector } from '../../src/renderer/src/ui/panels/Inspector'
 import { PlanView } from '../../src/renderer/src/ui/panels/PlanView'
 import { Timeline } from '../../src/renderer/src/ui/timeline/Timeline'
 import { projectStore } from '../../src/renderer/src/store/projectStore'
@@ -95,15 +96,39 @@ describe('« Programmer » a single light', () => {
     expect(trackOf('F2')).toBeUndefined()
   })
 
-  it('a light outside any group has no mode to choose; the line of a group has no menu', () => {
+  it('a light outside any group has no mode to choose, only its automatic lighting', () => {
     render(<><PlanView /><Timeline /></>)
     program('F3')
     expect(within(head('F3')).queryByRole('button', { name: 'Groupe' })).toBeNull()
     fireEvent.contextMenu(head('F3'))
     expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
     fireEvent.click(item('Retirer la ligne'))
+  })
+
+  it('the line of a group is lit again on its own; a new group gets its line from its settings', () => {
+    render(<><Timeline /><Inspector /></>)
     fireEvent.contextMenu(head('G1'))
-    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    fireEvent.click(item('Régénérer cette ligne'))
+    const lit = (id: string): number =>
+      (trackOf(id)?.lanes ?? []).reduce((n, l) => n + l.clips.length, 0)
+    expect(lit('G1')).toBeGreaterThan(0)
+    const before = trackOf('G1')
+
+    let id = ''
+    act(() => {
+      id = projectStore.getState().createGroup('Neuf', ['F3'])
+      uiStore.getState().select([{ kind: 'group', id }])
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une ligne vide' }))
+    expect(trackOf(id)!.lanes).toEqual([])
+    act(() => projectStore.getState().undo())
+    expect(trackOf(id)).toBeUndefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter sa ligne éclairée' }))
+    expect(lit(id)).toBeGreaterThan(0)
+    expect(trackOf('G1')).toEqual(before)
+    expect(screen.queryByRole('button', { name: 'Ajouter une ligne vide' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Régénérer cette ligne' })).toBeTruthy()
   })
 
   it('without a song there is no timeline to add it to', () => {

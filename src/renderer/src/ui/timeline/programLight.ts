@@ -22,6 +22,16 @@ export function programLight(fixtureId: Id): void {
   )
 }
 
+const again = ({ target }: Track): MenuEntry => ({
+  label: 'Régénérer cette ligne',
+  onSelect: () => projectStore.getState().regenerateLine(target)
+})
+
+/** Right-click on the head of a line. */
+export function trackEntries(project: Project, track: Track): MenuEntry[] {
+  return track.target.kind === 'group' ? [again(track)] : lightTrackEntries(project, track)
+}
+
 /** Menu of the line of a single light: what it follows, and removing it. */
 export function lightTrackEntries(project: Project, track: Track): MenuEntry[] {
   const st = projectStore.getState()
@@ -39,7 +49,8 @@ export function lightTrackEntries(project: Project, track: Track): MenuEntry[] {
         },
         'separator'
       ]
-    : []
+    : // Out of any group: the automatic lighting has a line for it.
+      [again(track)]
   return [...mode, { label: 'Retirer la ligne', onSelect: () => st.removeTrack(track.id) }]
 }
 
