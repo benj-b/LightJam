@@ -1,3 +1,4 @@
+import { withTrack } from '@core/project/soloTracks'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
@@ -126,6 +127,9 @@ export interface ProjectState {
   /** Display setting: neither dirty nor in the undo history (folding a track is not an edit). */
   toggleTrackExpanded(trackId: Id): void
   addTrackFor(target: Track['target']): Id
+  /** Whether a single light follows only its own track, or its groups where the track says nothing. */
+  setTrackSolo(trackId: Id, solo: boolean): void
+  removeTrack(trackId: Id): void
   /** Display setting: marks the project dirty but is not part of the undo history. */
   setQuality(q: Quality): void
   /** Remembers the open tab: neither dirty nor in the undo history (switching tabs is not an edit). */
@@ -789,9 +793,24 @@ export function createProjectStore(initial?: Project): ProjectStore {
         if (existing) return existing.id
         const id = newId()
         mutate((p) => {
-          p.program.tracks.push({ id, target: { ...target }, lanes: [], expanded: true })
+          const track: Track = { id, target: { ...target }, lanes: [], expanded: true }
+          p.program.tracks = withTrack(p.program.tracks, track, p.groups)
         })
         return id
+      },
+      setTrackSolo: (trackId, solo) => {
+        mutate((p) => {
+          const t = p.program.tracks.find((x) => x.id === trackId)
+          if (!t || t.target.kind !== 'fixture' || (t.solo === true) === solo) return cancel()
+          if (solo) t.solo = true
+          else delete t.solo
+        })
+      },
+      removeTrack: (trackId) => {
+        mutate((p) => {
+          if (!p.program.tracks.some((t) => t.id === trackId)) return cancel()
+          p.program.tracks = p.program.tracks.filter((t) => t.id !== trackId)
+        })
       },
 
       setQuality: (q) => {

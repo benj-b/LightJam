@@ -1,3 +1,4 @@
+import { soloFixtures } from '@core/project/soloTracks'
 import { useState } from 'react'
 import type {
   Clip,
@@ -886,7 +887,11 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
       </button>
       {confirming !== null && (
         <ConfirmDialog
-          message="Remplacer toute la programmation actuelle ?"
+          message={
+            soloFixtures(st().project.program).size > 0
+              ? 'Remplacer toute la programmation actuelle ? Les projecteurs en solo gardent la leur.'
+              : 'Remplacer toute la programmation actuelle ?'
+          }
           confirmLabel="Remplacer"
           onCancel={() => setConfirming(null)}
           onConfirm={() => {

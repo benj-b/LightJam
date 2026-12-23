@@ -218,13 +218,14 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   }
 }
 
-function normalizeTrack(t: Record<string, unknown>): Record<string, unknown> {
+function normalizeTrack({ solo, ...t }: Record<string, unknown>): Record<string, unknown> {
   const target = t.target
   if (!isRecord(target) || (target.kind !== 'fixture' && target.kind !== 'group') || typeof target.id !== 'string') {
     return corrupt()
   }
   return {
     ...t,
+    ...(solo === true && target.kind === 'fixture' ? { solo } : {}),
     expanded: typeof t.expanded === 'boolean' ? t.expanded : false,
     lanes: records(t.lanes).map((lane) => ({
       ...lane,

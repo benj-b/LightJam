@@ -128,9 +128,12 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
   // Group tracks first (in program order), then the fixture's own tracks: later = higher priority.
   const group: Source[] = []
   const own: Source[] = []
+  let solo = false
   for (const track of project.program.tracks) {
     if (track.target.kind === 'fixture') {
-      if (track.target.id === fixtureId) own.push({ track, index: 0, count: 1 })
+      if (track.target.id !== fixtureId) continue
+      own.push({ track, index: 0, count: 1 })
+      if (track.solo) solo = true
     } else {
       const g = project.groups.find((x) => x.id === track.target.id)
       if (!g) continue
@@ -139,7 +142,7 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
     }
   }
   if (group.length === 0 && own.length === 0) return state
-  const sources = group.concat(own)
+  const sources = solo ? own : group.concat(own)
 
   const intensity = resolve(project, sources, 'intensity', beat, null)
   if (typeof intensity === 'number') state.intensity = intensity

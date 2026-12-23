@@ -28,6 +28,7 @@ interface Props {
   onSelectMember: Select
   onPressFixture?: Press
   onPressMember?: Press
+  onFixtureMenu?(id: string, e: ThreeEvent<MouseEvent>): void
   /** Drawn after the members, before the fixtures (the editor's ring handle). */
   afterMembers?: React.ReactNode
 }
@@ -50,6 +51,7 @@ export function StageScene({
   onSelectMember,
   onPressFixture,
   onPressMember,
+  onFixtureMenu,
   afterMembers
 }: Props): React.JSX.Element {
   const settings = QUALITY_SETTINGS[quality]
@@ -87,6 +89,7 @@ export function StageScene({
           registry={registry}
           onSelect={onSelectFixture}
           onPress={onPressFixture}
+          onMenu={onFixtureMenu}
         />
       ))}
       {/* After the fixtures so that they read their beams of the current frame. */}

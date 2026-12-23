@@ -407,6 +407,23 @@
   text-overflow: ellipsis;
   font-weight: 600;
 }
+.tl .tl-mode {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--tl-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tl-text-dim);
+  font-size: 10px;
+}
+.tl .tl-mode:hover {
+  border-color: var(--tl-text-dim);
+}
+.tl .tl-mode[data-solo='true'] {
+  border-color: var(--tl-select);
+  color: var(--tl-select);
+}
 .tl-track-kind {
   color: var(--tl-text-dim);
 }

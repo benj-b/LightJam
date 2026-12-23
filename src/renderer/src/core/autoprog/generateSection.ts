@@ -72,7 +72,8 @@ const sameTarget = (a: Track, b: Track): boolean =>
  * track the full generation has and the program lacks (the douche of a silence, for instance) is
  * added with the clips of the range. When the range gets the generated confetti salvo, the
  * generated salvos outside it are removed from the confetti tracks (one salvo per song, even after
- * the song's structure changed); hand-placed confetti clips stay. Returns the new program; the
+ * the song's structure changed); hand-placed confetti clips stay. The lights in solo keep
+ * theirs. Returns the new program; the
  * project is not modified.
  */
 export function generateSection(project: Project, sectionId: Id): Program {
@@ -82,6 +83,7 @@ export function generateSection(project: Project, sectionId: Id): Program {
   const tracks = project.program.tracks.map((track) => {
     const generated = full.tracks.find((t) => !used.has(t) && sameTarget(t, track))
     if (generated) used.add(generated)
+    if (track.solo) return track
     if (!generated && !track.lanes.some((l) => touches(l, laneRange(range, l.param)))) return track
     const lanes: Lane[] = track.lanes.map((lane) => {
       const { start, end } = laneRange(range, lane.param)
@@ -149,6 +151,7 @@ export function drivesConfetti(project: Project, track: Track): boolean {
 function dropSalvosOutside(project: Project, tracks: Track[], range: BeatRange): Track[] {
   const cannons = new Set(project.fixtures.filter((f) => f.typeId === 'confettis').map((f) => f.id))
   return tracks.map((track) => {
+    if (track.solo) return track
     const ids =
       track.target.kind === 'fixture'
         ? [track.target.id]

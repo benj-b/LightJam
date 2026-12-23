@@ -234,7 +234,7 @@ export function pyroShotsAfter(
 /**
  * Shots of `fixtureId` visible at `beat` (firing or in their tail), oldest first, written into
  * `out` (cleared first). Reads the `tir` clips of the fixture's own tracks and of the tracks of
- * the groups containing it. The shot objects are recycled by the next call with the same `out`:
+ * the groups containing it, unless it is in solo. The shot objects are recycled by the next call with the same `out`:
  * copy what must be kept. Empty for a missing or non-pyro fixture.
  */
 export function pyroShotsAt(
@@ -269,12 +269,17 @@ export function pyroShotsAt(
   c.out = out
   c.pool = pool
 
+  let solo = false
+  for (const t of project.program.tracks)
+    if (t.solo && t.target.kind === 'fixture' && t.target.id === fixtureId) solo = true
+
   for (const track of project.program.tracks) {
     let index = 0
     let count = 1
     if (track.target.kind === 'fixture') {
       if (track.target.id !== fixtureId) continue
     } else {
+      if (solo) continue
       index = -1
       for (const g of project.groups) {
         if (g.id !== track.target.id) continue

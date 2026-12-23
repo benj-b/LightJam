@@ -53,7 +53,8 @@ export type AutoEffectId =
   | 'flammes' | 'etincelles' | 'co2' | 'confettis'
 export interface Clip { id: Id; effectId: EffectId; start: Beat; length: Beat; params: Record<string, number | string | RGB> }
 export interface Lane { param: ParamId; clips: Clip[]; keyframes: Keyframe[] }
-export interface Track { id: Id; target: { kind: 'fixture' | 'group'; id: Id }; lanes: Lane[]; expanded: boolean }
+/** `solo` (a single light): out where its track says nothing, instead of following its groups. */
+export interface Track { id: Id; solo?: true; target: { kind: 'fixture' | 'group'; id: Id }; lanes: Lane[]; expanded: boolean }
 export interface Program { tracks: Track[] }
 export type TabId = 'scene' | 'studio' | 'programmation' | 'live' | 'rendu'
 export type Quality = 'basse' | 'moyenne' | 'haute'
