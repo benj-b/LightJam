@@ -16,6 +16,7 @@ import { TRUSS_BOTTOM_OFFSET, backWallZ } from './venueLayout'
 import { TYPE_PRIORITY, createBeamSlot, type BeamRegistry } from './lightPool'
 import { sameFixtureLook } from './sceneEquality'
 import { stageObjectName } from './stageDrag'
+import { CLICK_PX, menuOnRelease } from './menuOnRelease'
 import { PyroUnit } from './pyro/PyroUnit'
 import { SELECTION_COLOR, noRaycast } from './selection'
 
@@ -128,8 +129,6 @@ const bodyMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.45,
   roughness: 0.45
 })
-/** Movement of the pointer that still makes a click. */
-const CLICK_PX = 2
 const LENS_OFF = new THREE.Color('#0d0d0f')
 
 interface Props {
@@ -165,7 +164,7 @@ function FixtureModelImpl(props: Props): React.JSX.Element {
     onContextMenu: onMenu
       ? (e) => {
           e.stopPropagation()
-          if (e.delta <= CLICK_PX) onMenu(fixture.id, e)
+          if (e.delta <= CLICK_PX) menuOnRelease(e.nativeEvent, () => onMenu(fixture.id, e))
         }
       : undefined,
     onPointerDown: onPress

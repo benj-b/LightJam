@@ -13,7 +13,8 @@ test.beforeAll(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-aide-'))
   app = await launchApp()
   page = await app.firstWindow()
-  page.setDefaultTimeout(10_000)
+  // The very first start on a computer is slow: the 3D is compiled for its graphics card.
+  page.setDefaultTimeout(30_000)
   const wav = path.join(tmpDir, 'click.wav')
   fs.writeFileSync(wav, clickTrackWav())
   await app.evaluate(({ dialog }, open) => {
