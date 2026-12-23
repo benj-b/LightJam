@@ -32,6 +32,29 @@ declare global {
     onCloseRequested(cb: () => void): () => void
     /** The renderer authorizes the window to close. */
     confirmClose(): void
+    /**
+     * Keeps a copy of the unsaved work, in the place of the previous one. `show` is a .show with
+     * an empty audio: the sound comes apart, 'same' when it is the one of the previous copy.
+     */
+    keepCopy(copy: {
+      show: Uint8Array
+      sound: Uint8Array | 'same' | null
+      name: string
+      path: string | null
+    }): Promise<void>
+    /** The work is saved, or replaced on purpose. */
+    dropCopy(): void
+    /** The latest copy left by a LightJam that stopped with unsaved work; null when none. */
+    findCopy(): Promise<{ id: string; name: string; savedAt: number } | null>
+    /**
+     * Takes a found copy back; null when it is gone. `path`: the file of the project, null when it
+     * had none or when that file has changed since.
+     */
+    takeCopy(
+      id: string
+    ): Promise<{ show: Uint8Array; sound: Uint8Array | null; path: string | null } | null>
+    /** Deletes a found copy. */
+    forgetCopy(id: string): Promise<void>
     /** Native « Enregistrer les modifications ? » dialog, of the project or of the setlist. */
     askSaveChanges(what?: 'setlist'): Promise<'enregistrer' | 'ignorer' | 'annuler'>
     /** « Ouvrir » dialog for .show files; their paths, none when cancelled. */

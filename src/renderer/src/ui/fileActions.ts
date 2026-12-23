@@ -51,6 +51,23 @@ export function confirmDiscardChanges(report?: (message: string) => void): Promi
   )
 }
 
+/** Takes back the work LightJam stopped with. It stays unsaved: the file is not touched. */
+export function resumeWork(id: string): Promise<OpenResult> {
+  return duringFileWork(async () => {
+    try {
+      const copy = await window.api.takeCopy(id)
+      if (!copy) return { status: 'error', message: "Cette copie n'existe plus" }
+      const { project, audio } = parseShow(copy.show)
+      const sound = audio && copy.sound ? { ...audio, bytes: copy.sound } : null
+      projectStore.getState().loadFrom(project, sound, copy.path)
+      projectStore.setState({ dirty: true })
+      return { status: 'loaded' }
+    } catch {
+      return { status: 'error', message: 'Impossible de lire la copie de ton travail' }
+    }
+  })
+}
+
 type ShowFile = { path: string | null; bytes: Uint8Array }
 
 /** Opens a .show file. The current project is only replaced on 'loaded'. */

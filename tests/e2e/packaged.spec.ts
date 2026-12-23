@@ -1,6 +1,7 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
+import { launchApp } from './helpers'
 
 const exe = process.env.LIGHTJAM_APP ?? path.join(__dirname, '../../dist/win-unpacked/lightjam.exe')
 const resources = process.platform === 'darwin' ? '../Resources' : 'resources'
@@ -16,7 +17,7 @@ test('the package carries the third-party licence notices', () => {
 
 test('packaged app starts on the Scène tab', async () => {
   test.skip(!fs.existsSync(exe), 'run "npm run build:win" first')
-  const app = await electron.launch({ executablePath: exe })
+  const app = await launchApp([], exe)
   try {
     const page = await app.firstWindow()
     if (process.env.LIGHTJAM_NO_3D) {

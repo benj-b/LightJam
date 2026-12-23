@@ -288,6 +288,13 @@
   color: rgba(235, 235, 245, 0.86);
   font-size: 13px;
 }
+.resume-work {
+  max-width: 420px;
+}
+/* Apart from the two answers that lose nothing. */
+.resume-work .pn-danger {
+  margin-right: auto;
+}
 .pn-dialog-buttons {
   display: flex;
   justify-content: flex-end;

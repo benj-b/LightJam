@@ -34,6 +34,11 @@ const api: LightJamApi = {
     }
   },
   confirmClose: () => ipcRenderer.send('app:confirm-close'),
+  keepCopy: (copy) => ipcRenderer.invoke('copy:keep', copy),
+  dropCopy: () => ipcRenderer.send('copy:drop'),
+  findCopy: () => ipcRenderer.invoke('copy:find'),
+  takeCopy: (id) => ipcRenderer.invoke('copy:take', id),
+  forgetCopy: (id) => ipcRenderer.invoke('copy:forget', id),
   askSaveChanges: (what) => ipcRenderer.invoke('app:ask-save-changes', what),
   pickShows: (multiple) => ipcRenderer.invoke('setlist:pick-shows', multiple),
   readSetlistShow: (path) => ipcRenderer.invoke('setlist:read-show', path),

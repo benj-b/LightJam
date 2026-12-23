@@ -1,13 +1,33 @@
 import { _electron as electron } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { clickTrack } from '../helpers/synth'
 
 /** Starts the built app, or the installed one named by LIGHTJAM_APP (its executable). */
-export function launchApp(args: string[] = []): Promise<ElectronApplication> {
-  const installed = process.env.LIGHTJAM_APP
-  if (installed) return electron.launch({ executablePath: installed, args })
-  return electron.launch({ args: [path.join(__dirname, '../../out/main/index.js'), ...args] })
+export async function launchApp(
+  args: string[] = [],
+  installed = process.env.LIGHTJAM_APP
+): Promise<ElectronApplication> {
+  // Its own data, unless a test brings some: never those of the LightJam used on this computer.
+  const own = args.some((a) => a.startsWith('--user-data-dir='))
+    ? null
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'lightjam-data-'))
+  const all = own ? [...args, `--user-data-dir=${own}`] : args
+  const app = installed
+    ? await electron.launch({ executablePath: installed, args: all })
+    : await electron.launch({ args: [path.join(__dirname, '../../out/main/index.js'), ...all] })
+  if (own) {
+    app.on('close', () => {
+      try {
+        fs.rmSync(own, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      } catch {
+        // Still held for a moment: the system clears its temporary folder.
+      }
+    })
+  }
+  return app
 }
 
 /** Encodes mono float samples as a 16-bit PCM WAV file (standalone: no renderer alias needed). */
