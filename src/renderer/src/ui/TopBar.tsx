@@ -249,7 +249,55 @@ function Transport(): React.JSX.Element {
         Boucle
       </button>
       <Readouts grid={grid} />
+      <Volume />
     </div>
+  )
+}
+
+/** Volume of the song: the speaker cuts the sound and gives it back. */
+function Volume(): React.JSX.Element {
+  const volume = useUiStore((s) => s.volume)
+  /** Volume to come back to once the sound was cut. */
+  const [before, setBefore] = useState(1)
+  const { setVolume } = uiStore.getState()
+  const percent = Math.round(volume * 100)
+  return (
+    <span className="tb-volume" title={`Volume du morceau : ${percent} %`}>
+      <button
+        type="button"
+        className="tb-btn"
+        aria-label={volume > 0 ? 'Couper le son' : 'Remettre le son'}
+        onClick={() => {
+          if (volume > 0) setBefore(volume)
+          setVolume(volume > 0 ? 0 : before)
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor" />
+          <path
+            d={
+              volume > 0
+                ? 'M10.5 5.5a3.5 3.5 0 0 1 0 5M12.3 3.5a6.3 6.3 0 0 1 0 9'
+                : 'M10.5 6l4 4m0-4l-4 4'
+            }
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+      <input
+        type="range"
+        aria-label="Volume"
+        min={0}
+        max={100}
+        value={percent}
+        onChange={(e) => setVolume(Number(e.target.value) / 100)}
+        // Do not keep focus after the mouse: Space must keep toggling playback.
+        onPointerUp={(e) => e.currentTarget.blur()}
+      />
+    </span>
   )
 }
 

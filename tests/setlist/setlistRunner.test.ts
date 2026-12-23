@@ -62,7 +62,9 @@ beforeEach(() => {
     currentSec: () => sec,
     onEnded: (cb) => {
       ended = cb
-    }
+    },
+    setVolume: () => {},
+    setClicks: () => {}
   }
   end = (atSec) => {
     sec = atSec ?? sec

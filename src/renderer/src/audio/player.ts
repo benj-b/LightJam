@@ -1,3 +1,5 @@
+import type { Click } from '@core/time/metronome'
+
 /** Audio playback of the song (Web Audio); positions are in seconds. */
 export interface Player {
   load(bytes: Uint8Array): Promise<void>
@@ -5,7 +7,24 @@ export interface Player {
   pause(): void
   currentSec(): number
   onEnded(cb: () => void): void
+  /** Volume of the song (0..1), which leaves the metronome as it is. */
+  setVolume(volume: number): void
+  /**
+   * Metronome over the song: `clicks` gives its ticks between two positions, asked for a little
+   * ahead of the sound. Null: no metronome.
+   */
+  setClicks(clicks: ClickSource | null): void
 }
+
+export type ClickSource = (fromSec: number, toSec: number) => Click[]
+
+/** How far ahead the ticks are handed to the sound device: a hidden window wakes up once a second. */
+const CLICKS_AHEAD_SEC = 1.5
+const CLICKS_EVERY_MS = 200
+const CLICK_SEC = 0.04
+const CLICK_LEVEL = 0.6
+/** Time constant of a change of volume: no crackle. */
+const VOLUME_SMOOTHING_SEC = 0.01
 
 /** Between two tries to start a failed sound device again. */
 const RETRY_MS = 500
@@ -21,6 +40,13 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
   let loadToken = 0
   const endedCallbacks: (() => void)[] = []
   let retry: ReturnType<typeof setTimeout> | null = null
+  let output: GainNode | null = null
+  let volume = 1
+  let clicks: ClickSource | null = null
+  const ticks = new Set<OscillatorNode>()
+  /** Song position up to which the ticks are handed over. */
+  let clickedTo = 0
+  let clickTimer: ReturnType<typeof setInterval> | null = null
 
   /**
    * The device failed (an interface unplugged, the sound service restarted): the context stops
@@ -39,10 +65,63 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
   const openContext = (): AudioContext => {
     const opened = makeContext()
     opened.addEventListener('error', startAgain)
+    output = opened.createGain()
+    output.gain.value = volume
+    output.connect(opened.destination)
     return opened
   }
 
+  const stopClicks = (): void => {
+    if (clickTimer !== null) clearInterval(clickTimer)
+    clickTimer = null
+    for (const tick of ticks) {
+      tick.onended = null
+      tick.stop()
+      tick.disconnect()
+    }
+    ticks.clear()
+  }
+
+  const tickAt = (c: AudioContext, when: number, strong: boolean): void => {
+    const tick = c.createOscillator()
+    const envelope = c.createGain()
+    tick.frequency.value = strong ? 1760 : 1175
+    envelope.gain.setValueAtTime(strong ? CLICK_LEVEL : CLICK_LEVEL / 2, when)
+    envelope.gain.exponentialRampToValueAtTime(0.001, when + CLICK_SEC)
+    tick.connect(envelope)
+    envelope.connect(c.destination)
+    tick.onended = (): void => {
+      ticks.delete(tick)
+      envelope.disconnect()
+    }
+    tick.start(when)
+    tick.stop(when + CLICK_SEC)
+    ticks.add(tick)
+  }
+
+  const handClicks = (): void => {
+    if (!ctx || !buffer || !source || !clicks) return
+    const to = Math.min(
+      startOffset + ctx.currentTime - startedAt + CLICKS_AHEAD_SEC,
+      buffer.duration
+    )
+    if (to <= clickedTo) return
+    for (const { sec, strong } of clicks(clickedTo, to))
+      tickAt(ctx, startedAt + sec - startOffset, strong)
+    clickedTo = to
+  }
+
+  /** (Re)starts the ticks from the position being played. */
+  const startClicks = (): void => {
+    stopClicks()
+    if (!ctx || !source || !clicks) return
+    clickedTo = startOffset + ctx.currentTime - startedAt
+    handClicks()
+    clickTimer = setInterval(handClicks, CLICKS_EVERY_MS)
+  }
+
   const stopSource = (): void => {
+    stopClicks()
     const s = source
     if (!s) return
     source = null
@@ -85,10 +164,11 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
       const from = Math.min(Math.max(0, fromSec), buffer.duration)
       const src = ctx.createBufferSource()
       src.buffer = buffer
-      src.connect(ctx.destination)
+      src.connect(output ?? ctx.destination)
       src.onended = (): void => {
         if (source !== src) return
         source = null
+        stopClicks()
         pausedAt = buffer?.duration ?? 0
         for (const cb of endedCallbacks) cb()
       }
@@ -96,6 +176,7 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
       source = src
       startedAt = ctx.currentTime
       startOffset = from
+      startClicks()
     },
 
     pause() {
@@ -107,6 +188,16 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
 
     onEnded(cb) {
       endedCallbacks.push(cb)
+    },
+
+    setVolume(v) {
+      volume = v
+      if (ctx && output) output.gain.setTargetAtTime(v, ctx.currentTime, VOLUME_SMOOTHING_SEC)
+    },
+
+    setClicks(next) {
+      clicks = next
+      startClicks()
     }
   }
 }

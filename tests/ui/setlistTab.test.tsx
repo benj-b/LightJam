@@ -19,6 +19,7 @@ class FakeContext {
   destination = {}
   decodeAudioData = async (): Promise<object> => ({ duration: 16 })
   createBufferSource = (): object => ({ connect() {}, start() {}, stop() {}, disconnect() {} })
+  createGain = (): object => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {} })
 }
 
 const files = new Map<string, Uint8Array>()
