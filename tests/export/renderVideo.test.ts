@@ -264,6 +264,14 @@ describe('renderVideo', () => {
     expect(f.deps.loadAudio).toHaveBeenCalledWith(bytes, 2, 3)
   })
 
+  it('a shortened song: the sound comes from what is kept of its file', async () => {
+    const trim = { start: 10, end: 14.5 }
+    projectStore.getState().setSong(song, { name: 'a.wav', bytes, trim })
+    const f = fakes()
+    await renderVideo(options(), f.deps)
+    expect(f.deps.loadAudio).toHaveBeenCalledWith(bytes, 13, 14.5)
+  })
+
   it('a scene error reported after the last frame fails the export instead of finishing', async () => {
     const f = fakes({ sceneErrorAfter: 59 })
     await expect(renderVideo(options(), f.deps)).rejects.toThrow('scène cassée')

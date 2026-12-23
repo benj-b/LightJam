@@ -4,7 +4,7 @@ import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import type { CameraPreset } from '../three/cameraPresets'
 import type { ExportStageApi } from '../three/ExportStage'
-import { audioRange, decodeSongAudio, EXPORT_CHANNELS, EXPORT_SAMPLE_RATE } from './audioRange'
+import { audioRange, decodeSongAudio, EXPORT_CHANNELS, EXPORT_SAMPLE_RATE, fileRange } from './audioRange'
 import {
   createVideoEncoder,
   EXPORT_CANCELLED,
@@ -69,7 +69,7 @@ export interface FilmDeps {
 export interface RenderVideoDeps extends FilmDeps {
   /** Stops playback (the transport stays paused during the export). */
   pause(): void
-  /** The song audio of `[start, end)` seconds, at 48 kHz stereo. */
+  /** `[start, end)` seconds of the audio file `bytes`, at 48 kHz stereo. */
   loadAudio(bytes: Uint8Array, start: number, end: number): Promise<AudioBuffer>
 }
 
@@ -226,7 +226,7 @@ export async function renderVideo(
       const end = start + total / fps
       const shots = exportShots(opts.camera, song, project.stage, { start, end })
       return {
-        audio: audio ? await deps.loadAudio(audio.bytes, start, end) : null,
+        audio: audio ? await deps.loadAudio(audio.bytes, ...fileRange(audio.trim, start, end)) : null,
         camera: (t) => cameraAt(shots, t),
         total: () => total,
         draw: (stage, i) => {

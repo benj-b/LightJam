@@ -14,6 +14,7 @@ import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { barAt, barStartBeat, feltRatioAt, removeMeterChange, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
 import { retimeProject } from '@core/time/retime'
 import { shiftGrid, type GridShift } from '@core/time/shiftGrid'
+import type { AudioTrim } from '@core/analysis/trim'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
 import { generateSection } from '@core/autoprog/generateSection'
@@ -21,7 +22,8 @@ import { insertSection } from '@core/model/insertSection'
 
 export const MAX_HISTORY = 200
 
-export interface AudioData { name: string; bytes: Uint8Array }
+/** `trim`: what is kept of the file; absent = all of it. */
+export interface AudioData { name: string; bytes: Uint8Array; trim?: AudioTrim }
 
 /** One undo step: the project and the song audio travel together, so they never mismatch. */
 export interface HistoryEntry { project: Project; audio: AudioData | null }
