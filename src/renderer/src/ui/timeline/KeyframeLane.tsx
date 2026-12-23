@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Keyframe, ParamId, ParamValue, RGB } from '@core/model/types'
 import { beatToX } from './geometry'
 import { startDrag, useTimeline } from './context'
+import { dragGroup, raisedValues } from './groupDrag'
 import { PARAM_RANGES } from './params'
 import { copySelection, duplicateSelection } from './clipboard'
 import { deleteSelection, SELECT_CURVE, selectKeyframes } from './actions'
@@ -34,7 +35,10 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
   const [preview, setPreview] = useState<{ id: string; beat: number; value: ParamValue } | null>(
     null
   )
+  const drag = useUiStore((s) => s.timelineDrag)
   const range = PARAM_RANGES[param]
+  const isSelected = (k: Keyframe): boolean =>
+    selection.some((s) => s.kind === 'keyframe' && s.id === k.id)
 
   if (keyframes.length === 0) return null
 
@@ -45,7 +49,11 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
   }
 
   const shown = keyframes
-    .map((k) => (preview?.id === k.id ? { ...k, beat: preview.beat, value: preview.value } : k))
+    .map((k) => {
+      if (drag && !drag.copy && isSelected(k))
+        return { ...k, beat: k.beat + drag.shift, value: drag.values[k.id] ?? k.value }
+      return preview?.id === k.id ? { ...k, beat: preview.beat, value: preview.value } : k
+    })
     .sort((a, b) => a.beat - b.beat)
 
   // Curve: nothing before the first keyframe nor after an end one (the lane does not respond
@@ -112,13 +120,34 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
       const value = k.value - (dy / (height - 2 * PAD)) * (range.max - range.min)
       return { beat, value: dy === 0 ? k.value : Math.min(range.max, Math.max(range.min, value)) }
     }
+    // A point of the selection takes the rest along; the points of its curve go up or down too.
+    const together = dragGroup(k.id)
+    const curve = together ? keyframes.filter(isSelected) : []
+    const groupAt = (dx: number, dy: number): { shift: number; values: Record<string, number> } => ({
+      shift: together?.limit(at(dx, 0).beat - k.beat) ?? 0,
+      values: range
+        ? raisedValues(curve, (-dy / (height - 2 * PAD)) * (range.max - range.min), range)
+        : {}
+    })
+    const drop = (): void => {
+      if (together) uiStore.getState().setTimelineDrag(null)
+      setPreview(null)
+    }
     startDrag(e, {
-      move: (dx, dy) => setPreview({ id: k.id, ...at(dx, dy) }),
+      move: (dx, dy) => {
+        if (together) uiStore.getState().setTimelineDrag({ ...groupAt(dx, dy), copy: false })
+        else setPreview({ id: k.id, ...at(dx, dy) })
+      },
       end: (dx, dy, moved) => {
-        setPreview(null)
+        drop()
         if (!moved) {
           if (upTo) selectUpTo(k)
           else selectKeyframes(uiStore, [k], additive)
+          return
+        }
+        if (together) {
+          const { shift, values } = groupAt(dx, dy)
+          projectStore.getState().shiftTimelineItems(together.ids, shift, values)
           return
         }
         const r = at(dx, dy)
@@ -126,7 +155,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
           projectStore.getState().updateKeyframe(k.id, r)
         selectKeyframes(uiStore, [k])
       },
-      cancel: () => setPreview(null)
+      cancel: drop
     })
   }
 
@@ -136,7 +165,7 @@ export function KeyframeLane({ keyframes, param, height }: Props): React.JSX.Ele
       {shown.map((k) => {
         const x = beatToX(k.beat, view)
         if (x < -8 || x > width + 8) return null
-        const selected = selection.some((s) => s.kind === 'keyframe' && s.id === k.id)
+        const selected = isSelected(k)
         return (
           <circle
             key={k.id}

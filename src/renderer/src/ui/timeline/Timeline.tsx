@@ -29,6 +29,7 @@ import { deleteTempoMarkers, errorText } from './sectionTempo'
 import { retrackInWorker } from '../../audio/analyzeInWorker'
 import { Waveform } from './Waveform'
 import { TrackList } from './TrackList'
+import { useMarquee } from './marquee'
 import { Playhead, PositionReadout } from './Playhead'
 import './timeline.css'
 
@@ -203,6 +204,8 @@ function TimelineBody({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const marquee = useMarquee(tracksRef, size.head, view, setScroll)
+
   const bpm = useMemo(() => Math.round(estimateBpm(grid)), [grid])
   const snap = useCallback((b: Beat) => snapBeat(grid, b, snapMode), [grid, snapMode])
   const beatAt = useCallback(
@@ -278,8 +281,9 @@ function TimelineBody({
               <Waveform height={size.wave} />
             </div>
           </div>
-          <div className="tl-tracks" ref={tracksRef}>
+          <div className="tl-tracks" ref={tracksRef} onPointerDown={marquee.onPointerDown}>
             <TrackList />
+            {marquee.box && <div className="tl-marquee" style={marquee.box} />}
           </div>
           <div className="tl-overlay">
             <Playhead view={view} width={width} onFollow={onFollow} />

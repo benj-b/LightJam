@@ -167,6 +167,16 @@
   color: var(--tl-text-dim);
 }
 
+/* Selection rectangle, over the rows */
+.tl-marquee {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  border: 1px solid var(--tl-select);
+  background: rgba(255, 209, 102, 0.12);
+  pointer-events: none;
+}
+
 /* Grid behind the lanes */
 .tl-grid {
   position: absolute;

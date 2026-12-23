@@ -432,18 +432,35 @@ export const HELP: HelpSection[] = [
         see: ['aimantation', 'couleur-bloc']
       },
       {
+        id: 'choisir-blocs',
+        title: 'Sélectionner et déplacer plusieurs blocs',
+        words: 'rectangle lasso zone cadre glisser ensemble décaler tout sélection multiple',
+        steps: [
+          'Dans la timeline, pars d\'un endroit vide et trace un rectangle autour des blocs. Il passe sur plusieurs lignes, et la timeline défile si tu vas au bord.',
+          "S'il n'y a pas d'endroit vide : [[Maj+glisser]], tu peux alors partir de n'importe où, même d'un bloc.",
+          "Glisse un des blocs choisis : tous se déplacent, avec les mêmes écarts."
+        ],
+        points: [
+          '[[Maj+glisser]] ajoute à ce qui est déjà choisi. [[Maj+clic]] ajoute ou retire un seul bloc.',
+          '[[Alt+glisser]] un des blocs choisis : ce sont des copies de tous qui se déplacent.',
+          "Le rectangle prend aussi les points de courbe, qui suivent les blocs.",
+          'Tirer le bord d\'un bloc ne change que sa durée à lui.'
+        ],
+        see: ['plusieurs-blocs', 'copier-effets']
+      },
+      {
         id: 'plusieurs-blocs',
         title: "Régler plusieurs effets d'un coup",
         words: 'sélection multiple blocs ensemble même réglage couleur lot',
         steps: [
-          "Clique sur le premier bloc, puis [[Maj+clic]] sur les autres. Ou clic droit sur un bloc > **Sélectionner les mêmes effets de la rangée**.",
+          "Trace un rectangle autour des blocs, ou clique dessus un par un avec [[Maj+clic]]. Ou encore : clic droit sur un bloc > **Sélectionner les mêmes effets de la rangée**.",
           "Dans **Studio**, change un réglage à droite : il s'applique à tous les blocs choisis."
         ],
         points: [
           "« Différents » veut dire que les blocs n'ont pas la même valeur. Elle ne change que si tu y touches.",
           "Avec des effets différents, seuls leurs réglages communs s'affichent."
         ],
-        see: ['regler-effet']
+        see: ['choisir-blocs', 'regler-effet']
       },
       {
         id: 'couleur-bloc',
@@ -940,7 +957,7 @@ export const HELP: HelpSection[] = [
           '[[Suppr]] : supprimer ce qui est sélectionné dans la timeline.',
           '[[Ctrl+molette]] : zoomer dans la timeline. [[Maj+molette]] : avancer dans le temps.',
           '[[Maj+glisser]] sur les mesures : définir la boucle.',
-          '[[Maj+clic]] : ajouter à la sélection, ou en retirer.',
+          '[[Maj+clic]] : ajouter à la sélection, ou en retirer. [[Maj+glisser]] sur les pistes : sélectionner au rectangle.',
           '[[Alt+glisser]] un bloc : le copier. [[Alt+clic]] sur une rangée : poser un point de courbe.',
           "Dans l'onglet **Setlist**, enregistrer, ouvrir et nouveau concernent la setlist.",
           "Sur Mac : la touche Alt s'appelle Option, et le clic droit se fait avec deux doigts ou en tenant la touche Contrôle."

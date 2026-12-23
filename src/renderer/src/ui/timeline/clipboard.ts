@@ -288,6 +288,13 @@ export function duplicateSelection(project: ProjectStore, ui: UiStore): boolean 
   return addCopies(project, ui, items, shift, inPlace(project), originals) > 0
 }
 
+/** Alt+drag of a selection: copies of all of it `shift` beats away, then selected. */
+export function duplicateSelectionBy(project: ProjectStore, ui: UiStore, shift: Beat): void {
+  const items = selectedItems(project, ui)
+  const originals = new Set(items.keyframes.map((k) => k.keyframe.id))
+  addCopies(project, ui, items, shift, inPlace(project), originals)
+}
+
 /** Alt+drag: one copy of the clip at `start`, same length and lane, then selected. */
 export function duplicateClipAt(project: ProjectStore, ui: UiStore, clipId: Id, start: Beat): void {
   for (const track of project.getState().project.program.tracks) {

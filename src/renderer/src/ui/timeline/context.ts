@@ -61,13 +61,18 @@ export interface DragHandlers {
 
 /**
  * Follows the pointer until release. Listeners sit on window so the drag survives leaving
- * the element; the pointer is also captured when the platform supports it.
+ * the element; the pointer is also captured when the platform supports it (`capture`: the
+ * clicks that follow then go to the element, whatever is under the pointer).
  */
-export function startDrag(e: React.PointerEvent, handlers: DragHandlers): void {
+export function startDrag(
+  e: React.PointerEvent,
+  handlers: DragHandlers,
+  { capture = true }: { capture?: boolean } = {}
+): void {
   const x0 = e.clientX
   const y0 = e.clientY
   const target = e.currentTarget as Element
-  if (typeof target.setPointerCapture === 'function') {
+  if (capture && typeof target.setPointerCapture === 'function') {
     try {
       target.setPointerCapture(e.pointerId)
     } catch {

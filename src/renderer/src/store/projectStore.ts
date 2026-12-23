@@ -140,6 +140,11 @@ export interface ProjectState {
   addKeyframe(trackId: Id, param: ParamId, kf: Keyframe): void
   updateKeyframe(id: Id, patch: Partial<Keyframe>): void
   removeKeyframe(id: Id): void
+  /**
+   * Moves clips and keyframes by `shift` beats; `values`: new values of keyframes, by id. One
+   * undo step; nothing when nothing changes.
+   */
+  shiftTimelineItems(ids: Id[], shift: Beat, values?: Record<Id, number>): void
   /** Display setting: neither dirty nor in the undo history (folding a track is not an edit). */
   toggleTrackExpanded(trackId: Id): void
   addTrackFor(target: Track['target']): Id
@@ -865,6 +870,29 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!hit) return cancel()
           Object.assign(hit.lane.keyframes[hit.index], structuredClone(patch))
           hit.lane.keyframes.sort((a, b) => a.beat - b.beat)
+        })
+      },
+      shiftTimelineItems: (ids, shift, values = {}) => {
+        const moved = new Set(ids)
+        mutate((p) => {
+          let changed = false
+          for (const { clips, keyframes } of p.program.tracks.flatMap((t) => t.lanes)) {
+            for (const c of clips) {
+              if (!moved.has(c.id) || shift === 0) continue
+              c.start = Math.max(0, c.start + shift)
+              changed = true
+            }
+            for (const k of keyframes) {
+              if (!moved.has(k.id)) continue
+              const value = values[k.id] ?? k.value
+              if (shift === 0 && value === k.value) continue
+              k.beat = Math.max(0, k.beat + shift)
+              k.value = value
+              changed = true
+            }
+            keyframes.sort((a, b) => a.beat - b.beat)
+          }
+          if (!changed) return cancel()
         })
       },
       removeKeyframe: (id) => {
