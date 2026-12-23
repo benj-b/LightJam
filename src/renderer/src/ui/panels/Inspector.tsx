@@ -48,6 +48,7 @@ import { AutoEffects } from './AutoEffects'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, LIGHT_ROLES, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { FixturesInspector } from './FixturesInspector'
+import { MirrorButton } from './MirrorButton'
 import { differ, duplicateFixtures } from './shared'
 import { MemberLookFields } from './MemberLookFields'
 import { COLOR_LABELS, isRGB, programColors } from '../colorKeys'
@@ -319,6 +320,7 @@ function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element 
       >
         Dupliquer l&apos;appareil
       </button>
+      <MirrorButton fixtures={[fixture]} />
       <button
         type="button"
         className="pn-button pn-danger"

@@ -3,9 +3,12 @@ import {
   alignDepth,
   copyName,
   copyPositions,
+  mirrorPan,
+  mirrorPlaces,
   moveTogether,
   spaceEvenly,
   withFixtures,
+  withMirrored,
   type Movable
 } from '@core/stage/arrange'
 import type { Fixture, Vec3 } from '@core/model/types'
@@ -98,5 +101,41 @@ describe('copies', () => {
     const g = { id: 'G', name: 'Lyres fond (×2)', fixtureIds: ['a', 'b'] }
     expect(withFixtures(g, ['a', 'b', 'c']).name).toBe('Lyres fond (×3)')
     expect(withFixtures({ ...g, name: 'Mes lyres' }, ['a']).name).toBe('Mes lyres')
+  })
+})
+
+describe('mirror', () => {
+  it.each([
+    [30, -30],
+    [-150, 150],
+    [180, 180],
+    [0, 0]
+  ])('pan %d → %d', (pan, mirrored) => expect(mirrorPan(pan)).toBe(mirrored))
+
+  it('across the middle; none for a light in the middle, nor for one that has its pair', () => {
+    const all = [
+      fixture('a', at(-3, -2)),
+      fixture('b', at(-1, -2)),
+      fixture('milieu', at(0.1, -2)),
+      fixture('c', at(1, -2)),
+      // Same place on the plan, but on the floor.
+      fixture('d', at(3, -2, 0))
+    ]
+    const places = mirrorPlaces(all, all)
+    expect([...places]).toEqual([
+      ['a', at(3, -2)],
+      ['d', at(-3, -2, 0)]
+    ])
+  })
+
+  it('a group goes on across the stage', () => {
+    const all = [fixture('a', at(-3, -2)), fixture('b', at(-1, -2)), fixture('x', at(0, -5))]
+    const copies = new Map([
+      ['a', 'A'],
+      ['b', 'B']
+    ])
+    expect(withMirrored(['a', 'b', 'x'], copies, all)).toEqual(['a', 'b', 'B', 'A', 'x'])
+    expect(withMirrored(['b', 'a'], copies, all)).toEqual(['A', 'B', 'b', 'a'])
+    expect(withMirrored(['x'], copies, all)).toEqual(['x'])
   })
 })

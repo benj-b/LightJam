@@ -84,6 +84,42 @@ export function spaceEvenly(positions: Vec3[]): Vec3[] {
   return out
 }
 
+/** On top of each other: closer than `SPACING`, at the same level. */
+const onTop = (a: Vec3, b: Vec3): boolean =>
+  Math.abs(a.y - b.y) < SPACING && Math.hypot(a.x - b.x, a.z - b.z) < SPACING
+
+/** Turned to the other side: 0 is towards the back of the stage, 180 towards the audience. */
+export function mirrorPan(pan: number): number {
+  return pan === 180 ? 180 : -pan + 0
+}
+
+/**
+ * Where mirrored copies go, across the middle of the stage. A light in the middle is its own
+ * mirror, and one that already has its pair needs no other: neither gets a copy.
+ */
+export function mirrorPlaces(copied: Fixture[], all: Fixture[]): Map<Id, Vec3> {
+  const places = copied.map(({ id, position }): [Id, Vec3] => [
+    id,
+    { ...position, x: -position.x + 0 }
+  ])
+  return new Map(places.filter(([, p]) => !all.some((o) => onTop(o.position, p))))
+}
+
+/**
+ * A group with the mirrored copies of its lights (`copies`: original → copy), in the reverse order
+ * on the side of the middle: the effects that run along the group go on across the stage.
+ */
+export function withMirrored(ids: Id[], copies: Map<Id, Id>, fixtures: Fixture[]): Id[] {
+  const originals = ids.filter((id) => copies.has(id))
+  if (originals.length === 0) return ids
+  const [first, last] = [originals[0], originals[originals.length - 1]]
+  const fromMiddle = (id: Id): number =>
+    Math.abs(fixtures.find((f) => f.id === id)?.position.x ?? 0)
+  const added = originals.map((id) => copies.get(id)!).reverse()
+  const at = fromMiddle(first) < fromMiddle(last) ? ids.indexOf(first) : ids.indexOf(last) + 1
+  return [...ids.slice(0, at), ...added, ...ids.slice(at)]
+}
+
 /** Where copies of `copied` go: all shifted alike, next to their originals, on none of `all`. */
 export function copyPositions(
   copied: Fixture[],
@@ -91,13 +127,7 @@ export function copyPositions(
   stage: Pick<Stage, 'width' | 'depth'>
 ): Vec3[] {
   const items = copied.map(({ id, position }) => ({ kind: 'fixture' as const, id, position }))
-  const free = (at: Vec3[]): boolean =>
-    at.every((p) =>
-      all.every(
-        ({ position: o }) =>
-          Math.abs(o.y - p.y) >= SPACING || Math.hypot(o.x - p.x, o.z - p.z) >= SPACING
-      )
-    )
+  const free = (at: Vec3[]): boolean => at.every((p) => !all.some((o) => onTop(o.position, p)))
   const tries = (size: number): number[] =>
     Array.from({ length: Math.floor(size / STEP) }, (_, k) => (k + 1) * STEP).flatMap((d) => [
       d,

@@ -181,6 +181,43 @@ describe('several lights', () => {
     expect(screen.getByRole('heading', { name: 'Morceau' })).toBeTruthy()
   })
 
+  it('duplicates across the stage: turned the other way, own lines included', () => {
+    act(() => {
+      const p = structuredClone(now())
+      p.fixtures[2].aim = { pan: 30, tilt: -40 }
+      p.program.tracks[1].lanes.push({
+        param: 'movement',
+        clips: [clip('C5', 'position-fixe', 0, { pan: 10, tilt: 5 })],
+        keyframes: []
+      })
+      projectStore.getState().loadFrom(p, null, null)
+    })
+    lights('F2', 'F3')
+    render(<Inspector />)
+    click('Dupliquer en miroir')
+    const p = now()
+    const [copy2, copy3] = p.fixtures.slice(3)
+    expect(copy2).toMatchObject({ position: { x: 2, y: 6, z: -3 }, aim: { pan: 0, tilt: -90 } })
+    expect(copy3).toMatchObject({ position: { x: -3, y: 6, z: -4 }, aim: { pan: -30, tilt: -40 } })
+    expect(uiStore.getState().selection.map((s) => s.id)).toEqual([copy2.id, copy3.id])
+    expect(p.groups[0]).toMatchObject({ name: 'Lyres (×3)', fixtureIds: ['F1', 'F2', copy2.id] })
+    expect(evaluateFixtureState(p, 'F3', 1)).toMatchObject({ pan: 40, tilt: -35 })
+    expect(evaluateFixtureState(p, copy3.id, 1)).toMatchObject({ pan: -40, tilt: -35, intensity: 0.6 })
+    // Both sides are there: nothing more to add.
+    const button = screen.getByRole('button', { name: 'Dupliquer en miroir' })
+    expect(button).toHaveProperty('disabled', true)
+    act(() => projectStore.getState().undo())
+    expect(now().fixtures).toHaveLength(3)
+  })
+
+  it('says how many will be copied when some have their pair', () => {
+    act(() => projectStore.getState().updateFixture('F3', { position: { x: 3, y: 6, z: -2 } }))
+    lights('F1', 'F2')
+    render(<Inspector />)
+    click('Dupliquer en miroir (1 sur 2)')
+    expect(now().fixtures[3].position.x).toBe(2)
+  })
+
   it('deletes them all at once, with their own lines', () => {
     lights('F1', 'F3')
     render(<Inspector />)

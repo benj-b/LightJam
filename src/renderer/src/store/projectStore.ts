@@ -6,7 +6,7 @@ import type {
   Program, Project, Quality, RGB, Section, SectionShot, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
 import { restOfShot } from '@core/camera/pose'
-import { copyName, copyPositions, withFixtures } from '@core/stage/arrange'
+import { copyName, copyPositions, mirrorPan, mirrorPlaces, withFixtures, withMirrored } from '@core/stage/arrange'
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
@@ -58,6 +58,8 @@ export interface ProjectState {
    * the lights of their own line, so that a copy lights like its original. Returns the new ids.
    */
   duplicateFixtures(ids: Id[]): Id[]
+  /** The same on the other side of the stage, turned the other way; none where a light already is. */
+  mirrorFixtures(ids: Id[]): Id[]
   /** Puts several items of the stage at the given places. One undo step. */
   moveItems(moves: { kind: 'member' | 'fixture'; id: Id; position: Vec3 }[]): void
   applyKit(level: KitLevel): void
@@ -286,6 +288,46 @@ function nextFreeAddress(p: Project): number {
   return next
 }
 
+/**
+ * Adds a copy of each light as given (its id is the one of the original), with the lights of its
+ * own line, `change`d. Returns original → copy; the groups are left to the caller.
+ */
+function addCopies(p: Project, lights: Fixture[], change?: (lanes: Lane[]) => void): Map<Id, Id> {
+  const copies = new Map<Id, Id>()
+  for (const f of lights) {
+    const id = newId()
+    copies.set(f.id, id)
+    p.fixtures.push({
+      ...structuredClone(f),
+      id,
+      name: copyName(f.name, p.fixtures.map((x) => x.name)),
+      dmx: { ...f.dmx, universe: 1, address: nextFreeAddress(p) }
+    })
+  }
+  for (const track of [...p.program.tracks]) {
+    const copy = track.target.kind === 'fixture' ? copies.get(track.target.id) : undefined
+    if (!copy) continue
+    const own = structuredClone(track)
+    own.id = newId()
+    own.target.id = copy
+    for (const lane of own.lanes)
+      for (const x of [...lane.clips, ...lane.keyframes]) x.id = newId()
+    change?.(own.lanes)
+    p.program.tracks = withTrack(p.program.tracks, own, p.groups)
+  }
+  return copies
+}
+
+/** Where the light is sent, turned the other way. The movements to and fro stay as they are. */
+function mirrorLanes(lanes: Lane[]): void {
+  for (const lane of lanes) {
+    for (const { params } of lane.clips)
+      if (typeof params.pan === 'number') params.pan = -params.pan + 0
+    for (const k of lane.keyframes)
+      if (typeof k.value === 'object' && 'pan' in k.value) k.value = { ...k.value, pan: -k.value.pan + 0 }
+  }
+}
+
 function findClip(p: Project, clipId: Id): { lane: Lane; index: number } | null {
   for (const t of p.program.tracks) {
     for (const lane of t.lanes) {
@@ -447,36 +489,29 @@ export function createProjectStore(initial?: Project): ProjectStore {
         })
       },
       duplicateFixtures: (ids) => {
-        const copies = new Map<Id, Id>()
+        let copies = new Map<Id, Id>()
         mutate((p) => {
           const originals = p.fixtures.filter((f) => ids.includes(f.id))
           if (originals.length === 0) return cancel()
-          const places = copyPositions(originals, p.fixtures, p.stage)
-          originals.forEach((f, i) => {
-            const id = newId()
-            copies.set(f.id, id)
-            p.fixtures.push({
-              ...structuredClone(f),
-              id,
-              name: copyName(f.name, p.fixtures.map((x) => x.name)),
-              position: places[i],
-              dmx: { ...f.dmx, universe: 1, address: nextFreeAddress(p) }
-            })
-          })
+          const at = copyPositions(originals, p.fixtures, p.stage)
+          copies = addCopies(p, originals.map((f, i) => ({ ...f, position: at[i] })))
           // Each copy right after its original: the effects that run along the group stay in order.
           p.groups = p.groups.map((g) =>
             withFixtures(g, g.fixtureIds.flatMap((id) => [id, ...(copies.get(id) ? [copies.get(id)!] : [])]))
           )
-          for (const track of [...p.program.tracks]) {
-            const copy = track.target.kind === 'fixture' ? copies.get(track.target.id) : undefined
-            if (!copy) continue
-            const own = structuredClone(track)
-            own.id = newId()
-            own.target.id = copy
-            for (const lane of own.lanes)
-              for (const x of [...lane.clips, ...lane.keyframes]) x.id = newId()
-            p.program.tracks = withTrack(p.program.tracks, own, p.groups)
-          }
+        })
+        return [...copies.values()]
+      },
+      mirrorFixtures: (ids) => {
+        let copies = new Map<Id, Id>()
+        mutate((p) => {
+          const places = mirrorPlaces(p.fixtures.filter((f) => ids.includes(f.id)), p.fixtures)
+          if (places.size === 0) return cancel()
+          const mirrored = p.fixtures
+            .filter((f) => places.has(f.id))
+            .map((f) => ({ ...f, position: places.get(f.id)!, aim: { ...f.aim, pan: mirrorPan(f.aim.pan) } }))
+          copies = addCopies(p, mirrored, mirrorLanes)
+          p.groups = p.groups.map((g) => withFixtures(g, withMirrored(g.fixtureIds, copies, p.fixtures)))
         })
         return [...copies.values()]
       },
