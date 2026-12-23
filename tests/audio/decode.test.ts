@@ -54,6 +54,12 @@ describe('decodedMono', () => {
     expect(c.samples[0]).toBe(1)
   })
 
+  it('a shortened song is only what is kept of it', async () => {
+    const audio = { bytes: new Uint8Array([1]), trim: { start: 1, end: 2 } }
+    const decode = async () => ({ samples: new Float32Array([1, 2, 3, 4, 5, 6]), sampleRate: 2 })
+    expect([...(await decodedMono(audio, decode)).samples]).toEqual([3, 4])
+  })
+
   it('does not cache a failure', async () => {
     const audio = { bytes: new Uint8Array([1]) }
     const decode = vi

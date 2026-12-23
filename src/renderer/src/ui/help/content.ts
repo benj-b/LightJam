@@ -96,7 +96,8 @@ export const HELP: HelpSection[] = [
           'Menu **Fichier** > **Importer un morceau…**, ou glisse le fichier audio sur la fenêtre.',
           "Attends la fin de l'analyse.",
           'Réponds aux questions : **Reprise** ou **Compo**, **Titre**, ambiance, **Genre**, **Couleur principale**.',
-          "Si plusieurs tempos sont proposés (par exemple 93 et 186 BPM), choisis celui que tu tapes du pied. LightJam coche déjà le plus probable.",
+          'Si plusieurs tempos sont proposés (par exemple 93 et 186 BPM), choisis celui que tu tapes du pied. LightJam coche déjà le plus probable.',
+          'Vérifie le **Début** et la **Fin** : LightJam a déjà coupé les blancs.',
           "Clique sur **Générer l'éclairage**.",
           "S'il n'y a encore aucun projecteur, LightJam te propose un kit : **Utiliser ce kit** ou **Choisir un autre kit**."
         ],
@@ -104,7 +105,24 @@ export const HELP: HelpSection[] = [
           'Formats acceptés : MP3, WAV, FLAC, M4A, AAC, OGG, Opus, WebM.',
           "Le genre et l'ambiance décident des couleurs, du style des lumières et de ce que fait la foule. Tout se change après."
         ],
-        see: ['reglages-morceau', 'corriger-tempo']
+        see: ['couper-blancs', 'reglages-morceau', 'corriger-tempo']
+      },
+      {
+        id: 'couper-blancs',
+        title: 'Couper les blancs au début et à la fin',
+        words: 'raccourcir crop rogner silence vide audio trop long début fin',
+        steps: [
+          "Importe le morceau. Dans la fenêtre des questions, tu vois sa forme d'onde : ce qui est grisé est coupé.",
+          'Fais glisser les bords, ou règle-les au dixième de seconde avec **−** et **+**.',
+          'Vérifie avec **Écouter le début** et **Écouter la fin**.',
+          "Clique sur **Générer l'éclairage**. Si tu as changé la coupe, LightJam analyse d'abord le morceau raccourci."
+        ],
+        points: [
+          'LightJam repère les blancs tout seul. **Garder tout le morceau** annule la coupe.',
+          "Ton fichier audio n'est jamais modifié.",
+          "La coupe se choisit à l'import seulement : pour la changer ensuite, il faut réimporter le morceau."
+        ],
+        see: ['importer']
       },
       {
         id: 'autre-morceau',

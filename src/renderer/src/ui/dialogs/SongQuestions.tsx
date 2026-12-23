@@ -1,9 +1,13 @@
 import { useState } from 'react'
+import { sameTrim, type AudioTrim } from '@core/analysis/trim'
+import type { WholeSound } from '../../audio/importSong'
+import type { AudioData } from '../../store/projectStore'
 import type { GenreId, MoodId, RGB } from '@core/model/types'
 import { MOODS } from '@core/analysis/mood'
 import { GENRES, suggestedMainColor } from '@core/autoprog/genres'
 import { readLastGenre, writeLastGenre } from '../lastGenre'
 import { hexToRgb, rgbToHex } from '../panels/format'
+import { TrimEditor } from './TrimEditor'
 
 export interface SongAnswers {
   kind: 'reprise' | 'compo'
@@ -15,6 +19,8 @@ export interface SongAnswers {
   mainColor: RGB | null
   /** One of `tempos`. */
   bpm: number
+  /** What is kept of the audio file; null = all of it. */
+  trim: AudioTrim | null
 }
 
 interface Props {
@@ -24,7 +30,10 @@ interface Props {
   bpm: number
   /** The tempos the song may be felt at (none when no tempo was found). */
   tempos: number[]
-  /** May take a while, for another tempo; a failure is shown and the answers stay. */
+  /** Its `trim` is the one proposed. */
+  audio: AudioData
+  sound: WholeSound
+  /** May take a while, for another tempo or other blanks; a failure is shown and the answers stay. */
   onDone(r: SongAnswers): void | Promise<void>
   /** Aborts the import: the project is left untouched. */
   onCancel(): void
@@ -35,6 +44,8 @@ export function SongQuestions({
   defaultTitle,
   bpm: likelyBpm,
   tempos,
+  audio,
+  sound,
   onDone,
   onCancel
 }: Props): React.JSX.Element {
@@ -46,6 +57,8 @@ export function SongQuestions({
   // `null` until the user picks a colour: the field then follows the genre and the mood.
   const [chosen, setChosen] = useState<RGB | null>(null)
   const [bpm, setBpm] = useState(likelyBpm)
+  const found = audio.trim ?? null
+  const [trim, setTrim] = useState(found)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const mainColor = chosen ?? suggestedMainColor(genre, mood)
@@ -64,7 +77,8 @@ export function SongQuestions({
         mood,
         genre,
         mainColor: chosen,
-        bpm
+        bpm,
+        trim
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : "Échec de l'analyse")
@@ -107,6 +121,7 @@ export function SongQuestions({
           <input value={artist} onChange={(e) => setArtist(e.target.value)} />
         </label>
       )}
+      <TrimEditor sound={sound} bytes={audio.bytes} found={found} trim={trim} onChange={setTrim} />
       {tempos.length === 1 && <p>Tempo trouvé : {Math.round(tempos[0])} BPM</p>}
       {tempos.length > 1 && (
         <fieldset className="dialog-tempo" aria-label="Tempo">
@@ -158,7 +173,13 @@ export function SongQuestions({
       <button type="submit" disabled={waiting}>
         Générer l&apos;éclairage
       </button>
-      {waiting && <p role="status">Recalcul des temps à {Math.round(bpm)} BPM…</p>}
+      {waiting && (
+        <p role="status">
+          {sameTrim(trim, found)
+            ? `Recalcul des temps à ${Math.round(bpm)} BPM…`
+            : 'Analyse du morceau raccourci…'}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
     </form>
   )
