@@ -19,6 +19,7 @@ import { getSetlistRunner } from './setlist/setlistRunner'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
 import { KitProposal } from './ui/dialogs/KitProposal'
 import { TopBar } from './ui/TopBar'
+import { HelpPanel } from './ui/help/HelpPanel'
 import { windowTitle } from './ui/windowTitle'
 import { TAB_LABELS } from './ui/tabs/tabLabels'
 import { AnalysisStatus } from './ui/AnalysisStatus'
@@ -61,6 +62,17 @@ function App(): React.JSX.Element {
   /** Resolves the « Remplacer le morceau actuel ? » question while it is shown. */
   const [replaceAsk, setReplaceAsk] = useState<((ok: boolean) => void) | null>(null)
   const busy = useRef(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'F1' || e.repeat || isModalOpen()) return
+      e.preventDefault()
+      setHelpOpen((o) => !o)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   // The open tab follows the loaded project, and is recorded in it.
   useEffect(() => bindTabToProject(projectStore, uiStore), [])
@@ -348,6 +360,8 @@ function App(): React.JSX.Element {
     <div className="app">
       <TopBar
         busy={analyzing}
+        helpOpen={helpOpen}
+        onHelp={() => setHelpOpen((o) => !o)}
         onNew={() => void duringFileWork(handleNew)}
         onNewSongSameRig={() => void duringFileWork(handleNewSongSameRig)}
         onOpen={() => void handleOpen()}
@@ -375,21 +389,24 @@ function App(): React.JSX.Element {
           )}
         </div>
       )}
-      <main className="app-tab" role="tabpanel" aria-label={TAB_LABELS[tab]} data-tab={tab}>
-        {tab === 'studio' ? (
-          <StudioTab />
-        ) : tab === 'programmation' ? (
-          <ProgrammingTab />
-        ) : tab === 'rendu' ? (
-          <RenderTab />
-        ) : tab === 'setlist' ? (
-          <SetlistTab />
-        ) : tab === 'live' ? (
-          <LiveTab />
-        ) : (
-          <SceneTab onImportSong={() => void handleImportClick()} />
-        )}
-      </main>
+      <div className="app-row">
+        <main className="app-tab" role="tabpanel" aria-label={TAB_LABELS[tab]} data-tab={tab}>
+          {tab === 'studio' ? (
+            <StudioTab />
+          ) : tab === 'programmation' ? (
+            <ProgrammingTab />
+          ) : tab === 'rendu' ? (
+            <RenderTab />
+          ) : tab === 'setlist' ? (
+            <SetlistTab />
+          ) : tab === 'live' ? (
+            <LiveTab />
+          ) : (
+            <SceneTab onImportSong={() => void handleImportClick()} />
+          )}
+        </main>
+        {helpOpen && <HelpPanel onClose={() => setHelpOpen(false)} />}
+      </div>
       {/* The single 3D view, moved into the active tab. */}
       <StageHost />
       {pending && !song && (

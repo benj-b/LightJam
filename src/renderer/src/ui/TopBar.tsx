@@ -22,6 +22,8 @@ export interface FileCommands {
 interface Props extends FileCommands {
   /** An audio import is running: commands that would replace the project wait. */
   busy: boolean
+  helpOpen: boolean
+  onHelp(): void
 }
 
 const TABS: readonly AppTab[] = [
@@ -43,7 +45,7 @@ const QUALITY_LABELS: Record<Quality, string> = {
 }
 
 /** Application bar: file menu, workspaces, transport, display quality and history. */
-export function TopBar({ busy, ...commands }: Props): React.JSX.Element {
+export function TopBar({ busy, helpOpen, onHelp, ...commands }: Props): React.JSX.Element {
   return (
     <header className="tb">
       <span className="tb-logo">
@@ -57,6 +59,15 @@ export function TopBar({ busy, ...commands }: Props): React.JSX.Element {
       <span className="tb-spacer" />
       <QualitySelect />
       <History />
+      <button
+        type="button"
+        className="tb-btn"
+        aria-pressed={helpOpen}
+        title="Comment faire quoi dans LightJam (F1)"
+        onClick={onHelp}
+      >
+        Aide
+      </button>
     </header>
   )
 }
@@ -80,7 +91,7 @@ interface MenuItem {
   run(): void
 }
 
-function FileMenu({ busy, ...c }: Props): React.JSX.Element {
+function FileMenu({ busy, ...c }: FileCommands & { busy: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   // An export blocks every file command.
