@@ -411,6 +411,25 @@ describe('projectStore v2 song settings', () => {
     expect(st.getState().project.song!.sections[0].kind).toBe('autre')
   })
 
+  it('setSectionKind names the section after its kind; a written name stays, until asked', () => {
+    const st = songStore()
+    const names = (): string[] => st.getState().project.song!.sections.map((s) => s.name)
+    st.getState().renameSection('A', 'Couplet 1')
+    const [, b, ...rest] = names()
+    st.getState().setSectionKind('A', 'intro')
+    st.getState().setSectionKind('B', 'refrain')
+    expect(names()).toEqual(['Intro', b, ...rest])
+    st.getState().undo()
+    st.getState().undo()
+    expect(names()[0]).toBe('Couplet 1')
+
+    st.getState().nameSectionsFromKinds()
+    expect(names()).toEqual(['Autre', b, ...rest])
+    const steps = st.getState().past.length
+    st.getState().nameSectionsFromKinds()
+    expect(st.getState().past).toHaveLength(steps)
+  })
+
   it('setSectionCrowd chooses and clears the crowd mode, one undo step each; a split keeps it', () => {
     const st = songStore()
     const crowd = (i: number): unknown => st.getState().project.song!.sections[i].crowd

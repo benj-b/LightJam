@@ -1,7 +1,7 @@
 import { restOfShot } from '../camera/pose'
-import { kindName } from '../analysis/sections'
 import { beatsPerBarAt } from '../time/beatGrid'
 import { newId } from './ids'
+import { isAutomaticName, numberKind } from './sectionNames'
 import type { Beat, BeatGrid, Section, SectionKind } from './types'
 
 const EPS = 1e-6
@@ -9,13 +9,6 @@ const EPS = 1e-6
 /** True when [start, end) lasts at least one bar of the meter at `start`. */
 function atLeastOneBar(grid: BeatGrid, start: Beat, end: Beat): boolean {
   return end - start >= beatsPerBarAt(grid, start) - EPS
-}
-
-/** True when `name` is an automatic name of `kind`: its label, possibly numbered (« Refrain 2 »). */
-function isAutomaticName(name: string, kind: SectionKind): boolean {
-  const label = kindName(kind, 1, 1)
-  if (!name.startsWith(label)) return false
-  return /^( \d+)?$/.test(name.slice(label.length))
 }
 
 /**
@@ -73,13 +66,6 @@ export function insertSection(
   }
   out.push(fresh)
   out.sort((a, b) => a.start - b.start)
-  if (name === null) {
-    const auto = out.filter(
-      (s) => s.kind === kind && (s === fresh || isAutomaticName(s.name, kind))
-    )
-    auto.forEach((s, i) => {
-      s.name = kindName(kind, i + 1, auto.length)
-    })
-  }
+  if (name === null) numberKind(out, kind, (s) => s === fresh || isAutomaticName(s.name, kind))
   return out
 }

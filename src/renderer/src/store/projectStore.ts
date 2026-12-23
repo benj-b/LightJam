@@ -18,6 +18,7 @@ import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
 import { generateSection } from '@core/autoprog/generateSection'
 import { insertSection } from '@core/model/insertSection'
+import { changeKind, namesFromKinds } from '@core/model/sectionNames'
 
 export const MAX_HISTORY = 200
 
@@ -61,7 +62,10 @@ export interface ProjectState {
   splitSection(atBeat: Beat): void
   removeSection(id: Id): void
   setSectionFree(id: Id, free: boolean): void
+  /** The name follows the kind, unless the user wrote it (see `changeKind`). */
   setSectionKind(id: Id, kind: SectionKind): void
+  /** Names every section after its kind, except those the user named (see `namesFromKinds`). */
+  nameSectionsFromKinds(): void
   /** What the crowd does in a section; null = automatic. */
   setSectionCrowd(id: Id, mode: CrowdMode | null): void
   /** The user's shot of the given sections in the video; null = automatic. One undo step. */
@@ -521,7 +525,17 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           const s = p.song?.sections.find((x) => x.id === id)
           if (!s || s.kind === kind) return cancel()
-          s.kind = kind
+          changeKind(p.song!.sections, id, kind)
+        })
+      },
+      nameSectionsFromKinds: () => {
+        mutate((p) => {
+          const sections = p.song?.sections ?? []
+          const names = namesFromKinds(sections)
+          if (sections.every((s, i) => s.name === names[i])) return cancel()
+          sections.forEach((s, i) => {
+            s.name = names[i]
+          })
         })
       },
       setSectionCrowd: (id, mode) => {

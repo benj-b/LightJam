@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Beat, BeatGrid, Section } from '@core/model/types'
+import { namesFromKinds } from '@core/model/sectionNames'
 import { barAt, barStartBeat, beatsPerBarAt } from '@core/time/beatGrid'
 import { beatToX } from './geometry'
 import { copySectionLighting, pasteOnSection } from './clipboard'
@@ -133,8 +134,14 @@ export function SectionsLane({ sections, height }: Props): React.JSX.Element {
     e.stopPropagation()
     const beat = snap(beatAt(e.clientX))
     const st = projectStore.getState()
+    const names = namesFromKinds(sections)
     openMenu(e, [
       { label: 'Renommer', onSelect: () => setEditing(s.id) },
+      {
+        label: "Renommer tout d'après les types",
+        disabled: sections.every((x, i) => x.name === names[i]),
+        onSelect: () => st.nameSectionsFromKinds()
+      },
       {
         label: 'Couper ici',
         onSelect: () => st.splitSection(beat),
