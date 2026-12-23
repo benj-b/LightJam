@@ -127,3 +127,22 @@ test('several lights: moved together in the 3D, set, duplicated and deleted at o
   await click(a)
   expect(await x()).toBeCloseTo(xa, 2)
 })
+
+test('a light duplicated across the stage', async () => {
+  const before = await fixtureIds()
+  const side = inspector().getByLabel('Côté x (m)', { exact: true })
+  const pan = inspector().getByLabel('Rotation (°)', { exact: true })
+  // Somewhere its pair is not.
+  await side.fill('-2.35')
+  await side.press('Enter')
+  await pan.fill('30')
+  await pan.press('Enter')
+  const mirror = inspector().getByRole('button', { name: 'Dupliquer en miroir' })
+  await mirror.click()
+  await expect.poll(async () => (await fixtureIds()).length).toBe(before.length + 1)
+  await expect.poll(x).toBeCloseTo(2.35, 2)
+  await expect(pan).toHaveValue('-30')
+  // Its pair is there now.
+  await expect(mirror).toBeDisabled()
+  if (process.env.LIGHTJAM_SHOT) await page.screenshot({ path: process.env.LIGHTJAM_SHOT })
+})
