@@ -15,7 +15,8 @@ import {
 import { decodedMono, isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
 import { tempoChoices } from '@core/analysis/tempo'
-import { projectStore, useProjectStore } from './store/projectStore'
+import { sameTrim } from '@core/analysis/trim'
+import { projectStore, useProjectStore, type AudioData } from './store/projectStore'
 import { blockedBy, duringFileWork, exportOver, uiStore, useUiStore } from './store/uiStore'
 import { setlistStore } from './store/setlistStore'
 import { bindTabToProject } from './store/tabSync'
@@ -50,7 +51,7 @@ import { SetlistTab } from './ui/tabs/SetlistTab'
 import { RenderTab } from './ui/tabs/RenderTab'
 
 /** The answered song, waiting for the kit choice (stage without fixtures). */
-interface PendingSong { song: Song; audio: AudioFile }
+interface PendingSong { song: Song; audio: AudioData }
 
 const NEW_PROJECT_NAME = 'Sans titre'
 
@@ -340,11 +341,20 @@ function App(): React.JSX.Element {
 
   const handleAnswers = async (answers: SongAnswers): Promise<void> => {
     if (!pending) return
-    const { audio } = pending
-    let analysis = [pending.analysis, pending.found].find((a) => a?.bpm === answers.bpm)
+    const { name, bytes, trim } = pending.audio
+    const recut = !sameTrim(answers.trim, trim ?? null)
+    const audio = recut
+      ? { name, bytes, ...(answers.trim ? { trim: answers.trim } : {}) }
+      : pending.audio
+    let analysis = recut
+      ? undefined
+      : [pending.analysis, pending.found].find((a) => a?.bpm === answers.bpm)
     if (!analysis) {
-      analysis = await analyzeInWorker(await decodedMono(audio), { forcedBpm: answers.bpm })
+      // Without a tempo found there was none to choose: it is looked for again.
+      const opts = pending.analysis.usedFallback ? undefined : { forcedBpm: answers.bpm }
+      analysis = await analyzeInWorker(await decodedMono(audio), opts)
       if (answering.current !== pending) return
+      setUsedFallback(analysis.usedFallback)
     }
     const built: Song = {
       kind: answers.kind,
@@ -428,6 +438,8 @@ function App(): React.JSX.Element {
           <SongQuestions
             suggestedMood={pending.analysis.suggestedMood}
             defaultTitle={stripExtension(pending.audio.name)}
+            audio={pending.audio}
+            sound={pending.sound}
             bpm={pending.analysis.bpm}
             tempos={
               pending.analysis.usedFallback

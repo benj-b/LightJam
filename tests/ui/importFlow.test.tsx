@@ -28,6 +28,11 @@ const analysis: AnalysisResult = {
   usedFallback: false
 }
 
+const SOUND = {
+  durationSec: 100,
+  peaks: { bucketsPerSec: 1, min: new Float32Array(100), max: new Float32Array(100) }
+}
+
 const importSong = vi.hoisted(() => vi.fn())
 vi.mock('../../src/renderer/src/audio/importSong', async (orig) => ({
   ...(await orig<typeof import('../../src/renderer/src/audio/importSong')>()),
@@ -45,6 +50,7 @@ vi.mock('../../src/renderer/src/audio/decode', async (orig) => ({
 }))
 
 import App from '../../src/renderer/src/App'
+import { decodedMono } from '../../src/renderer/src/audio/decode'
 
 const api = {
   openShow: vi.fn(),
@@ -137,7 +143,8 @@ beforeEach(() => {
   analyzeInWorker.mockReset()
   importSong.mockImplementation(async (file: { name: string; bytes: Uint8Array }) => ({
     analysis,
-    audio: file
+    audio: file,
+    sound: SOUND
   }))
   projectStore.getState().loadFrom(createEmptyProject('Sans titre'), null, null)
   uiStore.setState({ activeTab: 'scene', selection: [], loop: null, audioStatus: 'none' })
@@ -287,7 +294,7 @@ describe('the tempo chosen at import', () => {
   const at = (bpm: number): AnalysisResult => ({ ...analysis, bpm, baseBpm: bpm })
 
   it('one already analysed is used at once', async () => {
-    importSong.mockResolvedValue({ analysis: at(93), found: at(186), audio: NEW_AUDIO })
+    importSong.mockResolvedValue({ analysis: at(93), found: at(186), audio: NEW_AUDIO, sound: SOUND })
     await start()
     pick('186 BPM')
     await click("Générer l'éclairage", dialog('Le morceau'))
@@ -313,6 +320,35 @@ describe('the tempo chosen at import', () => {
     await act(async () => done())
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(projectStore.getState().project.song).toBeNull()
+  })
+})
+
+describe('the blanks cut at import', () => {
+  const trim = { start: 2, end: 90 }
+  const start = async (): Promise<void> => {
+    importSong.mockResolvedValue({ analysis, audio: { ...NEW_AUDIO, trim }, sound: SOUND })
+    render(<App />)
+    act(() => projectStore.getState().loadFrom({ ...songProject(), song: null }, null, null))
+    api.pickAudio.mockResolvedValue(NEW_AUDIO)
+    await menu(/Importer un morceau/)
+  }
+
+  it('those found are kept as they were analysed', async () => {
+    await start()
+    await click("Générer l'éclairage", dialog('Le morceau'))
+    expect(analyzeInWorker).not.toHaveBeenCalled()
+    expect(projectStore.getState().audio).toEqual({ ...NEW_AUDIO, trim })
+  })
+
+  it('others have the song analysed again, at the tempo chosen', async () => {
+    analyzeInWorker.mockResolvedValue({ ...analysis, durationSec: 42 })
+    await start()
+    await click('Garder tout le morceau', dialog('Le morceau'))
+    await click("Générer l'éclairage", dialog('Le morceau'))
+    expect(vi.mocked(decodedMono).mock.lastCall![0]).toEqual(NEW_AUDIO)
+    expect(analyzeInWorker.mock.lastCall![1]).toEqual({ forcedBpm: 120 })
+    expect(projectStore.getState().audio).toEqual(NEW_AUDIO)
+    expect(projectStore.getState().project.song!.durationSec).toBe(42)
   })
 })
 

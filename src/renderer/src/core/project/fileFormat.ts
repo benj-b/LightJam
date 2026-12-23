@@ -2,6 +2,7 @@ import { zipSync, unzipSync, strToU8, strFromU8, type Zippable } from 'fflate'
 import type { GenreId, MoodId, Project, Quality, RGB, TabId, SectionShot } from '../model/types'
 import { sanitizeShot } from '../camera/pose'
 import { newId } from '../model/ids'
+import type { AudioTrim } from '../analysis/trim'
 import { estimateBpm } from '../time/beatGrid'
 import { isSectionKind, kindFromName } from '../model/sectionKinds'
 import { isAutoEffectId } from '../autoprog/allowed'
@@ -12,6 +13,11 @@ import { isCrowdMode } from '../anim/crowdScenes'
 import { lookFromId, sanitizeLook, sanitizeSecond } from '../model/memberLook'
 
 export const CURRENT_SCHEMA_VERSION = 3
+/**
+ * Version of a file whose song is shortened: the same project, plus `audioTrim`. A LightJam that
+ * does not know it would play the song whole, away from its lights: it must refuse the file.
+ */
+const TRIMMED_SCHEMA_VERSION = 4
 
 const MESSAGES = {
   corrompu: "Ce fichier est endommagé ou n'est pas un projet LightJam.",
@@ -35,11 +41,14 @@ export class ShowFileError extends Error {
 const PROJECT_ENTRY = 'project.json'
 const AUDIO_PREFIX = 'audio/'
 
-type Audio = { name: string; bytes: Uint8Array }
+type Audio = { name: string; bytes: Uint8Array; trim?: AudioTrim }
 
 export function serializeShow(project: Project, audio: Audio | null): Uint8Array {
+  const written = audio?.trim
+    ? { ...project, schemaVersion: TRIMMED_SCHEMA_VERSION, audioTrim: audio.trim }
+    : project
   const entries: Zippable = {
-    [PROJECT_ENTRY]: strToU8(JSON.stringify(project))
+    [PROJECT_ENTRY]: strToU8(JSON.stringify(written))
   }
   // Stored, not deflated: WAV data hardly compresses, and deflating it froze the UI on save.
   if (audio) entries[AUDIO_PREFIX + audio.name] = [audio.bytes, { level: 0 }]
@@ -280,7 +289,7 @@ function upgrade(raw: unknown): Record<string, unknown> {
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
     throw new ShowFileError('corrompu')
   }
-  if (version > CURRENT_SCHEMA_VERSION) throw new ShowFileError('version-future')
+  if (version > TRIMMED_SCHEMA_VERSION) throw new ShowFileError('version-future')
   let current: Record<string, unknown> = { ...raw }
   while (version < CURRENT_SCHEMA_VERSION) {
     current = MIGRATIONS[version](current)
@@ -292,6 +301,15 @@ function upgrade(raw: unknown): Record<string, unknown> {
 
 export function migrate(raw: unknown): Project {
   return normalize(upgrade(raw))
+}
+
+/** The two points of a shortened song; without right ones its lights would not match its sound. */
+function trimFrom(raw: unknown): { trim?: AudioTrim } {
+  if (raw === undefined || raw === null) return {}
+  if (!isRecord(raw)) return corrupt()
+  const { start, end } = raw
+  if (typeof start !== 'number' || typeof end !== 'number' || !(start >= 0 && end > start)) return corrupt()
+  return { trim: { start, end } }
 }
 
 export function parseShow(bytes: Uint8Array): { project: Project; audio: Audio | null } {
@@ -309,10 +327,12 @@ export function parseShow(bytes: Uint8Array): { project: Project; audio: Audio |
   } catch {
     throw new ShowFileError('corrompu')
   }
-  const current = upgrade(raw)
+  const { audioTrim, ...current } = upgrade(raw)
   const audioKey = Object.keys(files).find((k) => k.startsWith(AUDIO_PREFIX) && k.length > AUDIO_PREFIX.length)
   if (current.song && !audioKey) throw new ShowFileError('audio-manquant')
   const project = normalize(current)
-  const audio = audioKey ? { name: audioKey.slice(AUDIO_PREFIX.length), bytes: files[audioKey] } : null
+  const audio = audioKey
+    ? { name: audioKey.slice(AUDIO_PREFIX.length), bytes: files[audioKey], ...trimFrom(audioTrim) }
+    : null
   return { project, audio }
 }

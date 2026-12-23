@@ -10,7 +10,7 @@ import { projectStore } from '../store/projectStore'
 import { setlistStore } from '../store/setlistStore'
 import { uiStore } from '../store/uiStore'
 import { cameraPresets, type CameraPreset } from '../three/cameraPresets'
-import { EXPORT_SAMPLE_RATE } from './audioRange'
+import { EXPORT_SAMPLE_RATE, fileRange } from './audioRange'
 import { createConcertSound, type ConcertSound } from './concertSound'
 import {
   defaultDeps as videoDeps,
@@ -108,7 +108,7 @@ export async function renderConcert(
       const frames = framesOf(project.song.durationSec)
       try {
         const end = frames / fps
-        const decoded = await deps.loadAudio(audio.bytes, 0, end)
+        const decoded = await deps.loadAudio(audio.bytes, ...fileRange(audio.trim, 0, end))
         const shots = exportShots(opts.camera, project.song, project.stage, { start: 0, end })
         return { index: i, project, frames, shots, sound: decoded }
       } catch {

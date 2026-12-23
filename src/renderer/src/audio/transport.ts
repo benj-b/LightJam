@@ -111,7 +111,7 @@ export function createTransport(
     }
     ui.getState().setAudioStatus('loading')
     player
-      .load(audio.bytes)
+      .load(audio.bytes, audio.trim)
       .then(() => {
         if (token === loadToken) ui.getState().setAudioStatus('ready')
       })

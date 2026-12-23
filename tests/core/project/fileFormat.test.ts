@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { lookFromId } from '@core/model/memberLook'
-import { zipSync, strToU8 } from 'fflate'
+import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate'
 import { createEmptyProject } from '@core/model/defaults'
 import type { Project } from '@core/model/types'
 import {
@@ -70,8 +70,8 @@ describe('fileFormat', () => {
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8('{"a":1}') })), 'corrompu')
   })
 
-  it('rejects schemaVersion 4 as version-future', () => {
-    const raw = { ...sampleProject(), schemaVersion: 4 }
+  it('rejects schemaVersion 5 as version-future', () => {
+    const raw = { ...sampleProject(), schemaVersion: 5 }
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(raw)) })), 'version-future')
   })
 
@@ -250,8 +250,33 @@ describe('migrate: shape validation and defaults (final review I5)', () => {
   })
 
   it('reports a newer version before a missing audio', () => {
-    const r = { ...raw(), schemaVersion: 4, song: song() }
+    const r = { ...raw(), schemaVersion: 5, song: song() }
     expectCode(() => parseShow(zipSync({ 'project.json': strToU8(JSON.stringify(r)) })), 'version-future')
+  })
+})
+
+describe('a shortened song', () => {
+  const audio = { name: 'a.wav', bytes: new Uint8Array([1, 2]), trim: { start: 1.5, end: 9 } }
+  const written = (bytes: Uint8Array): Record<string, unknown> =>
+    JSON.parse(strFromU8(unzipSync(bytes)['project.json']))
+
+  it('keeps the whole file and the two points', () => {
+    const project = sampleProject()
+    const back = parseShow(serializeShow(project, audio))
+    expect(back.audio).toEqual(audio)
+    expect(back.project).toEqual(parseShow(serializeShow(project, null)).project)
+  })
+
+  it('an older LightJam, which would play it whole, refuses it; the others it still opens', () => {
+    expect(written(serializeShow(sampleProject(), audio)).schemaVersion).toBe(4)
+    const { trim: _none, ...whole } = audio
+    expect(written(serializeShow(sampleProject(), whole)).schemaVersion).toBe(3)
+  })
+
+  it('damaged points are corrompu: the lights would no longer match the sound', () => {
+    for (const trim of [{ start: 5, end: 2 }, { start: -1, end: 2 }, { start: 0 }, 'x']) {
+      expectCode(() => parseShow(serializeShow(sampleProject(), { ...audio, trim: trim as never })), 'corrompu')
+    }
   })
 })
 

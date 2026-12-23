@@ -1,7 +1,22 @@
+import type { AudioTrim } from '@core/analysis/trim'
+
 /** Sample rate of the exported audio track. */
 export const EXPORT_SAMPLE_RATE = 48000
 /** Channel count of the exported audio track. */
 export const EXPORT_CHANNELS = 2
+
+/**
+ * Where `[startSec, endSec)` of a song is in its audio file. A video may go a little past the end
+ * of the song, up to a whole frame: what was cut there stays out.
+ */
+export function fileRange(
+  trim: AudioTrim | undefined,
+  startSec: number,
+  endSec: number
+): [number, number] {
+  if (!trim) return [startSec, endSec]
+  return [trim.start + startSec, Math.min(trim.end, trim.start + endSec)]
+}
 
 /**
  * Copy of `[startSec, endSec)` of `buffer`, with the same sample rate and channels. Times are

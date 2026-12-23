@@ -3,7 +3,7 @@ import { createPlayer, type Player } from '../../src/renderer/src/audio/player'
 
 /** Minimal AudioContext: a clock the test drives, sources that record start/stop. */
 function fakeContext(latency: { outputLatency?: number; baseLatency?: number }) {
-  const sources: { offset: number; stopped: boolean; onended: (() => void) | null }[] = []
+  const sources: { offset: number; length?: number; stopped: boolean; onended: (() => void) | null }[] = []
   const decoded: ArrayBuffer[] = []
   let onError = (): void => {}
   const ctx = {
@@ -28,7 +28,11 @@ function fakeContext(latency: { outputLatency?: number; baseLatency?: number }) 
         stopped: false,
         connect: () => {},
         disconnect: () => {},
-        start: (_when: number, offset: number) => { src.offset = offset },
+        length: undefined as number | undefined,
+        start: (_when: number, offset: number, length?: number) => {
+          src.offset = offset
+          src.length = length
+        },
         stop: () => { src.stopped = true }
       }
       sources.push(src)
@@ -67,6 +71,24 @@ describe('player', () => {
     player.pause()
     expect(f.sources[0].stopped).toBe(true)
     expect(player.currentSec()).toBeCloseTo(2.95, 10)
+  })
+
+  it('a shortened song starts and ends at its two points, and counts from the first', async () => {
+    const f = fakeContext({})
+    const player = createPlayer(() => f.ctx as unknown as AudioContext)
+    await player.load(new Uint8Array([0]), { start: 3, end: 8 })
+    player.play(1)
+    expect([f.sources[0].offset, f.sources[0].length]).toEqual([4, 4])
+    f.ctx.currentTime = 2
+    expect(player.currentSec()).toBe(3)
+    f.ctx.currentTime = 60
+    expect(player.currentSec()).toBe(5)
+    f.sources[0].onended!()
+    expect(player.currentSec()).toBe(5)
+    // The next song is whole again.
+    await player.load(new Uint8Array([0]))
+    player.play(1)
+    expect(f.sources[1].offset).toBe(1)
   })
 
   it('falls back to baseLatency and calls onEnded only on a natural end', async () => {

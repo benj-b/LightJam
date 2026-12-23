@@ -33,6 +33,23 @@ describe('importSong', () => {
     expect([out.analysis.bpm, out.found?.bpm]).toEqual([93, 186])
   })
 
+  it('leaves the blanks out of the analysis, and shows the whole file', async () => {
+    const sampleRate = 1000
+    const samples = new Float32Array(20 * sampleRate).fill(0.5, 4 * sampleRate, 14 * sampleRate)
+    const lengths: number[] = []
+    const analyze = async (a: { samples: Float32Array }): Promise<AnalysisResult> => {
+      lengths.push(a.samples.length / sampleRate)
+      return fakeResult
+    }
+    const file = { name: 'a.mp3', bytes: new Uint8Array([1]) }
+    const out = await importSong(file, analyze, async () => ({ samples, sampleRate }))
+    expect(out.audio.trim!.start).toBeCloseTo(3.8, 1)
+    expect(out.audio.trim!.end).toBeCloseTo(14.5, 1)
+    expect(lengths[0]).toBeCloseTo(10.7, 1)
+    expect(out.sound.durationSec).toBe(20)
+    expect(out.sound.peaks.max.length / out.sound.peaks.bucketsPerSec).toBe(20)
+  })
+
   it('rejects invalid bytes without analyzing', async () => {
     const analyze = vi.fn(async () => fakeResult)
     const decode = vi.fn(async () => {
