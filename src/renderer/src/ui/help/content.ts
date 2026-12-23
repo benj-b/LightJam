@@ -333,7 +333,7 @@ export const HELP: HelpSection[] = [
       {
         id: 'plusieurs-projecteurs',
         title: 'Régler, déplacer ou dupliquer plusieurs projecteurs à la fois',
-        words: 'sélection multiple aligner espacer copier dupliquer supprimer ensemble lot',
+        words: 'sélection multiple aligner espacer copier dupliquer miroir symétrie gauche droite côté supprimer ensemble lot',
         steps: [
           "Clique sur le premier, puis [[Maj+clic]] sur les autres : dans la 3D, ou sur le plan de l'onglet **Programmation**. [[Maj+clic]] une deuxième fois en retire un.",
           "Dans **Studio**, le panneau de droite les règle tous : ce que tu changes s'applique à toute la sélection. « Différents » veut dire qu'ils n'ont pas la même valeur.",
@@ -343,6 +343,7 @@ export const HELP: HelpSection[] = [
           'Prendre tout un groupe : clique sur le nom de sa ligne à gauche de la timeline, puis **Sélectionner ses appareils**.',
           '**Aligner sur le premier choisi** les met tous à sa profondeur. **Espacer régulièrement** met le même écart entre voisins, sans bouger les deux du bout.',
           "« Dupliquer les appareils », en bas du panneau, pose des copies juste à côté, déjà sélectionnées. Pour un seul projecteur : **Dupliquer l'appareil**. Elles s'allument comme leurs originaux.",
+          "**Dupliquer en miroir** fait pareil de l'autre côté de la scène : place et règle la moitié gauche, et la droite suit, tournée en symétrie. Un projecteur du milieu, ou qui a déjà son jumeau en face, n'est pas copié.",
           "« Supprimer les appareils » les enlève d'un coup. [[Ctrl+Z]] annule."
         ],
         see: ['grouper', 'placer']

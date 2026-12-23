@@ -6,6 +6,7 @@ import { projectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
 import { NumberField, SelectField, MIXED } from './fields'
 import { LIGHT_ROLES, MOUNT_LABELS } from './labels'
+import { MirrorButton } from './MirrorButton'
 import { differ, duplicateFixtures } from './shared'
 
 const AXES: { axis: keyof Vec3; label: string; min: number; max: number }[] = [
@@ -113,6 +114,7 @@ export function FixturesInspector({ fixtures }: { fixtures: Fixture[] }): React.
       <button type="button" className="pn-button" onClick={() => duplicateFixtures(ids)}>
         Dupliquer les {fixtures.length} appareils
       </button>
+      <MirrorButton fixtures={fixtures} />
       <button
         type="button"
         className="pn-button pn-danger"
