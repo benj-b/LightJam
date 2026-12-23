@@ -40,6 +40,15 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   range: 'song'
 }
 
+/** Blocks and curve points being dragged together: drawn `shift` beats away until released. */
+export interface TimelineDrag {
+  shift: Beat
+  /** Alt: copies go there, the originals stay. */
+  copy: boolean
+  /** New values of the curve points dragged up or down. */
+  values: Record<Id, number>
+}
+
 export interface UiState {
   activeTab: AppTab
   selection: SelectionItem[]
@@ -57,6 +66,8 @@ export interface UiState {
   programmingTimelineShare: number
   /** True while a tempo re-tracking runs: tempo markers can neither be dragged nor edited. */
   retracking: boolean
+  /** The selection being dragged in the timeline; null when it is not. */
+  timelineDrag: TimelineDrag | null
   /** Clips and curve points copied with Ctrl+C or « Copier », here or in another window. */
   timelineClipboard: TimelineClipboard | null
   /** What the last paste could not place, shown until it is closed; null when nothing. */
@@ -90,6 +101,7 @@ export interface UiState {
   setStudioTimelineShare(share: number): void
   setProgrammingTimelineShare(share: number): void
   setRetracking(retracking: boolean): void
+  setTimelineDrag(drag: TimelineDrag | null): void
   setTimelineClipboard(clipboard: TimelineClipboard | null): void
   setNotice(notice: string | null): void
   setColorClipboard(c: RGB | null): void
@@ -117,6 +129,7 @@ export function createUiStore(): UiStore {
     studioTimelineShare: 0.4,
     programmingTimelineShare: 0.62,
     retracking: false,
+    timelineDrag: null,
     timelineClipboard: null,
     notice: null,
     colorClipboard: null,
@@ -141,6 +154,7 @@ export function createUiStore(): UiStore {
         return { selection: rest.length < selection.length ? rest : [...selection, item] }
       }),
     clearSelection: () => set({ selection: [] }),
+    setTimelineDrag: (timelineDrag) => set({ timelineDrag }),
     setPlayhead: (playheadBeat) => set({ playheadBeat }),
     setPlaying: (playing) => set({ playing }),
     setLoop: (loop) => set({ loop }),

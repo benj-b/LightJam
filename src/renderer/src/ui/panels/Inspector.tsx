@@ -87,7 +87,9 @@ function InspectorBody({
   const ids = selection.map((s) => s.id).join()
   if (fixtures.length > 1 && clips.length + others.length === 0)
     return <FixturesInspector key={ids} fixtures={fixtures} />
-  if (clips.length > 0 && fixtures.length + others.length === 0)
+  // Curve points picked along with blocks (rectangle) have no setting of their own.
+  const points = others.filter((s) => s.kind === 'keyframe').length
+  if (clips.length > (points > 0 ? 1 : 0) && fixtures.length + others.length === points)
     return <ClipsInspector key={ids} hits={clips} project={project} />
   if (fixtures.length + clips.length + others.length > 1) {
     return (

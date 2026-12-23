@@ -7,10 +7,12 @@ import {
   copySelection,
   duplicateClipAt,
   duplicateSelection,
+  duplicateSelectionBy,
   fitsLane,
   pasteClipboard
 } from './clipboard'
 import { deleteSelection } from './actions'
+import { dragGroup } from './groupDrag'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 import { clipColor, clipColorKeys, COLOR_LABELS, sameColor } from '../colorKeys'
@@ -83,8 +85,9 @@ interface Preview {
 }
 
 /**
- * A clip: drag to move, Alt+drag to move a copy, drag an edge to resize (snapped), click to
- * select. Right-click: copy, paste (right after the clip), duplicate, copy / paste its
+ * A clip: drag to move (with the rest of the selection when it is part of it), Alt+drag to move
+ * a copy, drag an edge to resize (snapped), click to select. Maj+drag draws the selection
+ * rectangle (see `useMarquee`). Right-click: copy, paste (right after the clip), duplicate, copy / paste its
  * colours, delete (the whole selection when the clip is part of it).
  */
 export function ClipView({
@@ -99,7 +102,11 @@ export function ClipView({
 }): React.JSX.Element | null {
   const { view, width, snap, openMenu } = useTimeline()
   const selected = useUiStore((s) => s.selection.some((k) => k.kind === 'clip' && k.id === clip.id))
-  const [preview, setPreview] = useState<Preview | null>(null)
+  const [own, setPreview] = useState<Preview | null>(null)
+  const group = useUiStore((s) => (selected ? s.timelineDrag : null))
+  const preview: Preview | null = group
+    ? { start: clip.start + group.shift, length: clip.length, copy: group.copy }
+    : own
 
   // An Alt+drag draws the copy at the preview, and the original where it is.
   const shown = preview && !preview.copy ? preview : clip
@@ -113,21 +120,52 @@ export function ClipView({
 
   const onPointerDown = (e: React.PointerEvent, mode: ClipDragMode): void => {
     if (e.button !== 0) return
+    const item = { kind: 'clip' as const, id: clip.id }
+    if (e.shiftKey && !e.altKey) {
+      // A click adds the clip or takes it out; a drag is the rectangle's, drawn by the tracks.
+      startDrag(
+        e,
+        {
+          move: () => {},
+          end: (_dx, _dy, moved) => {
+            if (!moved) uiStore.getState().toggleSelected(item)
+          },
+          cancel: () => {}
+        },
+        { capture: false }
+      )
+      return
+    }
     e.stopPropagation()
     e.preventDefault()
-    const additive = e.shiftKey || e.ctrlKey || e.metaKey
+    const additive = e.ctrlKey || e.metaKey
     // Only a move duplicates: Alt on a resize handle is a plain resize.
     const copy = mode === 'move' && e.altKey
     const at = (dx: number): { start: number; length: number } =>
       dragClip(clip, mode, dx / view.zoom, snap)
+    const together = mode === 'move' ? dragGroup(clip.id) : null
+    const shiftAt = (dx: number): number => together?.limit(at(dx).start - clip.start) ?? 0
+    const drop = (): void => {
+      if (together) uiStore.getState().setTimelineDrag(null)
+      setPreview(null)
+    }
     startDrag(e, {
-      move: (dx) => setPreview({ ...at(dx), copy }),
+      move: (dx) => {
+        if (together) uiStore.getState().setTimelineDrag({ shift: shiftAt(dx), copy, values: {} })
+        else setPreview({ ...at(dx), copy })
+      },
       end: (dx, _dy, moved) => {
-        setPreview(null)
+        drop()
         if (!moved) {
           const ui = uiStore.getState()
-          if (additive) ui.toggleSelected({ kind: 'clip', id: clip.id })
-          else ui.select([{ kind: 'clip', id: clip.id }])
+          if (additive) ui.toggleSelected(item)
+          else ui.select([item])
+          return
+        }
+        if (together) {
+          const shift = shiftAt(dx)
+          if (!copy) projectStore.getState().shiftTimelineItems(together.ids, shift)
+          else if (shift !== 0) duplicateSelectionBy(projectStore, uiStore, shift)
           return
         }
         const r = at(dx)
@@ -137,9 +175,9 @@ export function ClipView({
         }
         if (r.start !== clip.start || r.length !== clip.length)
           projectStore.getState().updateClip(clip.id, r)
-        if (!selected) uiStore.getState().select([{ kind: 'clip', id: clip.id }])
+        if (!selected) uiStore.getState().select([item])
       },
-      cancel: () => setPreview(null)
+      cancel: drop
     })
   }
 

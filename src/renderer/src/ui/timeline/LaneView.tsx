@@ -32,7 +32,8 @@ export function LaneView({ track, param, lane }: Props): React.JSX.Element {
   const onPointerDown = (e: React.PointerEvent): void => {
     if (e.target !== e.currentTarget || e.button !== 0) return
     if (!e.altKey) {
-      uiStore.getState().clearSelection()
+      // With a key held, the rectangle that may follow adds to the selection.
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey) uiStore.getState().clearSelection()
       return
     }
     e.preventDefault()

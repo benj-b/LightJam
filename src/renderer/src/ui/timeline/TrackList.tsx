@@ -135,7 +135,17 @@ const MIN_LABEL_PX = 24
 function TrackSummary({ track }: { track: Track }): React.JSX.Element {
   const { view, width } = useTimeline()
   const selection = useUiStore((s) => s.selection)
-  const blocks = useMemo(() => summaryBlocks(track), [track])
+  const drag = useUiStore((s) => s.timelineDrag)
+  const blocks = useMemo(() => {
+    if (!drag || drag.copy) return summaryBlocks(track)
+    // Selected clips being dragged: shown where they are for now.
+    const chosen = new Set(selection.filter((s) => s.kind === 'clip').map((s) => s.id))
+    const lanes = track.lanes.map((l) => ({
+      ...l,
+      clips: l.clips.map((c) => (chosen.has(c.id) ? { ...c, start: c.start + drag.shift } : c))
+    }))
+    return summaryBlocks({ ...track, lanes })
+  }, [track, drag, selection])
   return (
     <>
       {blocks.map((b) => {
