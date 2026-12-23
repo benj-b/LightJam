@@ -1,3 +1,4 @@
+import { trackBeatChain } from './beats'
 import { makeAutocorrelation, parabolicPeak, valueNear } from './tempo'
 
 /**
@@ -34,6 +35,17 @@ const TEMPO_DOMINANCE = 1.5
 const TEMPO_RUN_TOLERANCE = 0.06
 /** A local tempo whose double is in range and has at least this share of its periodicity is that double (the faster pulse is the one played). */
 const TEMPO_FASTER_OCTAVE = 0.5
+/**
+ * A dotted or triplet riff over a steady beat has a tempo of its own, at one of these ratios of the
+ * song's (within RIFF_TOLERANCE). It is a real tempo change only when the song's beat has stopped:
+ * the hits on its beats, away from those of the riff, fall below BEAT_GONE times the mean of the
+ * passage. Measured: 0 to 0.2 for real changes, 1.0 to 1.2 under the riffs of three songs.
+ */
+const RIFF_RATIOS = [2 / 3, 3 / 4, 4 / 3, 3 / 2]
+const RIFF_TOLERANCE = 0.02
+const BEAT_GONE = 0.5
+/** Beats of the song and of the riff closer than this are the same hit. */
+const SAME_HIT_SEC = 0.06
 /** Pulse levels of the hits, in beats: every beat, every other beat, every 4 beats. */
 const PULSE_LEVELS = [1, 2, 4]
 /** The pulse level of a window: the fastest whose periodicity reaches this share of the strongest level's. */
@@ -125,6 +137,38 @@ function localTempoLag({ r, gridLag }: BarWindow): number | null {
     valueNear(r, gridLag / 2)
   )
   return r(best) >= TEMPO_DOMINANCE * grid ? lag : null
+}
+
+/** True for a riff at a simple ratio of the song's tempo while the song's own beat is still played. */
+function isRiffOverBeat(
+  onset: Float32Array,
+  hopSec: number,
+  beatTimes: number[],
+  startBeat: number,
+  endBeat: number,
+  ratio: number,
+  baseBpm: number
+): boolean {
+  if (!RIFF_RATIOS.some((r) => Math.abs(ratio / r - 1) <= RIFF_TOLERANCE)) return false
+  const from = beatTimes[startBeat]
+  const to = beatTimes[endBeat]
+  const riff = trackBeatChain(onset, hopSec, ratio * baseBpm, from, to)
+  const own = beatTimes
+    .slice(startBeat, endBeat)
+    .filter((t) => riff.every((q) => Math.abs(q - t) > SAME_HIT_SEC))
+  if (own.length === 0) return false
+  const hit = (frame: number): number => {
+    let v = 0
+    for (let f = Math.max(0, frame - 2); f <= Math.min(onset.length - 1, frame + 2); f++)
+      if (onset[f] > v) v = onset[f]
+    return v
+  }
+  const mean = (values: number[]): number => values.reduce((s, v) => s + v, 0) / values.length
+  const f0 = Math.max(0, Math.round(from / hopSec))
+  const all = Array.from({ length: Math.max(1, Math.round(to / hopSec) - f0) }, (_, i) =>
+    hit(f0 + i)
+  )
+  return mean(own.map((t) => hit(Math.round(t / hopSec)))) >= BEAT_GONE * mean(all)
 }
 
 interface Run {
@@ -279,7 +323,7 @@ function refineRuns(
  * on a bar line; bars of `beatsPerBar` beats).
  * - Tempo change: the local tempo (autocorrelation peak within grid tempo ÷ 1.5 … × 1.5) is more
  *   than 8 % away from the grid's tempo and clearly stronger than the grid's period at all its
- *   octaves, for at least 4 bars. Entry ratio = local tempo / grid tempo; ratio 1 at its end.
+ *   octaves, for at least 4 bars, and is not a syncopated riff over it (isRiffOverBeat). Entry ratio = local tempo / grid tempo; ratio 1 at its end.
  * - Half-time: density of hits. The song's usual pulse level is the fastest of 1, 2 or 4 beats
  *   (of the local tempo) that carries the hits; a passage where that level weakens against the
  *   next slower one (the hits come every other time) well below the song's median, for at least
@@ -305,8 +349,20 @@ export function detectTempoSegments(
 
   // Tempo changes.
   const tempoLags = win.long.map(localTempoLag)
-  const found = runs(tempoLags, (a, b) => Math.abs(a / b - 1) <= TEMPO_RUN_TOLERANCE)
-  const lags = found.map((run) => median(tempoLags.slice(run.start, run.end) as number[]))
+  const lagOf = (run: Run): number => median(tempoLags.slice(run.start, run.end) as number[])
+  const found = runs(tempoLags, (a, b) => Math.abs(a / b - 1) <= TEMPO_RUN_TOLERANCE).filter(
+    (run) =>
+      !isRiffOverBeat(
+        onset,
+        hopSec,
+        beatTimes,
+        run.start * bpb,
+        run.end * bpb,
+        60 / (lagOf(run) * hopSec) / baseBpm,
+        baseBpm
+      )
+  )
+  const lags = found.map(lagOf)
   const tempoRuns = refineRuns(
     found,
     (i, bar) => win.at(bar, lags[i]) - win.at(bar, win.long[bar].gridLag),

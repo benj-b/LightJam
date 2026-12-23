@@ -52,6 +52,36 @@ describe('detectTempoSegments', () => {
   })
 })
 
+describe('a syncopated riff is not a tempo change', () => {
+  /** 120 BPM throughout; over bars 16 to 32 the beat is softer, under a riff at `ratio` times it. */
+  const riff = (ratio: number): MonoAudio => {
+    const clicks = (bpm: number, bars: number, amplitude: number): MonoAudio =>
+      clickTrack({ bpm, bars, amplitude, accentDownbeat: false })
+    const { samples, sampleRate } = clicks(120, 48, 0.8)
+    const over = clicks(120 * ratio, Math.round(16 * ratio), 0.8).samples
+    const from = 32 * sampleRate
+    samples.set(clicks(120, 48, 0.2).samples.subarray(from, from + over.length), from)
+    over.forEach((v, i) => (samples[from + i] += v))
+    return { samples, sampleRate }
+  }
+
+  it.each([0.75, 4 / 3])('riff at %f times the beat', (ratio) => {
+    const r = analyzeSong(riff(ratio), { forcedBpm: 120 })
+    expect(r.tempoMarkers.filter((m) => m.kind === 'tempo')).toEqual([])
+    expect(r.grid.meters).toEqual([FOUR_FOUR])
+  })
+
+  it.each([
+    [120, 160],
+    [160, 120]
+  ])('but %i to %i BPM for real is one', (a, b) => {
+    const r = analyzeSong(tempoChange({ bpmA: a, bpmB: b, barsA: 24, barsB: 12 }))
+    const change = r.tempoMarkers.filter((m) => m.kind === 'tempo')
+    expect(change).toHaveLength(1)
+    expect(change[0].ratio * r.baseBpm).toBeCloseTo(b, -1)
+  })
+})
+
 describe('analyzeSong : marqueurs de tempo détectés', () => {
   it('a half-time passage (bars 16–24 at 120 BPM) gets a ×0.5 feel marker between bars 15 and 17, reset after', () => {
     const r = analyzeSong(drumPattern({ bpm: 120, bars: 36, halfTimeBars: [16, 24] }))

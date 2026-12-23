@@ -635,7 +635,22 @@ export const HELP: HelpSection[] = [
         points: [
           "Ça s'applique à partir du début de cette section, et pour la suite.",
           "Pour changer ailleurs qu'au début d'une section : clic droit sur la ligne du tempo > **Changer la mesure ici…**"
-        ]
+        ],
+        see: ['mesure-fausse']
+      },
+      {
+        id: 'mesure-fausse',
+        title: 'Une mesure est fausse (1/4, 3/4 au milieu du morceau)',
+        words: 'mesure signature metrique 1/4 2/4 supprimer corriger analyse rythmique decale',
+        steps: [
+          "Dans la timeline, trouve l'étiquette de la mesure fausse, par exemple 1/4, sur la ligne du tempo. Si elle est cachée par une autre, zoome.",
+          "Clic droit dessus > **Supprimer ce changement de mesure** : le morceau continue dans la mesure d'avant."
+        ],
+        points: [
+          "Pour lui donner une autre valeur : double-clic sur l'étiquette, change **Temps par mesure**, puis **Valider**.",
+          "Si un changement de tempo faux se trouve juste avant, efface-le d'abord : clique dessus, puis [[Suppr]]. Les temps du passage sont recalculés."
+        ],
+        see: ['metrique']
       },
       {
         id: 'sans-tempo',

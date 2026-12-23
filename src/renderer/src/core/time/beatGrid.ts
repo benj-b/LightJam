@@ -226,12 +226,58 @@ export function constantGrid(bpm: number, durationSec: number, offsetSec = 0): B
   return { beatTimes, meters: [{ atBeat: 0, beatsPerBar: 4, denominator: 4 }], tempoMarkers: [] }
 }
 
+const sameMeter = (a: MeterChange, b: MeterChange): boolean =>
+  a.beatsPerBar === b.beatsPerBar && a.denominator === b.denominator
+
+/** Meters without the changes that change nothing: the same meter again, on one of its bar lines. */
+function withoutRepeats(meters: MeterChange[]): MeterChange[] {
+  const out: MeterChange[] = []
+  for (const m of meters) {
+    const last = out[out.length - 1]
+    if (last && sameMeter(last, m) && (m.atBeat - last.atBeat) % m.beatsPerBar === 0) continue
+    out.push(m)
+  }
+  return out
+}
+
+/** True when the meter change `k` holds for a single bar (possibly cut short). */
+function isSingleBar(meters: MeterChange[], k: number): boolean {
+  return segmentBars(meters, k) === 1
+}
+
+/**
+ * Sets the meter from `atBeat` on, up to the next change. On a change that holds for a single bar,
+ * that bar takes its new length: the next change moves to its end, or goes when it only came back
+ * to the meter now set.
+ */
 export function setMeterFrom(grid: BeatGrid, atBeat: number, beatsPerBar: number, denominator: 2 | 4 | 8): BeatGrid {
   if (!Number.isInteger(atBeat) || atBeat < 0) throw new Error('atBeat doit être un entier >= 0')
-  const meters = grid.meters.filter(m => m.atBeat !== atBeat)
-  meters.push({ atBeat, beatsPerBar, denominator })
-  meters.sort((a, b) => a.atBeat - b.atBeat)
-  return { ...grid, meters }
+  const set: MeterChange = { atBeat, beatsPerBar, denominator }
+  const before = grid.meters.filter((m) => m.atBeat < atBeat)
+  let after = grid.meters.filter((m) => m.atBeat > atBeat)
+  const k = grid.meters.findIndex((m) => m.atBeat === atBeat)
+  if (k >= 0 && isSingleBar(grid.meters, k)) {
+    const [next, ...rest] = after
+    const end = atBeat + beatsPerBar
+    if (sameMeter(next, set)) after = rest
+    else if (rest.length === 0 || end < rest[0].atBeat) after = [{ ...next, atBeat: end }, ...rest]
+  }
+  return { ...grid, meters: withoutRepeats([...before, set, ...after]) }
+}
+
+/**
+ * Removes the meter change on `atBeat`: the meter before it goes on. An odd bar and the return to
+ * the meter after it are two changes for one bar: they go together, whichever is named. The first
+ * meter of the song stays.
+ */
+export function removeMeterChange(grid: BeatGrid, atBeat: number): BeatGrid {
+  const m = grid.meters
+  const k = m.findIndex((x) => x.atBeat === atBeat)
+  if (k <= 0) return grid
+  const oddBar = (i: number): boolean =>
+    i > 0 && i + 1 < m.length && isSingleBar(m, i) && sameMeter(m[i - 1], m[i + 1])
+  const gone = oddBar(k) ? [k, k + 1] : oddBar(k - 1) ? [k - 1, k] : [k]
+  return { ...grid, meters: withoutRepeats(m.filter((_, i) => !gone.includes(i))) }
 }
 
 /**
