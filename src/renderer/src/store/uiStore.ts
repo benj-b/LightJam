@@ -113,7 +113,7 @@ export function createUiStore(): UiStore {
     audioStatus: 'none',
     timelineDrawer: { open: true, height: 240 },
     studioTimelineShare: 0.4,
-    programmingTimelineShare: 0.7,
+    programmingTimelineShare: 0.62,
     retracking: false,
     timelineClipboard: null,
     notice: null,
