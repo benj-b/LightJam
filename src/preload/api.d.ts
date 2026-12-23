@@ -5,6 +5,14 @@ declare global {
     openShow(): Promise<{ path: string; bytes: Uint8Array } | null>
     /** Reads a .show file dropped on the window; null when the file has no path on disk. */
     openDroppedShow(file: File): Promise<{ path: string; bytes: Uint8Array } | null>
+    /** Paths of the .show files opened or saved last, the latest first. */
+    recentShows(): Promise<string[]>
+    /** Reads one of them; 'introuvable' when it is gone (it leaves the list), null when not listed. */
+    openRecentShow(path: string): Promise<{ path: string; bytes: Uint8Array } | 'introuvable' | null>
+    /** The .show file LightJam was asked to open by a double-click; null when none waits. */
+    takeAskedShow(): Promise<{ path: string; bytes: Uint8Array } | null>
+    /** Such a file arrives while LightJam runs (Mac). Returns an unsubscribe function. */
+    onShowAsked(cb: () => void): () => void
     /** path null opens the « Enregistrer sous » dialog (*.show filter). Resolves the saved path, or null if cancelled. */
     saveShow(bytes: Uint8Array, path: string | null, defaultName?: string): Promise<string | null>
     pickAudio(): Promise<{ name: string; bytes: Uint8Array } | null>

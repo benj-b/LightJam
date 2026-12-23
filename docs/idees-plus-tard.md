@@ -14,6 +14,7 @@ Idées proposées en cours de route, hors du plan de la phase 1. On en rediscute
 - **Ligne d'un groupe** : un nouveau groupe reçoit sa ligne, éclairée ou vide, et une ligne se régénère seule, sans toucher aux autres (2026-12-23).
 - **Copier-coller complet** : points de courbe, blocs d'une fenêtre LightJam à l'autre, éclairage d'une partie entière (2026-12-22, `superpowers/specs/2026-12-22-copier-coller-design.md`).
 - **Sauvegarde automatique** : une copie du travail non enregistré est gardée dans le dossier de données de LightJam (`copies/`, un dossier par fenêtre), et proposée au démarrage suivant après un arrêt brutal (2026-12-23). Laissé de côté : la même chose pour les setlists.
+- **Fichiers récents et double-clic** : les huit derniers .show ouverts ou enregistrés sont en bas du menu Fichier (`recents.json`, dans le dossier de données), et l'installateur associe les .show à LightJam (2026-12-23). Sous Windows, chaque double-clic ouvre une nouvelle fenêtre ; sur Mac, le fichier s'ouvre dans celle qui est là.
 - **Caméra « Mes plans »** dans l'export vidéo, cadrée partie par partie (2026-12-22, `superpowers/specs/2026-12-22-camera-mes-plans-design.md`).
 - **Volume et métronome** : curseur de volume en haut, clic sur chaque temps au-dessus de la timeline ; ni l'un ni l'autre ne va dans les vidéos (2026-12-23).
 - **Setlists, livraison 1** : liste enregistrable, vérification des appareils, concert enchaîné avec un noir (2026-12-22, `superpowers/specs/2026-12-22-setlist-design.md`).

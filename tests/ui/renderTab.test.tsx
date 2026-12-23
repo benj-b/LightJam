@@ -88,6 +88,7 @@ const api = {
   keepCopy: vi.fn(async () => {}),
   dropCopy: vi.fn(),
   findCopy: vi.fn(async () => null),
+  recentShows: vi.fn(async () => []), takeAskedShow: vi.fn(async () => null), onShowAsked: vi.fn(() => () => {}),
   setExporting: vi.fn(),
   writeTimelineClipboard: vi.fn(async () => {}),
   readTimelineClipboard: vi.fn(async () => null),

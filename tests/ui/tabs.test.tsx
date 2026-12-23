@@ -46,6 +46,7 @@ const api = {
   keepCopy: vi.fn(async () => {}),
   dropCopy: vi.fn(),
   findCopy: vi.fn(async () => null),
+  recentShows: vi.fn(async () => []), takeAskedShow: vi.fn(async () => null), onShowAsked: vi.fn(() => () => {}),
   takeCopy: vi.fn(),
   forgetCopy: vi.fn(async () => {}),
   setExporting: vi.fn(),

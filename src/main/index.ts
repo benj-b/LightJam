@@ -14,6 +14,7 @@ import { access, open, readFile, rename, unlink, writeFile } from 'fs/promises'
 import { uptime } from 'os'
 import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
+import { createRecentFiles, showInArgs } from './recentFiles'
 import { createExportSink } from './exportSink'
 import { createExportActivity } from './exportActivity'
 import { createTimelineClipboard } from './timelineClipboard'
@@ -30,6 +31,9 @@ const knownPaths = createPathGuard()
 /** Apart from the .show files: a setlist is never written over one of them. */
 const setlistPaths = createPathGuard()
 const shares = createShareGuard()
+const recents = createRecentFiles(join(app.getPath('userData'), 'recents.json'))
+/** The .show file the system asked LightJam to open (double-click), until the page takes it. */
+let toOpen = showInArgs(process.argv.slice(1), process.cwd())
 /** Video files being exported: the renderer only holds their ids. */
 const exportSink = createExportSink({ open, unlink, rename, access })
 /** The renderer's « export running » flag: keeps the computer awake, and closing asks first. */
@@ -120,6 +124,15 @@ const editTargets: EditTargets = {
   system: (command) => Menu.sendActionToFirstResponder(`${command}:`)
 }
 
+/** Reads a .show file the user chose: saving goes back to it, and the File menu remembers it. */
+async function readShow(path: string): Promise<{ path: string; bytes: Uint8Array }> {
+  const bytes = new Uint8Array(await readFile(path))
+  knownPaths.allow(path)
+  shares.grant(path)
+  await recents.add(path)
+  return { path, bytes }
+}
+
 function registerIpc(): void {
   // The page had no use for a command of the menu: it is for the text field.
   ipcMain.on('app:edit-text', (_e, command: unknown) => {
@@ -165,18 +178,30 @@ function registerIpc(): void {
       properties: ['openFile']
     })
     if (r.canceled || r.filePaths.length === 0) return null
-    const path = r.filePaths[0]
-    knownPaths.allow(path)
-    shares.grant(path)
-    return { path, bytes: new Uint8Array(await readFile(path)) }
+    return readShow(r.filePaths[0])
   })
   // A .show file dropped on the window: only .show paths, which become saveable like opened ones.
   ipcMain.handle('show:open-path', async (_e, path: unknown) => {
     if (typeof path !== 'string' || extname(path).toLowerCase() !== '.show') return null
-    const bytes = new Uint8Array(await readFile(path))
-    knownPaths.allow(path)
-    shares.grant(path)
-    return { path, bytes }
+    return readShow(path)
+  })
+  ipcMain.handle('show:recent', () => recents.list())
+  ipcMain.handle('show:open-recent', async (_e, path: unknown) => {
+    // Only what the menu shows: the page cannot name any file it likes.
+    const known = (await recents.list()).find((p) => p === path)
+    if (!known) return null
+    try {
+      return await readShow(known)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      await recents.remove(known)
+      return 'introuvable'
+    }
+  })
+  ipcMain.handle('show:take-asked', async () => {
+    const path = toOpen
+    toOpen = null
+    return path ? readShow(path) : null
   })
   ipcMain.handle(
     'show:save',
@@ -196,6 +221,7 @@ function registerIpc(): void {
         knownPaths.allow(target)
       }
       await writeFile(target, bytes)
+      await recents.add(target)
       return target
     }
   )
@@ -438,6 +464,13 @@ function createWindow(): void {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 }
+
+// Double-click on a .show file on a Mac: at the start, or while LightJam runs (one for all files).
+app.on('open-file', (e, path) => {
+  e.preventDefault()
+  toOpen = path
+  BrowserWindow.getAllWindows()[0]?.webContents.send('show:asked')
+})
 
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.

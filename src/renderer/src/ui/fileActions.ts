@@ -2,6 +2,7 @@ import { parseShow, serializeShow, ShowFileError } from '@core/project/fileForma
 import { projectStore } from '../store/projectStore'
 import { duringFileWork } from '../store/uiStore'
 import { askUnsaved } from './dialogs/UnsavedPrompt'
+import { fileLabel } from './windowTitle'
 
 export type OpenResult =
   | { status: 'loaded' }
@@ -75,6 +76,28 @@ export function openProject(report?: (message: string) => void): Promise<OpenRes
   return openFrom(() => window.api.openShow(), report)
 }
 
+class FileGone extends Error {}
+
+/** Opens a file of the recent ones. */
+export function openRecentProject(
+  path: string,
+  report?: (message: string) => void
+): Promise<OpenResult> {
+  return openFrom(async () => {
+    const file = await window.api.openRecentShow(path)
+    if (file === 'introuvable')
+      throw new FileGone(
+        `« ${fileLabel(path)} » est introuvable : il a été déplacé, renommé ou supprimé`
+      )
+    return file
+  }, report)
+}
+
+/** Opens the .show file the user double-clicked, if any. */
+export function openAskedProject(report?: (message: string) => void): Promise<OpenResult> {
+  return openFrom(() => window.api.takeAskedShow(), report)
+}
+
 /**
  * Opens a .show file dropped on the window, after the same unsaved-changes prompt as
  * « Ouvrir… ». Without a known path on disk, the project opens without a file path.
@@ -108,8 +131,11 @@ async function replaceWith(
   let file: ShowFile | null
   try {
     file = await read()
-  } catch {
-    return { status: 'error', message: 'Impossible de lire le fichier' }
+  } catch (e) {
+    return {
+      status: 'error',
+      message: e instanceof FileGone ? e.message : 'Impossible de lire le fichier'
+    }
   }
   if (!file) return { status: 'cancelled' }
   try {

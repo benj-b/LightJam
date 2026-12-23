@@ -7,13 +7,14 @@ import { getTransport } from '../audio/transport'
 import { toggleSectionLoop } from './timeline/actions'
 import { TAB_LABELS } from './tabs/tabLabels'
 import { keys } from './platform'
-import { fileLabel } from './windowTitle'
+import { fileLabel, folderLabel } from './windowTitle'
 import './shell.css'
 
 export interface FileCommands {
   onNew(): void
   onNewSongSameRig(): void
   onOpen(): void
+  onOpenRecent(path: string): void
   onSave(): void
   onSaveAs(): void
   onImport(): void
@@ -99,6 +100,23 @@ function FileMenu({ busy, ...c }: FileCommands & { busy: boolean }): React.JSX.E
   // There the file shortcuts are the setlist's.
   const inSetlist = useUiStore((s) => s.activeTab === 'setlist')
 
+  /** The files used last, without the open one; read each time the menu opens. */
+  const [recents, setRecents] = useState<string[]>([])
+  useEffect(() => {
+    if (!open) return
+    const current = projectStore.getState().filePath
+    let gone = false
+    window.api.recentShows().then(
+      (paths) => !gone && setRecents(paths.filter((p) => p !== current)),
+      () => {}
+    )
+    return () => {
+      gone = true
+      // Never shown again as they were: the open file has changed since.
+      setRecents([])
+    }
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     const onPointer = (e: PointerEvent): void => {
@@ -161,6 +179,29 @@ function FileMenu({ busy, ...c }: FileCommands & { busy: boolean }): React.JSX.E
                 {it.shortcut && !inSetlist && <kbd aria-hidden="true">{keys(it.shortcut)}</kbd>}
               </button>
             )
+          )}
+          {recents.length > 0 && (
+            <div role="group" aria-label="Fichiers récents">
+              <div className="tb-menu-sep" role="separator" />
+              <div className="tb-menu-title">Fichiers récents</div>
+              {recents.map((path) => (
+                <button
+                  key={path}
+                  type="button"
+                  role="menuitem"
+                  className="tb-menu-item tb-recent"
+                  disabled={busy}
+                  title={path}
+                  onClick={() => {
+                    setOpen(false)
+                    c.onOpenRecent(path)
+                  }}
+                >
+                  <span>{fileLabel(path)}</span>
+                  <span className="tb-recent-folder">{folderLabel(path)}</span>
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}
