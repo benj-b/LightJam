@@ -80,9 +80,10 @@ test('the blanks of a song are cut at import, and stay cut in its file', async (
   await kit.getByRole('button', { name: 'Utiliser ce kit' }).click({ timeout: 30_000 })
 
   // The lights are those of the shortened song: its first click is a beat near its start.
-  await page.keyboard.press('Control+s')
+  await page.keyboard.press('ControlOrMeta+s')
   const file = path.join(tmpDir, 'blancs.show')
-  await expect.poll(() => fs.existsSync(file)).toBe(true)
+  // The title names the file once it is written.
+  await expect(page).toHaveTitle('LightJam — blancs.show')
   const project = JSON.parse(
     strFromU8(unzipSync(new Uint8Array(fs.readFileSync(file)))['project.json'])
   )
@@ -99,7 +100,7 @@ test('the blanks of a song are cut at import, and stay cut in its file', async (
   await app.evaluate(({ dialog }, open) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [open] })) as never
   }, file)
-  await page.keyboard.press('Control+o')
+  await page.keyboard.press('ControlOrMeta+o')
   const play = page.locator('.tb-play')
   await expect(play).toBeEnabled({ timeout: 15_000 })
   await play.click()

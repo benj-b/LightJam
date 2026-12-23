@@ -528,6 +528,9 @@
   align-items: center;
   gap: 6px;
 }
+.trim-row > p + button {
+  flex: none;
+}
 .trim-row > span {
   width: 42px;
 }

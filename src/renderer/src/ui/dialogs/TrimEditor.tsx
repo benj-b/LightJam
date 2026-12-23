@@ -201,22 +201,24 @@ export function TrimEditor({ sound, bytes, found, trim, onChange }: Props): Reac
       </div>
       {row('start')}
       {row('end')}
-      <p>
-        {cut
-          ? `Coupé : ${cut}. Ton fichier audio ne change pas.`
-          : 'Rien de coupé : fais glisser les bords pour raccourcir.'}
-      </p>
-      {trim ? (
-        <button type="button" onClick={() => (stop(), onChange(null))}>
-          Garder tout le morceau
-        </button>
-      ) : (
-        found && (
-          <button type="button" onClick={() => (stop(), onChange(found))}>
-            Couper les blancs
+      <div className="trim-row">
+        <p>
+          {cut
+            ? `Coupé : ${cut}. Ton fichier audio ne change pas.`
+            : 'Rien de coupé : fais glisser les bords pour raccourcir.'}
+        </p>
+        {trim ? (
+          <button type="button" onClick={() => (stop(), onChange(null))}>
+            Garder tout le morceau
           </button>
-        )
-      )}
+        ) : (
+          found && (
+            <button type="button" onClick={() => (stop(), onChange(found))}>
+              Couper les blancs
+            </button>
+          )
+        )}
+      </div>
       {mute && <p role="alert">Impossible d&apos;écouter le morceau</p>}
     </fieldset>
   )
