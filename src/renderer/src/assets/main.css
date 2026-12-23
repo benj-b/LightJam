@@ -1,5 +1,10 @@
 @import './base.css';
 
+/* Scrollbars and system controls follow the dark interface. */
+:root {
+  color-scheme: dark;
+}
+
 body {
   display: flex;
   align-items: center;

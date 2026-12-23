@@ -170,6 +170,15 @@ describe('tabs', () => {
     expect(tab('Studio').getAttribute('aria-selected')).toBe('false')
   })
 
+  it('Programmation shows the settings of the selection, and of the song without one', () => {
+    render(<App />)
+    act(() => projectStore.getState().loadFrom(fullProject('programmation'), null, null))
+    const settings = within(screen.getByRole('region', { name: 'Inspecteur' }))
+    expect(settings.getByRole('heading', { name: 'Morceau' })).toBeTruthy()
+    act(() => uiStore.getState().select([{ kind: 'fixture', id: 'F1' }]))
+    expect(settings.getByLabelText('Nom')).toHaveProperty('value', 'Lyre 1')
+  })
+
   it("loading a project whose lastTab is 'programmation' shows the Programmation tab", () => {
     render(<App />)
     act(() => projectStore.getState().loadFrom(fullProject('programmation'), null, null))

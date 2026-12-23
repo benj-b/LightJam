@@ -51,7 +51,7 @@ export const HELP: HelpSection[] = [
         points: [
           "**Scène** : la 3D en grand. C'est là qu'on place les musiciens et les projecteurs à la souris.",
           '**Studio** : tout sur un écran. À gauche la bibliothèque, à droite les réglages de ce que tu as sélectionné, en bas la timeline.',
-          '**Programmation** : le plan vu de dessus et une grande timeline, pour travailler les lumières en détail.',
+          '**Programmation** : le plan vu de dessus, les réglages à droite et une grande timeline, pour travailler les lumières en détail.',
           '**Rendu** : exporter la vidéo du morceau.',
           '**Setlist** : enchaîner plusieurs morceaux, comme en concert.',
           '**Live** : faire suivre les lumières au tempo du Quad Cortex.'
@@ -62,14 +62,14 @@ export const HELP: HelpSection[] = [
         title: "Où sont les réglages d'un élément ?",
         words: 'inspecteur panneau de droite propriétés modifier',
         steps: [
-          "Va dans l'onglet **Studio**.",
+          "Va dans l'onglet **Studio** ou **Programmation**.",
           "Clique sur l'élément : un musicien ou un projecteur dans la 3D, un bloc ou une section dans la timeline.",
           "Ses réglages s'affichent dans le panneau de droite."
         ],
         points: [
-          "Quand rien n'est sélectionné, ce panneau montre les réglages du morceau. Pour tout désélectionner, clique dans le vide de la 3D.",
+          "Quand rien n'est sélectionné, ce panneau montre les réglages du morceau. Pour tout désélectionner, clique dans le vide de la 3D ou du plan.",
           "L'onglet **Scène** affiche aussi ces réglages, dès que quelque chose est sélectionné.",
-          "L'onglet **Programmation** ne les affiche pas : sélectionne l'élément, puis passe dans **Studio**."
+          "Dans **Programmation**, tire vers le bas le bord du haut de la timeline pour voir plus de réglages d'un coup."
         ],
         see: ['reglages-morceau']
       },
@@ -325,10 +325,10 @@ export const HELP: HelpSection[] = [
         intro:
           "Un groupe se programme sur une seule ligne, et les effets comme le chenillard passent d'un projecteur à l'autre.",
         steps: [
-          "Si ces projecteurs sont déjà dans un groupe, supprime-le d'abord : onglet **Studio**, clique sur le nom de sa ligne à gauche de la timeline, puis **Supprimer le groupe**. Les projecteurs restent sur scène.",
-          'Onglet **Programmation** : sur le plan, clique sur le premier projecteur, puis [[Maj+clic]] sur les autres.',
+          "Si ces projecteurs sont déjà dans un groupe, supprime-le d'abord : onglet **Programmation**, clique sur le nom de sa ligne à gauche de la timeline, puis **Supprimer le groupe**. Les projecteurs restent sur scène.",
+          'Sur le plan, clique sur le premier projecteur, puis [[Maj+clic]] sur les autres.',
           'Clique sur **Grouper la sélection**.',
-          "Dans **Studio**, clique dans le vide de la 3D, puis sur **Régénérer l'éclairage** : le groupe reçoit sa ligne."
+          "Clique dans le vide du plan, puis à droite sur **Régénérer l'éclairage** : le groupe reçoit sa ligne."
         ]
       }
     ]
@@ -427,7 +427,7 @@ export const HELP: HelpSection[] = [
         words: 'bloc modifier vitesse niveau amplitude effacer',
         points: [
           "Déplacer : glisse le bloc. Changer sa durée : tire un de ses bords (zoome s'il est trop petit).",
-          'Régler : onglet **Studio**, déplie la ligne avec ▸, clique sur le bloc. Ses curseurs sont à droite.',
+          'Régler : onglet **Programmation** ou **Studio**, déplie la ligne avec ▸, clique sur le bloc. Ses curseurs sont à droite.',
           'Supprimer : clique dessus, puis [[Suppr]].',
           'En sélectionner plusieurs : [[Maj+clic]] ou [[Ctrl+clic]].'
         ],
@@ -438,7 +438,7 @@ export const HELP: HelpSection[] = [
         title: "Changer la couleur d'une lumière à un moment précis",
         words: 'couleurs teinte copier coller la couleur',
         steps: [
-          'Onglet **Studio** : déplie la ligne avec ▸ et clique sur le bloc de la rangée **Couleur**.',
+          'Onglet **Programmation** ou **Studio** : déplie la ligne avec ▸ et clique sur le bloc de la rangée **Couleur**.',
           'À droite, clique sur la case de couleur, ou choisis une des **Couleurs du morceau**.'
         ],
         points: [
@@ -476,7 +476,7 @@ export const HELP: HelpSection[] = [
           'Sur sa ligne, rangée **Intensité** : double-clique au début du silence et choisis **Niveau**.',
           "Tire le bord droit du bloc jusqu'à la fin du silence.",
           'Pour une couleur : fais pareil sur la rangée **Couleur** avec **Couleur fixe**.',
-          "Pour l'orienter, si c'est une lyre : pose **Position fixe** sur la rangée **Mouvement**, puis règle-la dans **Studio**."
+          "Pour l'orienter, si c'est une lyre : pose **Position fixe** sur la rangée **Mouvement**, puis règle-la à droite."
         ],
         see: ['programmer-seul', 'type-section']
       },
@@ -571,7 +571,7 @@ export const HELP: HelpSection[] = [
           'Onglet **Programmation** : clic droit dessus sur le plan > **Programmer**.',
           'Sur sa ligne, rangée **Tir** : double-clique au moment voulu et choisis **Tir**.',
           'Règle la durée du tir en tirant le bord du bloc.',
-          'Dans **Studio**, clique sur le bloc pour choisir la **Hauteur** (flammes et étincelles) ou les **Couleurs** (confettis).'
+          'Clique sur le bloc pour choisir à droite la **Hauteur** (flammes et étincelles) ou les **Couleurs** (confettis).'
         ],
         points: [
           "S'ils sont dans un groupe, le réglage **Tir** fait partir tout le monde **Ensemble** ou **En alternance**."
