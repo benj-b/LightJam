@@ -5,6 +5,7 @@ import { uiStore, useUiStore } from '../../store/uiStore'
 import { clipRect } from './geometry'
 import { useTimeline } from './context'
 import { LaneView } from './LaneView'
+import { hasMode, lightTrackEntries } from './programLight'
 import { PARAM_LABELS, summaryBlocks, trackLabel, trackParams } from './params'
 
 /** Expandable tracks (group or fixture), one lane per param when expanded. */
@@ -44,7 +45,7 @@ function TrackRows({
   track: Track
   selected: boolean
 }): React.JSX.Element {
-  const { laneHeight } = useTimeline()
+  const { laneHeight, openMenu } = useTimeline()
   const label = trackLabel(project, track)
   const params = trackParams(project, track)
   const select = (e: React.MouseEvent): void => {
@@ -59,7 +60,15 @@ function TrackRows({
   return (
     <div className="tl-track" data-track-id={track.id} data-selected={selected}>
       <div className="tl-row tl-track-row" style={{ height: laneHeight }}>
-        <div className="tl-head tl-track-head" onClick={select} title={label}>
+        <div
+          className="tl-head tl-track-head"
+          onClick={select}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            if (track.target.kind === 'fixture') openMenu(e, lightTrackEntries(project, track))
+          }}
+          title={label}
+        >
           <button
             type="button"
             className="tl-expand"
@@ -76,6 +85,24 @@ function TrackRows({
             {track.target.kind === 'group' ? '◫' : '◦'}
           </span>
           <span className="tl-track-name">{label}</span>
+          {hasMode(project, track) && (
+            <button
+              type="button"
+              className="tl-mode"
+              data-solo={track.solo === true}
+              title={
+                track.solo
+                  ? 'Solo : éteint quand sa ligne est vide. Clique pour suivre le groupe.'
+                  : 'Groupe : suit le groupe quand sa ligne est vide. Clique pour passer en solo.'
+              }
+              onClick={(e) => {
+                e.stopPropagation()
+                projectStore.getState().setTrackSolo(track.id, !track.solo)
+              }}
+            >
+              {track.solo ? 'Solo' : 'Groupe'}
+            </button>
+          )}
         </div>
         <div className="tl-content tl-track-summary">
           <TrackSummary track={track} />

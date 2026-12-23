@@ -128,6 +128,8 @@ const bodyMaterial = new THREE.MeshStandardMaterial({
   metalness: 0.45,
   roughness: 0.45
 })
+/** Movement of the pointer that still makes a click. */
+const CLICK_PX = 2
 const LENS_OFF = new THREE.Color('#0d0d0f')
 
 interface Props {
@@ -140,10 +142,13 @@ interface Props {
   onSelect(id: string, additive: boolean): void
   /** Left button pressed on the fixture (editable view: the item can be dragged). */
   onPress?(id: string, e: ThreeEvent<PointerEvent>): void
+  /** Right-clicked, without moving (which moves the camera). */
+  onMenu?(id: string, e: ThreeEvent<MouseEvent>): void
 }
 
 interface Handlers {
   onClick(e: ThreeEvent<MouseEvent>): void
+  onContextMenu?(e: ThreeEvent<MouseEvent>): void
   onPointerDown?(e: ThreeEvent<PointerEvent>): void
   onPointerOver(e: ThreeEvent<PointerEvent>): void
   onPointerOut(): void
@@ -151,12 +156,18 @@ interface Handlers {
 
 /** A fixture: a special-effect case on the floor, or a light with its beam. */
 function FixtureModelImpl(props: Props): React.JSX.Element {
-  const { fixture, selected, onSelect, onPress } = props
+  const { fixture, selected, onSelect, onPress, onMenu } = props
   const handlers: Handlers = {
     onClick: (e) => {
       e.stopPropagation()
       onSelect(fixture.id, e.shiftKey)
     },
+    onContextMenu: onMenu
+      ? (e) => {
+          e.stopPropagation()
+          if (e.delta <= CLICK_PX) onMenu(fixture.id, e)
+        }
+      : undefined,
     onPointerDown: onPress
       ? (e) => {
           if (e.button !== 0) return
@@ -373,5 +384,6 @@ export const FixtureModel = memo(
     a.hazeNoise === b.hazeNoise &&
     a.registry === b.registry &&
     a.onSelect === b.onSelect &&
-    a.onPress === b.onPress
+    a.onPress === b.onPress &&
+    a.onMenu === b.onMenu
 )

@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { DanceContextTracker } from '@core/anim/dance'
+import { LightMenu, type LightMenuAt } from '../ui/timeline/LightMenu'
 import { projectStore, useProjectStore } from '../store/projectStore'
 import { uiStore, useUiStore } from '../store/uiStore'
 import { LIGHT_POOL, QUALITY_SETTINGS } from './quality'
@@ -146,6 +147,13 @@ export function StageView({
   const selectFixture = useCallback((id: string, additive: boolean) => {
     uiStore.getState().select([{ kind: 'fixture', id }], additive)
   }, [])
+  // The tabs with a large timeline: a right-click on a light programs it.
+  const [menu, setMenu] = useState<LightMenuAt | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const openFixtureMenu = useCallback((id: string, e: ThreeEvent<MouseEvent>) => {
+    uiStore.getState().select([{ kind: 'fixture', id }])
+    setMenu({ id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY })
+  }, [])
   const selectMember = useCallback((id: string, additive: boolean) => {
     uiStore.getState().select([{ kind: 'member', id }], additive)
   }, [])
@@ -268,6 +276,7 @@ export function StageView({
           onSelectMember={editable ? noSelect : selectMember}
           onPressFixture={editable ? pressFixture : undefined}
           onPressMember={editable ? pressMember : undefined}
+          onFixtureMenu={editable ? undefined : openFixtureMenu}
           afterMembers={
             handleMember && (
               <RotationHandle
@@ -294,6 +303,7 @@ export function StageView({
         <StageDragLayer apiRef={drag} onPreview={onPreview} />
       </Canvas>
 
+      {menu && <LightMenu at={menu} onClose={closeMenu} />}
       {showCameraButtons && (
         <div style={{ position: 'absolute', top: 8, left: 8, display: 'flex', gap: 4 }}>
           {(Object.keys(VIEW_LABELS) as CameraView[]).map((v) => (

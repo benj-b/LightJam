@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { PlanView } from '../../src/renderer/src/ui/panels/PlanView'
+import { Timeline } from '../../src/renderer/src/ui/timeline/Timeline'
+import { projectStore } from '../../src/renderer/src/store/projectStore'
+import { uiStore } from '../../src/renderer/src/store/uiStore'
+import { createEmptyProject } from '@core/model/defaults'
+import { constantGrid } from '@core/time/beatGrid'
+import type { Fixture, Project, Track } from '@core/model/types'
+
+vi.mock('../../src/renderer/src/audio/transport', () => ({
+  getTransport: () => ({ toggle: vi.fn(), seek: vi.fn(), currentBeat: () => 0 })
+}))
+
+const fixture = (id: string, x: number): Fixture => ({
+  id, typeId: 'lyre-wash', name: `Lyre ${id}`, role: 'mobile-wash', position: { x, y: 6, z: -2 },
+  aim: { pan: 0, tilt: -90 }, mount: 'pont', dmx: { universe: 1, address: 1, modeId: '14ch' }
+})
+
+function project(): Project {
+  const p = createEmptyProject('Test')
+  p.fixtures = [fixture('F1', 0), fixture('F2', 2), fixture('F3', 4)]
+  p.groups = [{ id: 'G1', name: 'Lyres', fixtureIds: ['F1', 'F2'] }]
+  p.song = {
+    kind: 'compo', title: 'M', artist: null, mood: 'energique', audioFileName: 'a.wav',
+    durationSec: 60, grid: constantGrid(120, 60),
+    sections: [{ id: 'S1', name: 'Intro', kind: 'intro', start: 0, end: 32, free: false }],
+    energyPerBeat: [], kicks: [], mode: 'majeur', genre: 'metal', mainColor: { r: 1, g: 0, b: 0 },
+    mainColorCustom: false, programSeed: 7, baseBpm: 120
+  }
+  p.program = { tracks: [{ id: 'T1', target: { kind: 'group', id: 'G1' }, expanded: false, lanes: [] }] }
+  return p
+}
+
+const dot = (id: string): Element => document.querySelector(`[data-fixture-id="${id}"]`)!
+const trackOf = (id: string): Track | undefined =>
+  projectStore.getState().project.program.tracks.find((t) => t.target.id === id)
+const head = (id: string): HTMLElement =>
+  document.querySelector<HTMLElement>(`[data-track-id="${trackOf(id)!.id}"] .tl-track-head`)!
+const item = (name: string, role = 'menuitem'): HTMLElement => screen.getByRole(role, { name })
+function program(id: string): void {
+  fireEvent.contextMenu(dot(id))
+  fireEvent.click(item('Programmer'))
+}
+
+beforeEach(() => {
+  projectStore.getState().loadFrom(project(), null, null)
+  uiStore.getState().clearSelection()
+})
+afterEach(cleanup)
+
+describe('« Programmer » a single light', () => {
+  it('a right-click on the plan adds its line, unfolded, following the group', () => {
+    render(<><PlanView /><Timeline /></>)
+    program('F2')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(uiStore.getState().selection).toEqual([{ kind: 'fixture', id: 'F2' }])
+    expect(trackOf('F2')).toMatchObject({ target: { kind: 'fixture', id: 'F2' }, expanded: true })
+    expect(trackOf('F2')!.solo).toBeUndefined()
+    expect(within(head('F2')).getByText('Lyre F2')).toBeTruthy()
+    expect(within(head('F2')).getByRole('button', { name: 'Groupe' })).toBeTruthy()
+  })
+
+  it('done twice, shows the same line again', () => {
+    render(<><PlanView /><Timeline /></>)
+    program('F2')
+    projectStore.getState().toggleTrackExpanded(trackOf('F2')!.id)
+    program('F2')
+    expect(projectStore.getState().project.program.tracks).toHaveLength(2)
+    expect(trackOf('F2')!.expanded).toBe(true)
+  })
+
+  it('the button of the line goes from the group to solo and back, without folding or selecting', () => {
+    render(<><PlanView /><Timeline /></>)
+    program('F2')
+    uiStore.getState().clearSelection()
+    fireEvent.click(within(head('F2')).getByRole('button', { name: 'Groupe' }))
+    expect(trackOf('F2')!.solo).toBe(true)
+    fireEvent.click(within(head('F2')).getByRole('button', { name: 'Solo' }))
+    expect(trackOf('F2')!.solo).toBeUndefined()
+    expect(uiStore.getState().selection).toEqual([])
+  })
+
+  it('a right-click on the line, or on the light, sets the mode and removes the line', () => {
+    render(<><PlanView /><Timeline /></>)
+    program('F2')
+    fireEvent.contextMenu(head('F2'))
+    expect(item('Suivre le groupe', 'menuitemcheckbox').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(item('Solo', 'menuitemcheckbox'))
+    expect(trackOf('F2')!.solo).toBe(true)
+    fireEvent.contextMenu(dot('F2'))
+    expect(item('Solo', 'menuitemcheckbox').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(item('Retirer la ligne'))
+    expect(trackOf('F2')).toBeUndefined()
+  })
+
+  it('a light outside any group has no mode to choose; the line of a group has no menu', () => {
+    render(<><PlanView /><Timeline /></>)
+    program('F3')
+    expect(within(head('F3')).queryByRole('button', { name: 'Groupe' })).toBeNull()
+    fireEvent.contextMenu(head('F3'))
+    expect(screen.queryByRole('menuitemcheckbox')).toBeNull()
+    fireEvent.click(item('Retirer la ligne'))
+    fireEvent.contextMenu(head('G1'))
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('without a song there is no timeline to add it to', () => {
+    projectStore.getState().loadFrom({ ...project(), song: null }, null, null)
+    render(<PlanView />)
+    fireEvent.contextMenu(dot('F1'))
+    expect((item("Programmer (importe d'abord un morceau)") as HTMLButtonElement).disabled).toBe(true)
+  })
+})

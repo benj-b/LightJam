@@ -1,3 +1,4 @@
+import { soloFixtures, withTrack } from '../project/soloTracks'
 import { isPyro, type PyroKind } from '../effects/pyro'
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
@@ -343,14 +344,16 @@ export function generateProgram(project: Project): Program {
 
   const singer = leadSinger(project.members)
   const guitarist = leadGuitarist(project.members)
+  const solo = soloFixtures(project.program)
+  const free = project.fixtures.filter((f) => !solo.has(f.id))
   const douche =
     singer && sections.some((s) => s.kind === 'silence')
-      ? (project.fixtures.find((f) => f.role === 'mobile-spot') ??
-        project.fixtures.find((f) => f.role === 'mobile-wash'))
+      ? (free.find((f) => f.role === 'mobile-spot') ??
+        free.find((f) => f.role === 'mobile-wash'))
       : undefined
   const soloSpots = new Set(
     guitarist && sections.some((s) => s.kind === 'solo')
-      ? project.fixtures.filter((f) => f.role === 'mobile-spot').map((f) => f.id)
+      ? free.filter((f) => f.role === 'mobile-spot').map((f) => f.id)
       : []
   )
 
@@ -373,7 +376,7 @@ export function generateProgram(project: Project): Program {
       pyro: pyroKind(members[0])
     })
   }
-  for (const f of project.fixtures) {
+  for (const f of free) {
     const orphan = !grouped.has(f.id)
     if (!orphan && f.id !== douche?.id && !soloSpots.has(f.id)) continue
     plans.push({
@@ -518,7 +521,13 @@ export function generateProgram(project: Project): Program {
       }
     }
   }
-  return { tracks: plans.map((p) => p.track) }
+  // The lights in solo keep what the user gave them.
+  const tracks = plans.map((p) => p.track)
+  return {
+    tracks: project.program.tracks
+      .filter((t) => t.solo)
+      .reduce((all, t) => withTrack(all, t, project.groups), tracks)
+  }
 }
 
 function pyroKind(f: Fixture): PyroKind | undefined {

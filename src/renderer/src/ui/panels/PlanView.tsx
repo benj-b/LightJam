@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Beat, Fixture, Member, Vec3 } from '@core/model/types'
 import { evaluateFixtureState } from '@core/effects/evaluate'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { startDrag } from '../timeline/context'
+import { LightMenu, type LightMenuAt } from '../timeline/LightMenu'
 import { INSTRUMENT_LABELS, memberTag } from './labels'
 import { keys } from '../platform'
 import { nextGroupName } from './placement'
@@ -71,6 +72,8 @@ export function PlanView(): React.JSX.Element {
   const beat = useThrottledPlayhead()
   const svgRef = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<DragPreview | null>(null)
+  const [menu, setMenu] = useState<LightMenuAt | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
 
   const box = {
     x: -stage.width / 2 - SIDE_MARGIN,
@@ -176,7 +179,7 @@ export function PlanView(): React.JSX.Element {
         >
           Grouper la sélection
         </button>
-        <span className="pn-hint">{keys('Glisse pour déplacer · Maj+clic pour sélectionner plusieurs')}</span>
+        <span className="pn-hint">{keys('Clic droit : programmer · Glisser : déplacer · Maj+clic : en choisir plusieurs')}</span>
       </div>
       <svg
         ref={svgRef}
@@ -257,6 +260,11 @@ export function PlanView(): React.JSX.Element {
               data-mount={f.mount}
               transform={`translate(${f.position.x + o.dx} ${f.position.z + o.dz})`}
               onPointerDown={(e) => press(e, 'fixture', f)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                uiStore.getState().select([{ kind: 'fixture', id: f.id }])
+                setMenu({ id: f.id, x: e.clientX, y: e.clientY })
+              }}
             >
               <title>{f.name}</title>
               {selected && <circle className="pn-plan-ring" r={0.36} />}
@@ -266,6 +274,7 @@ export function PlanView(): React.JSX.Element {
           )
         })}
       </svg>
+      {menu && <LightMenu at={menu} onClose={closeMenu} />}
     </div>
   )
 }

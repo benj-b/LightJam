@@ -39,8 +39,8 @@ interface Props {
 }
 
 const SIZES = {
-  normal: { head: 168, ruler: 24, sections: 26, tempo: 20, wave: 56, lane: 30 },
-  compact: { head: 124, ruler: 20, sections: 22, tempo: 18, wave: 34, lane: 22 }
+  normal: { head: 212, ruler: 24, sections: 26, tempo: 20, wave: 56, lane: 30 },
+  compact: { head: 176, ruler: 20, sections: 22, tempo: 18, wave: 34, lane: 22 }
 }
 const MIN_ZOOM = 2
 const MAX_ZOOM = 400
