@@ -13,6 +13,7 @@ import { isPyro } from '@core/effects/pyro'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { barAt, barStartBeat, feltRatioAt, removeMeterChange, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
 import { retimeProject } from '@core/time/retime'
+import { shiftGrid, type GridShift } from '@core/time/shiftGrid'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
 import { generateSection } from '@core/autoprog/generateSection'
@@ -71,6 +72,8 @@ export interface ProjectState {
   setMeter(atBeat: number, beatsPerBar: number, denominator: 2 | 4 | 8): void
   /** Removes a meter change; the meter before it goes on (see `removeMeterChange`). */
   removeMeter(atBeat: number): void
+  /** Moves the grid, and all that is placed on it, over the sound (see `shiftGrid`). One undo step. */
+  shiftGrid(by: GridShift): void
   addTempoMarker(atBeat: Beat, ratio: number): Id
   removeTempoMarker(id: Id): void
   /**
@@ -577,6 +580,14 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           if (!p.song || !p.song.grid.meters.some((m, i) => i > 0 && m.atBeat === atBeat)) return cancel()
           p.song.grid = removeMeterChange(p.song.grid, atBeat)
+        })
+      },
+      shiftGrid: (by) => {
+        mutate((p) => {
+          const moved = shiftGrid(p, by)
+          if (moved === p) return cancel()
+          p.song = moved.song
+          p.program = moved.program
         })
       },
       addTempoMarker: (atBeat, ratio) => {

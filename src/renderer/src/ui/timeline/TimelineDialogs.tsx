@@ -13,7 +13,9 @@ import {
   setTempoMarkerBpm,
   tempoMarkerSpan
 } from './sectionTempo'
-import type { DialogState, NewSectionSpec } from './context'
+import { useTimeline, type DialogState, type NewSectionSpec } from './context'
+import { GridShiftPanel } from './GridShiftPanel'
+import { TapTempo } from './TapTempo'
 import {
   clampBpm,
   correctTempo,
@@ -45,6 +47,8 @@ export function TimelineDialog({ dialog, grid, onClose }: Props): React.JSX.Elem
       return <MessageDialog title={dialog.title} text={dialog.text} onClose={onClose} />
     case 'tempo':
       return <TempoFixDialog grid={grid} onClose={onClose} />
+    case 'shift':
+      return <GridShiftPanel onClose={onClose} />
     case 'newSection':
       return <NewSectionDialog onPlace={dialog.onPlace} onClose={onClose} />
   }
@@ -263,6 +267,7 @@ function TempoMarkerBpmDialog({
               }}
             />
           </label>
+          <TapTempo onBpm={(tapped) => setValue(round(clampBpm(tapped)))} />
           {!marker && measured > 0 && (
             <div className="tl-dialog-choices">
               {([0.5, 1, 2] as const).map((r) => (
@@ -300,6 +305,7 @@ function reselectMarker(oldId: Id, newId: Id | null): void {
 function TempoFixDialog({ grid, onClose }: { grid: BeatGrid; onClose(): void }): React.JSX.Element {
   const [value, setValue] = useState(() => String(Math.round(estimateBpm(grid) * 10) / 10))
   const [step, setStep] = useState<'edit' | 'confirm' | 'running'>('edit')
+  const { openDialog } = useTimeline()
   const [error, setError] = useState<string | null>(null)
   const bpm = clampBpm(Number(value))
   const round = (b: number): string => String(Math.round(b * 10) / 10)
@@ -342,6 +348,13 @@ function TempoFixDialog({ grid, onClose }: { grid: BeatGrid; onClose(): void }):
               ÷2
             </button>
           </div>
+          <TapTempo onBpm={(tapped) => setValue(round(clampBpm(tapped)))} />
+          <p>
+            Tempo juste, mais clics à côté de la musique ?{' '}
+            <button type="button" onClick={() => openDialog({ kind: 'shift' })}>
+              Décaler la grille…
+            </button>
+          </p>
           {error && <p role="alert">{error}</p>}
           <div className="tl-dialog-buttons">
             <button type="button" onClick={onClose}>
