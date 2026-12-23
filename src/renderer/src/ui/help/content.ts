@@ -571,6 +571,10 @@ export const HELP: HelpSection[] = [
           'Onglet **Studio** : clique sur la section dans la timeline.',
           'Dans le panneau de droite, change **Type de partie** : **Intro**, **Couplet**, **Pré-refrain**, **Refrain**, **Pont**, **Breakdown**, **Solo**, **Silence**, **Outro** ou **Autre**.',
           'Clique sur **Régénérer cette section** pour avoir les lumières qui vont avec.'
+        ],
+        points: [
+          'Le nom de la section suit son type, et les autres sont renumérotées. Un nom que tu as écrit toi-même ne change pas.',
+          "Si des noms ne correspondent plus aux types : clic droit sur une section > **Renommer tout d'après les types**."
         ]
       },
       {
