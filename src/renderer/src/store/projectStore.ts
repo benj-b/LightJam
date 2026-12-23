@@ -11,7 +11,7 @@ import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { isPyro } from '@core/effects/pyro'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
-import { barAt, barStartBeat, feltRatioAt, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
+import { barAt, barStartBeat, feltRatioAt, removeMeterChange, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
 import { retimeProject } from '@core/time/retime'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
@@ -69,6 +69,8 @@ export interface ProjectState {
   /** Draws a new program seed: the next regeneration gives another variant. */
   newProgramSeed(): void
   setMeter(atBeat: number, beatsPerBar: number, denominator: 2 | 4 | 8): void
+  /** Removes a meter change; the meter before it goes on (see `removeMeterChange`). */
+  removeMeter(atBeat: number): void
   addTempoMarker(atBeat: Beat, ratio: number): Id
   removeTempoMarker(id: Id): void
   /**
@@ -569,6 +571,12 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           if (!p.song) return cancel()
           p.song.grid = setMeterFrom(p.song.grid, atBeat, beatsPerBar, denominator)
+        })
+      },
+      removeMeter: (atBeat) => {
+        mutate((p) => {
+          if (!p.song || !p.song.grid.meters.some((m, i) => i > 0 && m.atBeat === atBeat)) return cancel()
+          p.song.grid = removeMeterChange(p.song.grid, atBeat)
         })
       },
       addTempoMarker: (atBeat, ratio) => {

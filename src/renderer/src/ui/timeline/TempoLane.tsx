@@ -1,4 +1,4 @@
-import type { BeatGrid, TempoMarker } from '@core/model/types'
+import type { BeatGrid, MeterChange, TempoMarker } from '@core/model/types'
 import { useState } from 'react'
 import { beatToX } from './geometry'
 import { startDrag, useTimeline, type MenuEntry } from './context'
@@ -11,6 +11,7 @@ import { retrackInWorker } from '../../audio/analyzeInWorker'
 import { deleteTempoMarkers, errorText } from './sectionTempo'
 
 const MARKER_HINT = 'Glisser pour déplacer · double-clic pour modifier · Suppr pour effacer'
+const METER_HINT = 'Double-clic pour modifier · clic droit pour supprimer'
 
 /** Meter changes and tempo markers; context menu to edit the grid. */
 export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
@@ -43,7 +44,7 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
     )
   }
 
-  const menu = (e: React.MouseEvent, marker?: TempoMarker): void => {
+  const menu = (e: React.MouseEvent, on: { marker?: TempoMarker; meter?: MeterChange } = {}): void => {
     e.preventDefault()
     e.stopPropagation()
     const beat = Math.max(0, beatAt(e.clientX))
@@ -53,7 +54,7 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
         onSelect: () =>
           openDialog({
             kind: 'meter',
-            atBeat: Math.max(0, Math.round(snapBeat(grid, beat, 'bar')))
+            atBeat: on.meter?.atBeat ?? Math.max(0, Math.round(snapBeat(grid, beat, 'bar')))
           })
       },
       {
@@ -62,6 +63,13 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
       },
       { label: 'Corriger le tempo…', onSelect: () => openDialog({ kind: 'tempo' }) }
     ]
+    const { marker, meter } = on
+    if (meter && meter !== grid.meters[0]) {
+      entries.push('separator', {
+        label: 'Supprimer ce changement de mesure',
+        onSelect: () => projectStore.getState().removeMeter(meter.atBeat)
+      })
+    }
     if (marker) {
       entries.push('separator', {
         label: 'Supprimer le marqueur',
@@ -78,7 +86,17 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
       {grid.meters.map((m) => {
         const x = beatToX(m.atBeat, view)
         return inView(x) ? (
-          <span key={`m${m.atBeat}`} className="tl-meter" style={{ left: x }}>
+          <span
+            key={`m${m.atBeat}`}
+            className="tl-meter"
+            style={{ left: x }}
+            title={METER_HINT}
+            onDoubleClick={(e) => {
+              e.stopPropagation()
+              openDialog({ kind: 'meter', atBeat: m.atBeat })
+            }}
+            onContextMenu={(e) => menu(e, { meter: m })}
+          >
             {m.beatsPerBar}/{m.denominator}
           </span>
         ) : null
@@ -100,7 +118,7 @@ export function TempoLane({ grid }: { grid: BeatGrid }): React.JSX.Element {
               e.stopPropagation()
               if (!retracking) openDialog({ kind: 'marker', atBeat: t.atBeat, markerId: t.id })
             }}
-            onContextMenu={(e) => menu(e, t)}
+            onContextMenu={(e) => menu(e, { marker: t })}
           >
             {t.kind === 'feel' && <span className="tl-tempo-ratio">{formatRatio(t.ratio)} </span>}
             {grid.beatTimes.length >= 2 ? `${Math.round(bpmAt(grid, t.atBeat))} BPM` : formatRatio(t.ratio)}

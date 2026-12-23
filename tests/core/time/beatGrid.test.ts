@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   beatToSeconds, secondsToBeat, beatsPerBarAt, barAt, barStartBeat, barCount,
-  snapBeat, bpmAt, constantGrid, setMeterFrom, withBarLineAt
+  snapBeat, bpmAt, constantGrid, removeMeterChange, setMeterFrom, withBarLineAt
 } from '@core/time/beatGrid'
 import type { BeatGrid } from '@core/model/types'
 
@@ -50,6 +50,35 @@ describe('beatGrid', () => {
     expect(setMeterFrom(g, 0, 3, 4).meters).toEqual([{ atBeat: 0, beatsPerBar: 3, denominator: 4 }])
     expect(() => setMeterFrom(g, 1.5, 3, 4)).toThrow()
     expect(() => setMeterFrom(g, -2, 3, 4)).toThrow()
+  })
+
+  describe('one false bar, 1/4 at beat 32 then 4/4 again', () => {
+    const at = (h: BeatGrid): number[][] => h.meters.map((m) => [m.atBeat, m.beatsPerBar])
+    const odd = { ...g, meters: withBarLineAt(g.meters, 33) }
+
+    it('is there', () => expect(at(odd)).toEqual([[0, 4], [32, 1], [33, 4]]))
+
+    it('set to 4/4, it is gone: the bars go on in 4/4', () => {
+      const h = setMeterFrom(odd, 32, 4, 4)
+      expect(at(h)).toEqual([[0, 4]])
+      expect(barStartBeat(h, 9)).toBe(36)
+    })
+
+    it('set to 2/4, it lasts two beats and 4/4 starts after it', () => {
+      expect(at(setMeterFrom(odd, 32, 2, 4))).toEqual([[0, 4], [32, 2], [34, 4]])
+    })
+
+    it('removed from either of its two marks, it is gone', () => {
+      expect(at(removeMeterChange(odd, 32))).toEqual([[0, 4]])
+      expect(at(removeMeterChange(odd, 33))).toEqual([[0, 4]])
+    })
+
+    it('a longer passage is removed alone, and the first meter stays', () => {
+      const h = setMeterFrom(setMeterFrom(g, 8, 3, 4), 20, 4, 4)
+      expect(at(removeMeterChange(h, 20))).toEqual([[0, 4], [8, 3]])
+      expect(at(removeMeterChange(h, 8))).toEqual([[0, 4]])
+      expect(at(removeMeterChange(h, 0))).toEqual(at(h))
+    })
   })
 
   it('un changement hors frontière raccourcit la mesure précédente', () => {

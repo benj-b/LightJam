@@ -483,6 +483,29 @@ describe('Timeline', () => {
     ])
   })
 
+  it('a false 1/4 bar is changed by double-clicking it, or removed by right-clicking it', () => {
+    const odd = (): void => {
+      projectStore.getState().setMeter(8, 1, 4)
+      projectStore.getState().setMeter(9, 4, 4)
+    }
+    const meters = (): unknown => projectStore.getState().project.song!.grid.meters
+    const fourFour = [{ atBeat: 0, beatsPerBar: 4, denominator: 4 }]
+    act(odd)
+    render(<Timeline />)
+    fireEvent.doubleClick(screen.getByText('1/4'))
+    fireEvent.change(screen.getByLabelText('Temps par mesure'), { target: { value: '4' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    expect(meters()).toEqual(fourFour)
+
+    act(odd)
+    fireEvent.contextMenu(screen.getByText('1/4'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Supprimer ce changement de mesure' }))
+    expect(meters()).toEqual(fourFour)
+    // The song's own meter can be changed, not removed.
+    fireEvent.contextMenu(screen.getByText('4/4'))
+    expect(screen.queryByRole('menuitem', { name: 'Supprimer ce changement de mesure' })).toBeNull()
+  })
+
   it('tempo correction dialog clamps, doubles and asks for confirmation', () => {
     render(<Timeline />)
     fireEvent.contextMenu(el('[data-tempo-lane]'), { clientX: 10, clientY: 5 })

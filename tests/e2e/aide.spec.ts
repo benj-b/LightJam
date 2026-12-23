@@ -185,3 +185,33 @@ test('« Faire un groupe de projecteurs », to the letter', async () => {
   await button('Remplacer').click()
   await expect(page.locator('.tl-track-name', { hasText: name })).toBeVisible()
 })
+
+test('« Une mesure est fausse », to the letter', async () => {
+  test.setTimeout(60_000)
+  await tab('Programmation').click()
+  const lane = page.locator('[data-tempo-lane]')
+  const y = (await lane.boundingBox())!.y + 10
+  const meters = page.locator('.tl-meter')
+  await expect(meters).toHaveText(['4/4'])
+
+  // A bar of one beat at bar 3, as a wrong analysis leaves it.
+  const barX = async (n: number): Promise<number> =>
+    (await page.locator(`[data-bar="${n}"]`).boundingBox())!.x
+  const setMeter = async (x: number, beats: string): Promise<void> => {
+    await page.mouse.click(x, y, { button: 'right' })
+    await choose('Changer la mesure ici…')
+    await page.getByLabel('Temps par mesure').fill(beats)
+    await button('Valider').click()
+  }
+  const x3 = await barX(3)
+  await setMeter(x3 + 1, '1')
+  // Past the 1/4 mark, which is a little wider than its bar.
+  await setMeter((await barX(4)) + 8, '4')
+  await expect(meters).toHaveText(['4/4', '1/4', '4/4'])
+  if (process.env.AIDE_SHOTS)
+    await page.screenshot({ path: `${process.env.AIDE_SHOTS}/mesure.png` })
+
+  await page.getByText('1/4', { exact: true }).click({ button: 'right', position: { x: 6, y: 6 } })
+  await choose('Supprimer ce changement de mesure')
+  await expect(meters).toHaveText(['4/4'])
+})
