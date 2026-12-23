@@ -6,10 +6,12 @@ import type {
   Program, Project, Quality, RGB, Section, SectionShot, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
 import { restOfShot } from '@core/camera/pose'
+import { copyName, copyPositions, withFixtures } from '@core/stage/arrange'
 import { createEmptyProject } from '@core/model/defaults'
 import { newId } from '@core/model/ids'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { isPyro } from '@core/effects/pyro'
+import { EFFECTS } from '@core/effects/registry'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { barAt, barStartBeat, feltRatioAt, removeMeterChange, setMeterFrom, withBarLineAt } from '@core/time/beatGrid'
 import { retimeProject } from '@core/time/retime'
@@ -48,6 +50,16 @@ export interface ProjectState {
   addFixture(typeId: FixtureTypeId, position: Vec3): Id
   updateFixture(id: Id, patch: Partial<Fixture>): void
   removeFixture(id: Id): void
+  /** Changes several lights in one undo step; nothing when none changes. */
+  updateFixtures(ids: Id[], change: (f: Fixture) => Partial<Fixture>): void
+  removeFixtures(ids: Id[]): void
+  /**
+   * Copies lights next to their originals (see `copyPositions`): same settings, same groups, and
+   * the lights of their own line, so that a copy lights like its original. Returns the new ids.
+   */
+  duplicateFixtures(ids: Id[]): Id[]
+  /** Puts several items of the stage at the given places. One undo step. */
+  moveItems(moves: { kind: 'member' | 'fixture'; id: Id; position: Vec3 }[]): void
   applyKit(level: KitLevel): void
   createGroup(name: string, fixtureIds: Id[]): Id
   updateGroup(id: Id, patch: Partial<FixtureGroup>): void
@@ -122,6 +134,8 @@ export interface ProjectState {
   regenerateSection(id: Id): void
   addClip(trackId: Id, param: ParamId, clip: Clip): void
   updateClip(clipId: Id, patch: Partial<Clip>): void
+  /** Gives a setting the same value on several clips (those whose effect has it). One undo step. */
+  setClipsParam(clipIds: Id[], key: string, value: Clip['params'][string]): void
   removeClip(clipId: Id): void
   addKeyframe(trackId: Id, param: ParamId, kf: Keyframe): void
   updateKeyframe(id: Id, patch: Partial<Keyframe>): void
@@ -403,12 +417,77 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (isPyro(f.typeId)) f.mount = 'sol'
         })
       },
-      removeFixture: (id) => {
+      removeFixture: (id) => get().removeFixtures([id]),
+      updateFixtures: (ids, change) => {
         mutate((p) => {
-          if (!p.fixtures.some((f) => f.id === id)) return cancel()
-          p.fixtures = p.fixtures.filter((f) => f.id !== id)
-          for (const g of p.groups) g.fixtureIds = g.fixtureIds.filter((x) => x !== id)
+          let changed = false
+          for (const f of p.fixtures) {
+            if (!ids.includes(f.id)) continue
+            const before = JSON.stringify(f)
+            Object.assign(f, structuredClone(change(f)))
+            if (isPyro(f.typeId)) f.mount = 'sol'
+            if (JSON.stringify(f) !== before) changed = true
+          }
+          if (!changed) return cancel()
+        })
+      },
+      removeFixtures: (ids) => {
+        mutate((p) => {
+          if (!p.fixtures.some((f) => ids.includes(f.id))) return cancel()
+          p.fixtures = p.fixtures.filter((f) => !ids.includes(f.id))
+          p.groups = p.groups.map((g) =>
+            withFixtures(g, g.fixtureIds.filter((x) => !ids.includes(x)))
+          )
           pruneTracks(p)
+        })
+      },
+      duplicateFixtures: (ids) => {
+        const copies = new Map<Id, Id>()
+        mutate((p) => {
+          const originals = p.fixtures.filter((f) => ids.includes(f.id))
+          if (originals.length === 0) return cancel()
+          const places = copyPositions(originals, p.fixtures, p.stage)
+          originals.forEach((f, i) => {
+            const id = newId()
+            copies.set(f.id, id)
+            p.fixtures.push({
+              ...structuredClone(f),
+              id,
+              name: copyName(f.name, p.fixtures.map((x) => x.name)),
+              position: places[i],
+              dmx: { ...f.dmx, universe: 1, address: nextFreeAddress(p) }
+            })
+          })
+          // Each copy right after its original: the effects that run along the group stay in order.
+          p.groups = p.groups.map((g) =>
+            withFixtures(g, g.fixtureIds.flatMap((id) => [id, ...(copies.get(id) ? [copies.get(id)!] : [])]))
+          )
+          for (const track of [...p.program.tracks]) {
+            const copy = track.target.kind === 'fixture' ? copies.get(track.target.id) : undefined
+            if (!copy) continue
+            const own = structuredClone(track)
+            own.id = newId()
+            own.target.id = copy
+            for (const lane of own.lanes)
+              for (const x of [...lane.clips, ...lane.keyframes]) x.id = newId()
+            p.program.tracks = withTrack(p.program.tracks, own, p.groups)
+          }
+        })
+        return [...copies.values()]
+      },
+      moveItems: (moves) => {
+        mutate((p) => {
+          let changed = false
+          for (const { kind, id, position } of moves) {
+            const items: (Member | Fixture)[] = kind === 'member' ? p.members : p.fixtures
+            const item = items.find((x) => x.id === id)
+            if (!item) continue
+            const { x, y, z } = item.position
+            if (x === position.x && y === position.y && z === position.z) continue
+            item.position = { ...position }
+            changed = true
+          }
+          if (!changed) return cancel()
         })
       },
 
@@ -749,6 +828,20 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const hit = findClip(p, clipId)
           if (!hit) return cancel()
           Object.assign(hit.lane.clips[hit.index], structuredClone(patch))
+        })
+      },
+      setClipsParam: (clipIds, key, value) => {
+        mutate((p) => {
+          let changed = false
+          for (const t of p.program.tracks)
+            for (const lane of t.lanes)
+              for (const c of lane.clips) {
+                if (!clipIds.includes(c.id) || !(key in (EFFECTS[c.effectId]?.defaults ?? {}))) continue
+                if (JSON.stringify(c.params[key]) === JSON.stringify(value)) continue
+                c.params[key] = structuredClone(value)
+                changed = true
+              }
+          if (!changed) return cancel()
         })
       },
       removeClip: (clipId) => {

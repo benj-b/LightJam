@@ -4,6 +4,7 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { DanceContextTracker } from '@core/anim/dance'
 import { LightMenu, type LightMenuAt } from '../ui/timeline/LightMenu'
+import { moveSelection } from '../store/moveSelection'
 import { projectStore, useProjectStore } from '../store/projectStore'
 import { uiStore, useUiStore } from '../store/uiStore'
 import { LIGHT_POOL, QUALITY_SETTINGS } from './quality'
@@ -145,7 +146,9 @@ export function StageView({
   }, [])
 
   const selectFixture = useCallback((id: string, additive: boolean) => {
-    uiStore.getState().select([{ kind: 'fixture', id }], additive)
+    const ui = uiStore.getState()
+    if (additive) ui.toggleSelected({ kind: 'fixture', id })
+    else ui.select([{ kind: 'fixture', id }])
   }, [])
   // The tabs with a large timeline: a right-click on a light programs it.
   const [menu, setMenu] = useState<LightMenuAt | null>(null)
@@ -155,7 +158,9 @@ export function StageView({
     setMenu({ id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY })
   }, [])
   const selectMember = useCallback((id: string, additive: boolean) => {
-    uiStore.getState().select([{ kind: 'member', id }], additive)
+    const ui = uiStore.getState()
+    if (additive) ui.toggleSelected({ kind: 'member', id })
+    else ui.select([{ kind: 'member', id }])
   }, [])
 
   // Mouse placement (editable view): the item follows a local preview, written on release.
@@ -225,12 +230,24 @@ export function StageView({
     if (!editable) drag.current?.cancel()
   }, [editable])
 
+  // An item of the selection takes the others along.
+  const moving = useMemo(() => {
+    if (!preview) return []
+    const p = projectStore.getState().project
+    const items = preview.kind === 'member' ? p.members : p.fixtures
+    const from = items.find((x) => x.id === preview.id)?.position ?? preview.position
+    const { x, z } = preview.position
+    return moveSelection(p, selection, preview, x - from.x, z - from.z, true)
+  }, [preview, selection])
   const shownMembers = useMemo(() => {
-    if (preview?.kind !== 'member') return members
-    return members.map((m) =>
-      m.id === preview.id ? { ...m, position: preview.position, rotationY: preview.rotationY } : m
-    )
-  }, [members, preview])
+    if (!preview || !moving.some((m) => m.kind === 'member')) return members
+    return members.map((m) => {
+      const position = moving.find((x) => x.kind === 'member' && x.id === m.id)?.position
+      if (!position) return m
+      const leads = preview.kind === 'member' && m.id === preview.id
+      return { ...m, position, rotationY: leads ? preview.rotationY : m.rotationY }
+    })
+  }, [members, preview, moving])
   // Ring handle: one member selected alone, in the Scène tab, and no move in progress.
   const handleId =
     editable && selection.length === 1 && selection[0].kind === 'member' && (!preview || turning)
@@ -239,9 +256,12 @@ export function StageView({
   const handleMember = handleId ? shownMembers.find((m) => m.id === handleId) : undefined
 
   const shownFixtures = useMemo(() => {
-    if (preview?.kind !== 'fixture') return fixtures
-    return fixtures.map((f) => (f.id === preview.id ? { ...f, position: preview.position } : f))
-  }, [fixtures, preview])
+    if (!moving.some((m) => m.kind === 'fixture')) return fixtures
+    return fixtures.map((f) => {
+      const position = moving.find((x) => x.kind === 'fixture' && x.id === f.id)?.position
+      return position ? { ...f, position } : f
+    })
+  }, [fixtures, moving])
 
   const dpr = compact ? Math.min(settings.dpr, 1) : settings.dpr
 

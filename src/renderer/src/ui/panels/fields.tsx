@@ -13,6 +13,9 @@ import { formatNumber, hexToRgb, parseNumber, rgbToHex } from './format'
  * A draft still pending when the field unmounts (selection changed) is committed.
  */
 
+/** Shown by a field that stands for several items whose values differ (`mixed`). */
+export const MIXED = 'Différents'
+
 interface Draft<T> {
   value: T
   base: unknown
@@ -112,6 +115,8 @@ interface NumberFieldProps {
   integer?: boolean
   decimals?: number
   disabled?: boolean
+  /** Several items with different values: empty until a value is typed for all. */
+  mixed?: boolean
 }
 
 export function NumberField({
@@ -122,14 +127,15 @@ export function NumberField({
   max = Infinity,
   integer = false,
   decimals = 2,
-  disabled = false
+  disabled = false,
+  mixed = false
 }: NumberFieldProps): React.JSX.Element {
   const d = useTextDraft(value, (text) => {
     let n = parseNumber(text)
     if (!Number.isFinite(n)) return
     if (integer) n = Math.round(n)
     n = Math.min(max, Math.max(min, n))
-    if (n !== value) onCommit(n)
+    if (mixed || n !== value) onCommit(n)
   })
   return (
     <label className="pn-field">
@@ -139,7 +145,8 @@ export function NumberField({
         inputMode={integer ? 'numeric' : 'decimal'}
         className="pn-number"
         disabled={disabled}
-        value={d.shown ?? formatNumber(value, integer ? 0 : decimals)}
+        placeholder={mixed ? MIXED : undefined}
+        value={d.shown ?? (mixed ? '' : formatNumber(value, integer ? 0 : decimals))}
         onChange={(e) => d.edit(e.target.value)}
         onBlur={d.commit}
         onKeyDown={(e) => onEditKeys(e, d.commit, d.revert)}
@@ -175,6 +182,8 @@ interface SliderFieldProps {
   onCommit(value: number): void
   /** Exposed as data-param (clip settings). */
   param?: string
+  /** Several items with different values: the thumb is at the first one's until it moves. */
+  mixed?: boolean
 }
 
 export function SliderField({
@@ -185,7 +194,8 @@ export function SliderField({
   step,
   format,
   onCommit,
-  param
+  param,
+  mixed = false
 }: SliderFieldProps): React.JSX.Element {
   // Refs make the commit idempotent when release fires several events (pointerup, change, blur).
   const pending = useRef<Draft<number> | null>(null)
@@ -203,7 +213,7 @@ export function SliderField({
     setDraft(null)
     // Stale draft: the store changed since, and the thumb was not held.
     if (!wasHeld && d.base !== value) return
-    if (d.value !== value) onCommit(d.value)
+    if (mixed || d.value !== value) onCommit(d.value)
   }
   const inputRef = useNativeChange(commit)
   useCommitOnUnmount(commit)
@@ -234,7 +244,7 @@ export function SliderField({
         onKeyUp={commit}
         onBlur={commit}
       />
-      <span className="pn-value">{format(shown)}</span>
+      <span className="pn-value">{mixed && live === null ? MIXED : format(shown)}</span>
     </label>
   )
 }
@@ -246,6 +256,8 @@ interface ColorFieldProps {
   param?: string
   /** Colours offered under the field, « Couleurs du morceau » (none: no row). */
   swatches?: RGB[]
+  /** Several items with different colours: the first one's is shown. */
+  mixed?: boolean
 }
 
 export function ColorField({
@@ -253,7 +265,8 @@ export function ColorField({
   value,
   onCommit,
   param,
-  swatches
+  swatches,
+  mixed = false
 }: ColorFieldProps): React.JSX.Element {
   const current = rgbToHex(value)
   const pending = useRef<Draft<string> | null>(null)
@@ -264,7 +277,7 @@ export function ColorField({
     if (d === null) return
     pending.current = null
     setDraft(null)
-    if (d.base !== current || d.value.toLowerCase() === current) return
+    if (d.base !== current || (!mixed && d.value.toLowerCase() === current)) return
     const rgb = hexToRgb(d.value)
     if (rgb) onCommit(rgb)
   }
@@ -276,6 +289,7 @@ export function ColorField({
     <div className="pn-color">
       <label className="pn-field">
         <span className="pn-label">{label}</span>
+        {mixed && live === null && <span className="pn-dim">{MIXED}</span>}
         <input
           ref={inputRef}
           type="color"
@@ -301,14 +315,14 @@ export function ColorField({
                   type="button"
                   className="pn-swatch pn-swatch-small"
                   aria-label={hex}
-                  aria-pressed={hex === current}
+                  aria-pressed={!mixed && hex === current}
                   title={hex}
                   style={{ background: hex }}
                   onClick={() => {
                     // A picked swatch replaces any colour still being chosen in the picker.
                     pending.current = null
                     setDraft(null)
-                    if (hex !== current) onCommit({ ...c })
+                    if (mixed || hex !== current) onCommit({ ...c })
                   }}
                 />
               )
@@ -329,6 +343,8 @@ interface SelectFieldProps<T extends string> {
   /** Options shown but not selectable. */
   disabledOptions?: readonly T[]
   disabled?: boolean
+  /** Several items with different values: none is shown as chosen. */
+  mixed?: boolean
 }
 
 export function SelectField<T extends string>({
@@ -338,17 +354,23 @@ export function SelectField<T extends string>({
   onChange,
   param,
   disabledOptions,
-  disabled
+  disabled,
+  mixed = false
 }: SelectFieldProps<T>): React.JSX.Element {
   return (
     <label className="pn-field">
       <span className="pn-label">{label}</span>
       <select
         data-param={param}
-        value={value}
+        value={mixed ? '' : value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value as T)}
       >
+        {mixed && (
+          <option value="" disabled>
+            {MIXED}
+          </option>
+        )}
         {options.map(([v, text]) => (
           <option key={v} value={v} disabled={disabledOptions?.includes(v)}>
             {text}

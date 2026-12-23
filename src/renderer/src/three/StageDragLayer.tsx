@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
 import type { Vec3 } from '@core/model/types'
 import { angleChanged, rayPlaneHit } from '@core/stage/placement'
+import { moveSelection } from '../store/moveSelection'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
 import { micPlacement } from './figure/memberProps'
@@ -72,19 +73,28 @@ export function StageDragLayer({ apiRef, onPreview }: Props): null {
         ) {
           return
         }
-        ui.select([{ kind: target.kind, id: target.id }], additive)
+        const item = { kind: target.kind, id: target.id }
+        if (additive) ui.toggleSelected(item)
+        else ui.select([item])
       },
       preview: (p) => onPreviewRef.current(p),
       commit(target, position, rotationY) {
         const st = projectStore.getState()
-        if (target.kind === 'member') {
-          st.updateMember(
-            target.id,
-            angleChanged(rotationY, target.startRotation) ? { position, rotationY } : { position }
-          )
-        } else {
-          st.updateFixture(target.id, { position })
-        }
+        const { start } = target
+        // An item of the selection takes the others along, as shown while dragging.
+        const moves = moveSelection(
+          st.project,
+          uiStore.getState().selection,
+          target,
+          position.x - start.x,
+          position.z - start.z,
+          true
+        )
+        st.batch(() => {
+          st.moveItems(moves)
+          if (target.kind === 'member' && angleChanged(rotationY, target.startRotation))
+            st.updateMember(target.id, { rotationY })
+        })
       },
       lockCamera(locked) {
         const controls = get().controls as { enabled: boolean } | null

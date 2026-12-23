@@ -7,6 +7,7 @@ Idées proposées en cours de route, hors du plan de la phase 1. On en rediscute
 - **Genre musical** demandé à l'import, qui pilote couleurs et style de programmation (étape 1).
 - **Plusieurs instruments par membre** (étape 2).
 - **Foule et musiciens selon le genre** : headbang, slams, mosh pit, circle pit, wall of death, lumières, avec un réglage « Foule » par partie (2026-12-21, `superpowers/specs/2026-12-21-foule-genre-design.md`).
+- **Sélections multiples** : régler plusieurs blocs ou projecteurs d'un coup ; déplacer, aligner, espacer, dupliquer, supprimer des projecteurs (2026-12-23). Laissé de côté : glisser plusieurs blocs ensemble dans la timeline, sélectionner au rectangle, dupliquer en miroir.
 - **Les 12 nouveaux effets dans l'éclairage automatique** : une signature par genre, des refrains qui montent (2026-12-21, `superpowers/specs/2026-12-21-eclairage-auto-effets-design.md`).
 - **Choisir par morceau les effets de l'éclairage automatique** (2026-12-22, `superpowers/specs/2026-12-22-effets-au-choix-design.md`).
 - **Copier-coller complet** : points de courbe, blocs d'une fenêtre LightJam à l'autre, éclairage d'une partie entière (2026-12-22, `superpowers/specs/2026-12-22-copier-coller-design.md`).

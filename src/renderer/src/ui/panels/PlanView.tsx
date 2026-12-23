@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Beat, Fixture, Member, Vec3 } from '@core/model/types'
+import type { Beat, Fixture, Member } from '@core/model/types'
 import { evaluateFixtureState } from '@core/effects/evaluate'
+import { moveSelection, type Move } from '../../store/moveSelection'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { startDrag } from '../timeline/context'
@@ -57,13 +58,6 @@ function useThrottledPlayhead(): Beat {
   return beat
 }
 
-interface DragPreview {
-  kind: 'fixture' | 'member'
-  id: string
-  dx: number
-  dz: number
-}
-
 /** Top view of the stage to scale: fixtures as dots of their current colour, members as tags. */
 export function PlanView(): React.JSX.Element {
   const project = useProjectStore((s) => s.project)
@@ -71,7 +65,7 @@ export function PlanView(): React.JSX.Element {
   const selection = useUiStore((s) => s.selection)
   const beat = useThrottledPlayhead()
   const svgRef = useRef<SVGSVGElement>(null)
-  const [drag, setDrag] = useState<DragPreview | null>(null)
+  const [drag, setDrag] = useState<Move[]>([])
   const [menu, setMenu] = useState<LightMenuAt | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
 
@@ -118,38 +112,34 @@ export function PlanView(): React.JSX.Element {
     const ui = uiStore.getState()
     const additive = e.shiftKey
     const entry = { kind, id: item.id }
-    if (additive) ui.select([entry], true)
-    else if (!isSelected(kind, item.id)) ui.select([entry])
+    const wasSelected = isSelected(kind, item.id)
+    if (!wasSelected) ui.select([entry], additive)
     const scale = pxPerMetre()
-    // Dragging keeps items on the stage (fixtures may also sit on the front truss).
-    const moved = (dx: number, dy: number): Vec3 => ({
-      ...item.position,
-      ...clampToStage(kind, snap5cm(item.position.x + dx / scale), snap5cm(item.position.z + dy / scale), stage)
-    })
+    // Dragging keeps items on the stage (fixtures may also sit on the front truss); an item of
+    // the selection takes the others along.
+    const moved = (dx: number, dy: number): Move[] => {
+      const { x, z } = item.position
+      const to = clampToStage(kind, snap5cm(x + dx / scale), snap5cm(z + dy / scale), stage)
+      return moveSelection(project, uiStore.getState().selection, entry, to.x - x, to.z - z)
+    }
     startDrag(e, {
-      move: (dx, dy) => {
-        const p = moved(dx, dy)
-        setDrag({ kind, id: item.id, dx: p.x - item.position.x, dz: p.z - item.position.z })
-      },
+      move: (dx, dy) => setDrag(moved(dx, dy)),
       end: (dx, dy, didMove) => {
-        setDrag(null)
-        if (!didMove) {
-          // A plain click on an item of a multiple selection keeps only that item.
-          if (!additive) ui.select([entry])
-          return
-        }
-        const position = moved(dx, dy)
-        if (position.x === item.position.x && position.z === item.position.z) return
-        const st = projectStore.getState()
-        if (kind === 'fixture') st.updateFixture(item.id, { position })
-        else st.updateMember(item.id, { position })
+        setDrag([])
+        if (didMove) projectStore.getState().moveItems(moved(dx, dy))
+        // A plain click on an item of a multiple selection keeps only that item.
+        else if (!additive) ui.select([entry])
+        else if (wasSelected) ui.toggleSelected(entry)
       },
-      cancel: () => setDrag(null)
+      cancel: () => setDrag([])
     })
   }
 
-  const offset = (kind: DragPreview['kind'], id: string): { dx: number; dz: number } =>
-    drag && drag.kind === kind && drag.id === id ? drag : { dx: 0, dz: 0 }
+  /** SVG place of an item, where the drag has it for now. */
+  const at = (kind: Move['kind'], { id, position }: Fixture | Member): string => {
+    const p = drag.find((m) => m.kind === kind && m.id === id)?.position ?? position
+    return `translate(${p.x} ${p.z})`
+  }
 
   const groupSelection = (): void => {
     const st = projectStore.getState()
@@ -206,14 +196,13 @@ export function PlanView(): React.JSX.Element {
         </text>
 
         {members.map((m) => {
-          const o = offset('member', m.id)
           const selected = isSelected('member', m.id)
           return (
             <g
               key={m.id}
               data-member-id={m.id}
               className="pn-plan-member"
-              transform={`translate(${m.position.x + o.dx} ${m.position.z + o.dz})`}
+              transform={at('member', m)}
               onPointerDown={(e) => press(e, 'member', m)}
             >
               <title>{`${m.name} (${INSTRUMENT_LABELS[m.instrument]}${m.second ? ` + ${INSTRUMENT_LABELS[m.second.instrument]}` : ''}${m.sings && m.instrument !== 'chant' ? ', chante' : ''})`}</title>
@@ -249,7 +238,6 @@ export function PlanView(): React.JSX.Element {
         })}
 
         {fixtures.map((f) => {
-          const o = offset('fixture', f.id)
           const c = colours.get(f.id)
           const selected = isSelected('fixture', f.id)
           return (
@@ -258,7 +246,7 @@ export function PlanView(): React.JSX.Element {
               data-fixture-id={f.id}
               className="pn-plan-fixture"
               data-mount={f.mount}
-              transform={`translate(${f.position.x + o.dx} ${f.position.z + o.dz})`}
+              transform={at('fixture', f)}
               onPointerDown={(e) => press(e, 'fixture', f)}
               onContextMenu={(e) => {
                 e.preventDefault()

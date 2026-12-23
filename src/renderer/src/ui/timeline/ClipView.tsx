@@ -62,6 +62,19 @@ const MIN_HANDLES_WIDTH = 12
 /** Handle width (px) on a wide clip; narrower clips get a quarter of their width. */
 const HANDLE_WIDTH = 6
 
+/** Menu entry of the clips: to set, copy or delete the same effect everywhere on its row. */
+export const SELECT_SAME = 'Sélectionner les mêmes effets de la rangée'
+
+function selectSameEffect(clip: Clip, trackId: Id, param: ParamId): void {
+  const track = projectStore.getState().project.program.tracks.find((t) => t.id === trackId)
+  const clips = track?.lanes.find((l) => l.param === param)?.clips ?? []
+  uiStore
+    .getState()
+    .select(
+      clips.filter((c) => c.effectId === clip.effectId).map((c) => ({ kind: 'clip', id: c.id }))
+    )
+}
+
 /** Where a dragged clip would land; `copy` when an Alt+drag leaves the original in place. */
 interface Preview {
   start: number
@@ -112,7 +125,9 @@ export function ClipView({
       end: (dx, _dy, moved) => {
         setPreview(null)
         if (!moved) {
-          uiStore.getState().select([{ kind: 'clip', id: clip.id }], additive)
+          const ui = uiStore.getState()
+          if (additive) ui.toggleSelected({ kind: 'clip', id: clip.id })
+          else ui.select([{ kind: 'clip', id: clip.id }])
           return
         }
         const r = at(dx)
@@ -147,6 +162,7 @@ export function ClipView({
         }
       },
       { label: 'Dupliquer', onSelect: () => duplicateSelection(projectStore, uiStore) },
+      { label: SELECT_SAME, onSelect: () => selectSameEffect(clip, trackId, param) },
       'separator',
       ...colorEntries(clip, ui.colorClipboard),
       {
