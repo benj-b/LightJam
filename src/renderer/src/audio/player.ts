@@ -1,8 +1,10 @@
+import type { AudioTrim } from '@core/analysis/trim'
 import type { Click } from '@core/time/metronome'
 
 /** Audio playback of the song (Web Audio); positions are in seconds. */
 export interface Player {
-  load(bytes: Uint8Array): Promise<void>
+  /** `trim`: what is kept of the file; positions count from its start. */
+  load(bytes: Uint8Array, trim?: AudioTrim): Promise<void>
   play(fromSec: number): void
   pause(): void
   currentSec(): number
@@ -32,6 +34,8 @@ const RETRY_MS = 500
 export function createPlayer(makeContext: () => AudioContext = () => new AudioContext()): Player {
   let ctx: AudioContext | null = null
   let buffer: AudioBuffer | null = null
+  /** What is played of `buffer`, in its seconds. */
+  let kept: AudioTrim = { start: 0, end: 0 }
   let source: AudioBufferSourceNode | null = null
   /** Context time at which the current source started, and the song position it started from. */
   let startedAt = 0
@@ -71,6 +75,8 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
     return opened
   }
 
+  const duration = (): number => kept.end - kept.start
+
   const stopClicks = (): void => {
     if (clickTimer !== null) clearInterval(clickTimer)
     clickTimer = null
@@ -101,10 +107,7 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
 
   const handClicks = (): void => {
     if (!ctx || !buffer || !source || !clicks) return
-    const to = Math.min(
-      startOffset + ctx.currentTime - startedAt + CLICKS_AHEAD_SEC,
-      buffer.duration
-    )
+    const to = Math.min(startOffset + ctx.currentTime - startedAt + CLICKS_AHEAD_SEC, duration())
     if (to <= clickedTo) return
     for (const { sec, strong } of clicks(clickedTo, to))
       tickAt(ctx, startedAt + sec - startOffset, strong)
@@ -142,11 +145,11 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
     if (!source || !ctx || !buffer) return pausedAt
     const latency = ctx.outputLatency || ctx.baseLatency || 0
     const heard = startOffset + ctx.currentTime - startedAt - latency
-    return Math.min(Math.max(startOffset, heard, 0), buffer.duration)
+    return Math.min(Math.max(startOffset, heard, 0), duration())
   }
 
   return {
-    async load(bytes) {
+    async load(bytes, trim) {
       stopSource()
       buffer = null
       pausedAt = 0
@@ -154,14 +157,18 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
       ctx ??= openContext()
       // decodeAudioData detaches the buffer it is given: decode a copy, never the stored bytes.
       const decoded = await ctx.decodeAudioData(bytes.slice().buffer)
-      if (token === loadToken) buffer = decoded
+      if (token !== loadToken) return
+      buffer = decoded
+      kept = trim
+        ? { start: trim.start, end: Math.min(trim.end, decoded.duration) }
+        : { start: 0, end: decoded.duration }
     },
 
     play(fromSec) {
       if (!ctx || !buffer) return
       stopSource()
       if (ctx.state === 'suspended') void ctx.resume()
-      const from = Math.min(Math.max(0, fromSec), buffer.duration)
+      const from = Math.min(Math.max(0, fromSec), duration())
       const src = ctx.createBufferSource()
       src.buffer = buffer
       src.connect(output ?? ctx.destination)
@@ -169,10 +176,10 @@ export function createPlayer(makeContext: () => AudioContext = () => new AudioCo
         if (source !== src) return
         source = null
         stopClicks()
-        pausedAt = buffer?.duration ?? 0
+        pausedAt = duration()
         for (const cb of endedCallbacks) cb()
       }
-      src.start(0, from)
+      src.start(0, kept.start + from, duration() - from)
       source = src
       startedAt = ctx.currentTime
       startOffset = from

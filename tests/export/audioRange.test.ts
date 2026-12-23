@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { audioRange, decodeSongAudio } from '../../src/renderer/src/export/audioRange'
+import { audioRange, decodeSongAudio, fileRange } from '../../src/renderer/src/export/audioRange'
 
 /** Minimal AudioBuffer stand-in: planar Float32 channels. */
 function fakeBuffer(channels: Float32Array[], sampleRate: number): AudioBuffer {
@@ -31,6 +31,14 @@ function ramp(seconds: number, sampleRate: number): AudioBuffer {
   }
   return fakeBuffer([l, r], sampleRate)
 }
+
+describe('fileRange', () => {
+  it('a range of a shortened song, in its file; never what was cut', () => {
+    expect(fileRange({ start: 10, end: 20 }, 0, 3)).toEqual([10, 13])
+    expect(fileRange({ start: 10, end: 20 }, 8, 10.02)).toEqual([18, 20])
+    expect(fileRange(undefined, 8, 10.02)).toEqual([8, 10.02])
+  })
+})
 
 describe('audioRange', () => {
   it('cuts 1.0–2.5 s of a 4 s buffer at 48 kHz', () => {

@@ -1,4 +1,5 @@
 import type { MonoAudio } from '@core/analysis/wav'
+import { cutMono, type AudioTrim } from '@core/analysis/trim'
 
 /** Extensions of the audio files LightJam imports (decoded by the browser engine). */
 export const AUDIO_EXTENSIONS: readonly string[] = [
@@ -50,19 +51,18 @@ export async function decodeAudioFile(bytes: Uint8Array, ctx?: DecodingContext):
 const cache = new WeakMap<object, Promise<MonoAudio>>()
 
 /**
- * Mono audio of a stored audio object, decoded once (concurrent callers share the decode).
+ * Mono audio of a stored audio object (what is kept of it), decoded once (concurrent callers share the decode).
  * Every call returns its own copy of the samples, which the caller may transfer to a worker.
  */
 export async function decodedMono(
-  audio: { bytes: Uint8Array },
+  audio: { bytes: Uint8Array; trim?: AudioTrim },
   decode: (bytes: Uint8Array) => Promise<MonoAudio> = decodeAudioFile
 ): Promise<MonoAudio> {
   let p = cache.get(audio)
   if (!p) {
-    p = decode(audio.bytes)
+    p = decode(audio.bytes).then((whole) => (audio.trim ? cutMono(whole, audio.trim) : whole))
     cache.set(audio, p)
     p.catch(() => cache.delete(audio))
   }
-  const m = await p
-  return { samples: m.samples.slice(), sampleRate: m.sampleRate }
+  return cutMono(await p)
 }
