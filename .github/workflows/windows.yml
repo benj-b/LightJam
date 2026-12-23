@@ -34,10 +34,12 @@ jobs:
           $before = "$env:RUNNER_TEMP\avant.exe"
           Invoke-WebRequest https://github.com/benj-b/LightJam/releases/download/v1.1.0/lightjam-1.1.0-setup.exe -OutFile $before
           $setup = (Get-ChildItem dist/*-setup.exe).FullName
-          ./tests/installer/windows.ps1 -Setup $setup -Previous $before -Shots "$PWD/test-results/installateur"
+          ./tests/installer/windows.ps1 -Setup $setup -Previous $before -Shots "$PWD/images-installateur"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: images-windows
-          path: test-results
+          path: |
+            images-installateur
+            test-results
           if-no-files-found: ignore
