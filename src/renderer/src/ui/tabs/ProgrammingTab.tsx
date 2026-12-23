@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { uiStore, useUiStore } from '../../store/uiStore'
+import { Inspector } from '../panels/Inspector'
 import { PlanView } from '../panels/PlanView'
 import { Timeline } from '../timeline/Timeline'
 import { StageSlot } from './StageSlot'
@@ -9,7 +10,7 @@ const MIN_TIMELINE = 150
 /** Height kept for the plan / 3D row. */
 const MIN_TOP = 180
 
-/** Detailed programming: clickable plan and 3D preview on top, a large timeline below. */
+/** Detailed programming: clickable plan, 3D preview and settings on top, a large timeline below. */
 export function ProgrammingTab(): React.JSX.Element {
   const share = useUiStore((s) => s.programmingTimelineShare)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -34,6 +35,9 @@ export function ProgrammingTab(): React.JSX.Element {
           ⤢ Plein écran
         </button>
       </StageSlot>
+      <aside className="prog-inspector">
+        <Inspector />
+      </aside>
       <ResizeHandle
         className="prog-resize"
         label="Redimensionner la timeline"

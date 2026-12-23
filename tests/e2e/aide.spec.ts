@@ -166,17 +166,15 @@ test('« Choisir quel projecteur éclaire pendant un silence », to the letter',
 
 test('« Faire un groupe de projecteurs », to the letter', async () => {
   test.setTimeout(60_000)
-  await tab('Studio').click()
+  await tab('Programmation').click()
   const group = page.locator('.tl-track-name', { hasText: 'Lyres wash fond' })
   await group.click()
   await button('Supprimer le groupe').click()
   await expect(group).toHaveCount(0)
 
-  await tab('Programmation').click()
   await dot(/Lyre wash fond 2/).click()
   await dot(/Lyre wash fond 4/).click({ modifiers: ['Shift'] })
   await button('Grouper la sélection').click()
-  await tab('Studio').click()
   const name = await page.getByLabel('Nom', { exact: true }).inputValue()
   const lines = page.locator('.tl-track-name')
   const others = await lines.allTextContents()
