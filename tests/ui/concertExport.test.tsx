@@ -25,6 +25,7 @@ let closeRequested = (): void => {}
 let abortExport = (): void => {}
 const api = {
   setDirty: vi.fn(), setExporting: vi.fn(),
+  keepCopy: vi.fn(async () => {}), dropCopy: vi.fn(), findCopy: vi.fn(async () => null),
   writeTimelineClipboard: vi.fn(async () => {}), readTimelineClipboard: vi.fn(async () => null),
   onAbortExport: vi.fn((cb: () => void) => ((abortExport = cb), () => {})),
   onCloseRequested: vi.fn((cb: () => void) => ((closeRequested = cb), () => {})),

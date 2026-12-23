@@ -20,10 +20,12 @@ import { projectStore, useProjectStore, type AudioData } from './store/projectSt
 import { blockedBy, duringFileWork, exportOver, uiStore, useUiStore } from './store/uiStore'
 import { setlistStore } from './store/setlistStore'
 import { bindTabToProject } from './store/tabSync'
+import { bindWorkingCopy } from './store/workingCopy'
 import { bindSystemClipboard, whenClipboardReady } from './store/systemClipboard'
 import { addSongs, confirmDiscardSetlist, newSetlist, openSetlist, saveSetlist } from './setlist/setlistActions'
 import { getSetlistRunner } from './setlist/setlistRunner'
 import { SongQuestions, type SongAnswers } from './ui/dialogs/SongQuestions'
+import { ResumeWork } from './ui/dialogs/ResumeWork'
 import { KitProposal } from './ui/dialogs/KitProposal'
 import { TopBar } from './ui/TopBar'
 import { HelpPanel } from './ui/help/HelpPanel'
@@ -35,6 +37,7 @@ import {
   confirmDiscardChanges,
   openDroppedProject,
   openProject,
+  resumeWork,
   saveProject,
   saveProjectAs,
   type OpenResult
@@ -71,6 +74,8 @@ function App(): React.JSX.Element {
   const [song, setSong] = useState<PendingSong | null>(null)
   /** Resolves the « Remplacer le morceau actuel ? » question while it is shown. */
   const [replaceAsk, setReplaceAsk] = useState<((ok: boolean) => void) | null>(null)
+  /** Work left unsaved by a LightJam that stopped, offered at the start. */
+  const [leftWork, setLeftWork] = useState<Awaited<ReturnType<LightJamApi['findCopy']>>>(null)
   const busy = useRef(false)
   const [helpOpen, setHelpOpen] = useState(false)
 
@@ -87,6 +92,11 @@ function App(): React.JSX.Element {
   // The open tab follows the loaded project, and is recorded in it.
   useEffect(() => bindTabToProject(projectStore, uiStore), [])
   useEffect(() => bindSystemClipboard(uiStore, window.api, window), [])
+  useEffect(() => bindWorkingCopy(projectStore, uiStore, window.api), [])
+  const lookForWork = useCallback((): void => {
+    window.api.findCopy().then(setLeftWork, () => setLeftWork(null))
+  }, [])
+  useEffect(lookForWork, [lookForWork])
 
   // Forward the dirty flag to the main process: the project's or the setlist's.
   useEffect(() => {
@@ -455,6 +465,21 @@ function App(): React.JSX.Element {
         <div className="app-modal">
           <KitProposal suggested={suggestKitLevel(venue)} onChoose={(kit) => commitSong(song, kit)} />
         </div>
+      )}
+      {leftWork && (
+        <ResumeWork
+          name={leftWork.name}
+          savedAt={leftWork.savedAt}
+          onResume={() => {
+            setLeftWork(null)
+            void resumeWork(leftWork.id).then(showOpenResult)
+          }}
+          onLater={() => setLeftWork(null)}
+          onForget={() => {
+            setLeftWork(null)
+            void window.api.forgetCopy(leftWork.id).then(lookForWork, () => {})
+          }}
+        />
       )}
       {replaceAsk && (
         <ConfirmDialog

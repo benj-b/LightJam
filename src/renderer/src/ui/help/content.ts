@@ -143,10 +143,11 @@ export const HELP: HelpSection[] = [
       {
         id: 'enregistrer',
         title: 'Enregistrer, ouvrir, envoyer un projet',
-        words: 'sauvegarder fichier show partager',
+        words: 'sauvegarder sauvegarde automatique récupérer plantage perdu copie fichier show partager',
         points: [
           '**Enregistrer** : [[Ctrl+S]]. **Enregistrer sous…** : [[Ctrl+Maj+S]], pour garder une autre version.',
           '**Ouvrir…** : [[Ctrl+O]], ou glisse le fichier .show sur la fenêtre.',
+          "LightJam garde aussi une copie de ton travail en cours. S'il s'arrête d'un coup, il te propose de la **Reprendre** au démarrage suivant. Ça ne remplace pas **Enregistrer** : la copie disparaît dès que tu enregistres, ou que tu choisis de ne pas enregistrer.",
           "**Nouveau** : [[Ctrl+N]], pour repartir d'un projet vide.",
           'Un point • à côté du nom du fichier veut dire que tu as des changements non enregistrés.',
           "Un morceau = un fichier .show. L'audio est dedans : tu peux l'envoyer tel quel à quelqu'un qui a LightJam."

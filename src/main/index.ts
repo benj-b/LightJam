@@ -11,6 +11,7 @@ import {
   shell
 } from 'electron'
 import { access, open, readFile, rename, unlink, writeFile } from 'fs/promises'
+import { uptime } from 'os'
 import { basename, extname, join } from 'path'
 import { createPathGuard } from './pathGuard'
 import { createExportSink } from './exportSink'
@@ -18,6 +19,7 @@ import { createExportActivity } from './exportActivity'
 import { createTimelineClipboard } from './timelineClipboard'
 import { macMenu, type EditCommand, type EditTargets } from './macMenu'
 import { createShareGuard, packSetlist, unpackSetlist } from './setlistFiles'
+import { createWorkingCopies } from './workingCopies'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
@@ -33,6 +35,20 @@ const exportSink = createExportSink({ open, unlink, rename, access })
 /** The renderer's « export running » flag: keeps the computer awake, and closing asks first. */
 const exportActivity = createExportActivity(powerSaveBlocker)
 const timelineClipboard = createTimelineClipboard(clipboard, ClipboardItem)
+const copies = createWorkingCopies({
+  dir: join(app.getPath('userData'), 'copies'),
+  pid: process.pid,
+  isRunning: (pid) => {
+    try {
+      return process.kill(pid, 0)
+    } catch (err) {
+      // It runs, but belongs to someone else.
+      return (err as NodeJS.ErrnoException).code === 'EPERM'
+    }
+  },
+  startedAt: Date.now() - uptime() * 1000,
+  now: Date.now
+})
 /** Where the songs still missing from the open setlist were expected. */
 const missingSongs = new Map<string, string>()
 let dirty = false
@@ -59,12 +75,15 @@ function showOpenDialog(
  * save option since the project lives in the renderer.
  */
 async function askCloseWithoutRenderer(win: BrowserWindow): Promise<void> {
+  const kept = await copies.kept()
   if (win.isDestroyed()) return
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
     title: 'Enregistrer les modifications ?',
     message: 'LightJam ne répond pas : les modifications ne peuvent pas être enregistrées.',
-    detail: 'Quitter maintenant fait perdre les modifications non enregistrées.',
+    detail: kept
+      ? 'Une copie de ton travail a été gardée : LightJam te la proposera au prochain démarrage.'
+      : 'Quitter maintenant fait perdre les modifications non enregistrées.',
     buttons: ['Quitter sans enregistrer', 'Annuler'],
     defaultId: 1,
     cancelId: 1
@@ -118,6 +137,8 @@ function registerIpc(): void {
   })
   ipcMain.on('app:confirm-close', (e) => {
     closeConfirmed = true
+    // Saved, or « Ne pas enregistrer ».
+    void copies.drop()
     senderWindow(e)?.close()
   })
   ipcMain.handle('app:ask-save-changes', async (e, what: unknown) => {
@@ -190,6 +211,33 @@ function registerIpc(): void {
   })
   registerExportIpc()
   registerSetlistIpc()
+  registerCopyIpc()
+}
+
+/** Copies of the unsaved work: only main knows where they are. */
+function registerCopyIpc(): void {
+  ipcMain.handle('copy:keep', (_e, copy: Parameters<LightJamApi['keepCopy']>[0]) => {
+    const { show, sound, name, path } = copy
+    const isSound = sound === null || sound === 'same' || sound instanceof Uint8Array
+    if (!(show instanceof Uint8Array) || !isSound) throw new Error('Copie invalide')
+    return copies.keep({
+      show,
+      sound,
+      name: String(name),
+      path: knownPaths.isAllowed(path) ? path : null
+    })
+  })
+  ipcMain.on('copy:drop', () => void copies.drop())
+  ipcMain.handle('copy:find', () => copies.find())
+  ipcMain.handle('copy:take', async (_e, id: unknown) => {
+    const copy = await copies.take(String(id))
+    if (copy?.path) {
+      knownPaths.allow(copy.path)
+      shares.grant(copy.path)
+    }
+    return copy
+  })
+  ipcMain.handle('copy:forget', (_e, id: unknown) => copies.forget(String(id)))
 }
 
 const SHOW_FILTER = { name: 'Projet LightJam', extensions: ['show'] }
@@ -261,14 +309,17 @@ async function askRestart(
   win: BrowserWindow,
   { reason, exitCode }: Electron.RenderProcessGoneDetails
 ): Promise<void> {
-  if (win.isDestroyed()) return
-  // Nothing is left to save.
+  // Nothing is left to save here.
   dirty = false
+  const work = (await copies.kept())
+    ? 'Une copie de ton travail a été gardée : tu pourras la reprendre après avoir relancé.'
+    : "Ce qui n'était pas enregistré est perdu."
+  if (win.isDestroyed()) return
   const { response } = await dialog.showMessageBox(win, {
     type: 'error',
     title: 'LightJam',
     message: "LightJam s'est arrêté d'un coup.",
-    detail: `Ce qui n'était pas enregistré est perdu. Si ça se reproduit, note ce que tu faisais et ce code : ${reason} ${exitCode}.`,
+    detail: `${work} Si ça se reproduit, note ce que tu faisais et ce code : ${reason} ${exitCode}.`,
     buttons: ['Relancer', 'Quitter'],
     defaultId: 0,
     cancelId: 0
@@ -414,8 +465,8 @@ app.whenReady().then(() => {
 
 // On a Mac too: the project lives in the window, nothing is left once it is closed.
 app.on('window-all-closed', () => {
-  // Quits once the partial export files (if any) are deleted.
-  void exportSink.abortAll().finally(() => app.quit())
+  // Quits once the partial export files and the copy of the work (if any) are deleted.
+  void Promise.allSettled([exportSink.abortAll(), copies.idle()]).then(() => app.quit())
 })
 
 // In this file you can include the rest of your app's specific main process

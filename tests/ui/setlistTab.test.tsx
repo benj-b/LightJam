@@ -27,6 +27,7 @@ const api = {
   openShow: vi.fn(), saveShow: vi.fn(), pickAudio: vi.fn(async () => null),
   openDroppedShow: vi.fn(async (f: File) => ({ path: `C:\\${f.name}`, bytes: new Uint8Array() })),
   setDirty: vi.fn(), setExporting: vi.fn(),
+  keepCopy: vi.fn(async () => {}), dropCopy: vi.fn(), findCopy: vi.fn(async () => null),
   writeTimelineClipboard: vi.fn(async () => {}), readTimelineClipboard: vi.fn(async () => null),
   onAbortExport: vi.fn(() => () => {}),
   onCloseRequested: vi.fn((cb: () => void) => ((closeRequested = cb), () => {})),
