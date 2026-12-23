@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createTransport, type FrameScheduler } from '../../src/renderer/src/audio/transport'
-import type { Player } from '../../src/renderer/src/audio/player'
+import type { ClickSource, Player } from '../../src/renderer/src/audio/player'
 import { createProjectStore } from '../../src/renderer/src/store/projectStore'
 import { createUiStore } from '../../src/renderer/src/store/uiStore'
 import { constantGrid } from '@core/time/beatGrid'
@@ -13,6 +13,7 @@ function fakePlayer(opts: { failLoad?: boolean } = {}) {
   let playing = false
   let ended: (() => void) | null = null
   const loads: Uint8Array[] = []
+  const sound = { volume: -1, clicks: null as ClickSource | null }
   const player: Player = {
     load: async (bytes) => {
       loads.push(bytes)
@@ -21,10 +22,12 @@ function fakePlayer(opts: { failLoad?: boolean } = {}) {
     play: (from) => { calls.push(`play ${from}`); sec = from; playing = true },
     pause: () => { calls.push('pause'); playing = false },
     currentSec: () => sec,
-    onEnded: (cb) => { ended = cb }
+    onEnded: (cb) => { ended = cb },
+    setVolume: (v) => { sound.volume = v },
+    setClicks: (c) => { sound.clicks = c }
   }
   return {
-    player, calls, loads,
+    player, calls, loads, sound,
     advance(dt: number) { if (playing) sec += dt },
     end() { playing = false; ended?.() }
   }
@@ -188,5 +191,30 @@ describe('transport', () => {
     expect(p.calls).toEqual(['play 0', 'play 12'])
     f.flush()
     expect(ui.getState().playheadBeat).toBe(24)
+  })
+
+  it('volume and metronome follow the interface; no metronome in the setlist', async () => {
+    const { ui, p, transport } = await setup()
+    expect(p.sound).toEqual({ volume: 1, clicks: null })
+    ui.getState().setVolume(0.4)
+    ui.getState().setMetronome(true)
+    expect(p.sound.volume).toBe(0.4)
+    expect(p.sound.clicks!(0, 1.1).map((c) => c.sec)).toEqual([0, 0.5, 1])
+    ui.getState().setSetlist(true)
+    expect(p.sound.clicks).toBeNull()
+    ui.getState().setSetlist(false)
+    expect(p.sound.clicks).not.toBeNull()
+    transport.dispose()
+    ui.getState().setMetronome(false)
+    expect(p.sound.clicks).not.toBeNull()
+  })
+
+  it('metronome: restarted when the beats move', async () => {
+    const { ui, p, project } = await setup()
+    ui.getState().setMetronome(true)
+    const before = p.sound.clicks
+    project.getState().updateSong({ grid: constantGrid(60, 30) })
+    expect(p.sound.clicks).not.toBe(before)
+    expect(p.sound.clicks!(0, 1.1).map((c) => c.sec)).toEqual([0, 1])
   })
 })

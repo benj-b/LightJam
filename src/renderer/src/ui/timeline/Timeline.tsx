@@ -317,6 +317,7 @@ function Toolbar({
   const audioStatus = useUiStore((s) => s.audioStatus)
   const snap = useUiStore((s) => s.snap)
   const loop = useUiStore((s) => s.loop)
+  const metronome = useUiStore((s) => s.metronome)
   const name = useId()
 
   return (
@@ -360,6 +361,15 @@ function Toolbar({
         onClick={() => toggleSectionLoop(projectStore, uiStore)}
       >
         Boucle
+      </button>
+      <button
+        type="button"
+        className="tl-tool"
+        aria-pressed={metronome}
+        title="Un clic sur chaque temps, plus aigu au début de chaque mesure"
+        onClick={() => uiStore.getState().setMetronome(!metronome)}
+      >
+        Métronome
       </button>
       <div className="tl-snap" role="radiogroup" aria-label="Aimantation">
         <span className="tl-snap-label">Aimantation</span>

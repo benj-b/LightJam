@@ -5,6 +5,8 @@ import { createPlayer, type Player } from '../../src/renderer/src/audio/player'
 function fakeContext(latency: { outputLatency?: number; baseLatency?: number }) {
   const sources: { offset: number; length?: number; stopped: boolean; onended: (() => void) | null }[] = []
   const decoded: ArrayBuffer[] = []
+  const gains: { gain: { value: number } }[] = []
+  const ticks: { when: number; stopped: boolean; frequency: { value: number } }[] = []
   let onError = (): void => {}
   const ctx = {
     addEventListener: (type: string, cb: () => void) => {
@@ -13,6 +15,32 @@ function fakeContext(latency: { outputLatency?: number; baseLatency?: number }) 
     currentTime: 0,
     state: 'running',
     destination: {},
+    createGain: () => {
+      const gain = {
+        value: 1,
+        setTargetAtTime: (v: number) => { gain.value = v },
+        setValueAtTime: () => {},
+        exponentialRampToValueAtTime: () => {}
+      }
+      const node = { gain, connect: () => {}, disconnect: () => {} }
+      gains.push(node)
+      return node
+    },
+    createOscillator: () => {
+      const tick = {
+        frequency: { value: 0 },
+        when: NaN,
+        stopped: false,
+        onended: null,
+        connect: () => {},
+        disconnect: () => {},
+        start: (when: number) => { tick.when = when },
+        // Called at once with the end of the tick, then without a time to cut it.
+        stop: (at?: number) => { if (at === undefined) tick.stopped = true }
+      }
+      ticks.push(tick)
+      return tick
+    },
     outputLatency: latency.outputLatency ?? 0,
     baseLatency: latency.baseLatency ?? 0,
     resume: vi.fn(async () => {}),
@@ -44,7 +72,7 @@ function fakeContext(latency: { outputLatency?: number; baseLatency?: number }) 
     ctx.state = 'suspended'
     onError()
   }
-  return { ctx, sources, decoded, fail }
+  return { ctx, sources, decoded, fail, gains, ticks }
 }
 
 describe('player', () => {
@@ -104,6 +132,87 @@ describe('player', () => {
     expect(f.sources[0].onended).toBeNull()
     f.sources[1].onended!()
     expect(ended).toBe(1)
+  })
+
+  it('volume: kept from before the first song, then followed', async () => {
+    const f = fakeContext({})
+    const player = createPlayer(() => f.ctx as unknown as AudioContext)
+    player.setVolume(0.3)
+    await player.load(new Uint8Array([0]))
+    expect(f.gains[0].gain.value).toBe(0.3)
+    player.setVolume(0)
+    expect(f.gains[0].gain.value).toBe(0)
+  })
+
+  describe('metronome', () => {
+    afterEach(() => vi.useRealTimers())
+    /** A tick every half second, the first of four stronger. */
+    const everyHalf = (from: number, to: number): { sec: number; strong: boolean }[] => {
+      const out: { sec: number; strong: boolean }[] = []
+      for (let i = Math.ceil(from * 2); i / 2 < to; i++) out.push({ sec: i / 2, strong: i % 4 === 0 })
+      return out
+    }
+    const setup = async (): Promise<{ f: ReturnType<typeof fakeContext>; player: Player }> => {
+      vi.useFakeTimers()
+      const f = fakeContext({})
+      const player = createPlayer(() => f.ctx as unknown as AudioContext)
+      await player.load(new Uint8Array([0]))
+      f.ctx.currentTime = 100
+      return { f, player }
+    }
+    const advance = (f: ReturnType<typeof fakeContext>, sec: number): void => {
+      for (let t = 0; t < sec - 0.01; t += 0.2) {
+        f.ctx.currentTime += 0.2
+        vi.advanceTimersByTime(200)
+      }
+    }
+
+    it('each tick once, at its place in the song, up to its end', async () => {
+      const { f, player } = await setup()
+      player.setClicks(everyHalf)
+      expect(f.ticks).toHaveLength(0)
+      player.play(7)
+      advance(f, 5)
+      // The song lasts 10 s: played from 7, its ticks go from 7 to 9.5.
+      expect(f.ticks.map((t) => t.when)).toEqual([100, 100.5, 101, 101.5, 102, 102.5])
+      const [weak, strong] = [f.ticks[0], f.ticks[2]].map((t) => t.frequency.value)
+      expect(strong).toBeGreaterThan(weak)
+    })
+
+    it('a song cut at both ends: ticks from its new start, none past its new end', async () => {
+      const { f, player } = await setup()
+      await player.load(new Uint8Array([0]), { start: 1, end: 3 })
+      player.setClicks(everyHalf)
+      player.play(0)
+      advance(f, 5)
+      expect(f.ticks.map((t) => t.when)).toEqual([100, 100.5, 101, 101.5])
+    })
+
+    it('pause, or playing from elsewhere, cuts the ticks to come', async () => {
+      const { f, player } = await setup()
+      player.setClicks(everyHalf)
+      player.play(0)
+      const before = [...f.ticks]
+      expect(before.length).toBeGreaterThan(1)
+      player.play(4)
+      expect(before.every((t) => t.stopped)).toBe(true)
+      expect(f.ticks[before.length].when).toBe(100)
+      player.pause()
+      expect(f.ticks.every((t) => t.stopped)).toBe(true)
+      const count = f.ticks.length
+      advance(f, 2)
+      expect(f.ticks).toHaveLength(count)
+    })
+
+    it('turned on and off while the song plays', async () => {
+      const { f, player } = await setup()
+      player.play(0)
+      f.ctx.currentTime = 101.2
+      player.setClicks(everyHalf)
+      expect(f.ticks[0].when).toBeCloseTo(101.5, 10)
+      player.setClicks(null)
+      expect(f.ticks.every((t) => t.stopped)).toBe(true)
+    })
   })
 
   describe('the sound device fails', () => {

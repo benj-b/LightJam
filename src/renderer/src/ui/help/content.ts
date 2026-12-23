@@ -82,6 +82,16 @@ export const HELP: HelpSection[] = [
           "Ça marche aussi après avoir régénéré l'éclairage : tu retrouves ta programmation.",
           'On ne peut plus revenir en arrière après avoir ouvert un autre fichier.'
         ]
+      },
+      {
+        id: 'volume',
+        title: 'Baisser ou couper le son',
+        words: 'volume muet silencieux haut-parleur fort audio',
+        points: [
+          'En haut, à droite des boutons de lecture : glisse le curseur du volume, ou clique sur le haut-parleur pour couper le son, puis pour le remettre.',
+          'Il revient à fond quand tu relances LightJam, et il ne change pas le son des vidéos exportées.'
+        ],
+        see: ['metronome', 'pb-son']
       }
     ]
   },
@@ -683,6 +693,21 @@ export const HELP: HelpSection[] = [
         see: ['tempo-section']
       },
       {
+        id: 'metronome',
+        title: 'Vérifier le tempo avec un métronome',
+        words: 'clic click battement temps oreille caler mesure entendre',
+        steps: [
+          'Au-dessus de la timeline, clique sur **Métronome**.',
+          'Lance la lecture : tu entends un clic sur chaque temps, plus aigu au début de chaque mesure.',
+          'Si les clics tombent à côté de la musique, corrige le tempo.'
+        ],
+        points: [
+          'Pour mieux entendre les clics, baisse le volume du morceau en haut : eux ne changent pas.',
+          'Il se tait dans les sections sans tempo et pendant une setlist, et il ne va pas dans les vidéos.'
+        ],
+        see: ['corriger-tempo', 'mesure-fausse', 'volume']
+      },
+      {
         id: 'tempo-section',
         title: 'Le morceau change de tempo',
         words: 'accélère ralentit bpm half time marqueur',
@@ -956,6 +981,7 @@ export const HELP: HelpSection[] = [
         title: "Je n'entends rien",
         words: 'audio son muet casque sortie',
         points: [
+          'Regarde en haut, à droite des boutons de lecture : si le haut-parleur est barré, clique dessus.',
           "Vérifie le volume et la sortie audio de l'ordinateur.",
           "Dans l'onglet **Live**, c'est normal : le son vient du groupe.",
           "Si le bouton de lecture est grisé, attends la fin du chargement de l'audio."

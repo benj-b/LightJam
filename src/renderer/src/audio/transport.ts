@@ -1,8 +1,9 @@
 import type { Beat, BeatGrid } from '@core/model/types'
 import { beatToSeconds, secondsToBeat } from '@core/time/beatGrid'
+import { metronomeClicks } from '@core/time/metronome'
 import { createPlayer, type Player } from './player'
 import { projectStore, type AudioData, type ProjectStore } from '../store/projectStore'
-import { uiStore, type UiStore } from '../store/uiStore'
+import { uiStore, type UiState, type UiStore } from '../store/uiStore'
 
 export interface FrameScheduler {
   request(cb: () => void): number
@@ -133,8 +134,30 @@ export function createTransport(
     ui.getState().setPlaying(false)
   })
 
+  /** The concert has no metronome. */
+  const ticking = (s: UiState): boolean => s.metronome && !s.setlist
+  const updateClicks = (): void =>
+    player.setClicks(
+      ticking(ui.getState())
+        ? (from, to) => {
+            const song = project.getState().project.song
+            return song ? metronomeClicks(song, from, to) : []
+          }
+        : null
+    )
+  player.setVolume(ui.getState().volume)
+  updateClicks()
+  const unsubscribeUi = ui.subscribe((s, prev) => {
+    if (s.volume !== prev.volume) player.setVolume(s.volume)
+    if (ticking(s) !== ticking(prev)) updateClicks()
+  })
+
   load(project.getState().audio)
   const unsubscribe = project.subscribe((s, prev) => {
+    const [song, before] = [s.project.song, prev.project.song]
+    const moved = song?.grid !== before?.grid || song?.sections !== before?.sections
+    // Beats moved while it plays: the ticks already handed over are out of place.
+    if (moved && ticking(ui.getState())) updateClicks()
     if (s.audio === prev.audio) return
     // Another song: positions in beats of the previous one mean nothing here.
     pause()
@@ -159,6 +182,7 @@ export function createTransport(
     dispose() {
       pause()
       unsubscribe()
+      unsubscribeUi()
     }
   }
 }
