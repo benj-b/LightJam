@@ -680,17 +680,35 @@ export const HELP: HelpSection[] = [
       {
         id: 'corriger-tempo',
         title: 'Le tempo trouvé est faux',
-        words: 'bpm corriger double moitié battement grille décalé',
+        words: 'bpm corriger double moitié battement taper tap tempo',
         steps: [
           'À gauche de la timeline, clique sur le nombre de BPM.',
           "Écris le bon **Tempo (BPM)**, ou clique sur **×2** ou **÷2** s'il est deux fois trop lent ou trop rapide.",
+          "Si tu ne le connais pas : clique sur **Écouter**, puis sur **Taper le tempo** en rythme, une fois par temps. Le nombre s'écrit tout seul.",
           'Clique sur **Valider**, puis **Confirmer**.'
         ],
         points: [
           "Attention : les sections sont recalculées et tout l'éclairage est refait. Fais-le avant de programmer à la main.",
           "Pour ne corriger qu'un passage, change plutôt le tempo de cette section."
         ],
-        see: ['tempo-section']
+        see: ['tempo-section', 'grille-decalee', 'metronome']
+      },
+      {
+        id: 'grille-decalee',
+        title: 'Le tempo est bon, mais tout tombe à côté du temps',
+        words: 'grille décaler décalage retard avance premier temps mesure contretemps synchroniser',
+        steps: [
+          'Clic droit sur la ligne du tempo > **Décaler la grille…**.',
+          'Clique sur **Métronome** et lance la lecture : tu entends où tombent les temps.',
+          'Les temps sont bons mais pas le début des mesures ? Décale de **1 temps**, vers **Plus tôt** ou **Plus tard**.',
+          'Les clics tombent entre deux temps ? Décale de **½ temps**.',
+          'Les clics sont juste un peu en avance ou en retard ? Décale de **10 ms**, autant de fois que nécessaire.'
+        ],
+        points: [
+          "Les mesures, les sections et les lumières bougent ensemble : rien n'est refait, ta programmation est gardée.",
+          'Chaque clic s\'annule avec [[Ctrl+Z]].'
+        ],
+        see: ['metronome', 'corriger-tempo', 'mesure-fausse']
       },
       {
         id: 'metronome',
@@ -699,13 +717,13 @@ export const HELP: HelpSection[] = [
         steps: [
           'Au-dessus de la timeline, clique sur **Métronome**.',
           'Lance la lecture : tu entends un clic sur chaque temps, plus aigu au début de chaque mesure.',
-          'Si les clics tombent à côté de la musique, corrige le tempo.'
+          'Si les clics tombent à côté de la musique, corrige le tempo ou décale la grille.'
         ],
         points: [
           'Pour mieux entendre les clics, baisse le volume du morceau en haut : eux ne changent pas.',
           'Il se tait dans les sections sans tempo et pendant une setlist, et il ne va pas dans les vidéos.'
         ],
-        see: ['corriger-tempo', 'mesure-fausse', 'volume']
+        see: ['corriger-tempo', 'grille-decalee', 'volume']
       },
       {
         id: 'tempo-section',

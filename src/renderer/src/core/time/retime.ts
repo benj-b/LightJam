@@ -2,7 +2,7 @@ import type { Beat, BeatGrid, Project, Song } from '../model/types'
 import { beatToSeconds, secondsToBeat } from './beatGrid'
 
 /** Linear interpolation of `values` (located at `times`, ascending) at `sec`, clamped at both ends. */
-function interpolateAt(times: number[], values: number[], sec: number): number {
+export function interpolateAt(times: number[], values: number[], sec: number): number {
   const n = Math.min(times.length, values.length)
   if (n === 0) return 0
   if (sec <= times[0]) return values[0]

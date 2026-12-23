@@ -702,6 +702,24 @@
   opacity: 0.5;
   cursor: default;
 }
+.tl-tap {
+  flex: 1;
+}
+/* Over the timeline without hiding it: its moves are watched there. */
+.tl-shift {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 60;
+  max-width: 340px;
+}
+.tl-shift-row {
+  display: grid;
+  grid-template-columns: 1fr 70px 1fr;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
 
 /* Audio status */
 .tl-audio-error {

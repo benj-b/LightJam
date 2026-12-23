@@ -23,6 +23,7 @@ export type DialogState =
   /** `markerId` set: edits that marker; otherwise adds a tempo change at `atBeat` (a whole beat). */
   | { kind: 'marker'; atBeat: Beat; markerId?: Id }
   | { kind: 'tempo' }
+  | { kind: 'shift' }
   | { kind: 'message'; title: string; text: string }
   /** `onPlace` receives the validated choices: the section is then placed on the timeline. */
   | { kind: 'newSection'; onPlace(spec: NewSectionSpec): void }
