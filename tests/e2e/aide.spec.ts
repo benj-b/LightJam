@@ -178,12 +178,18 @@ test('« Faire un groupe de projecteurs », to the letter', async () => {
   await button('Grouper la sélection').click()
   await tab('Studio').click()
   const name = await page.getByLabel('Nom', { exact: true }).inputValue()
-  // Nothing of the stage up there.
-  const stage = (await page.locator('.studio-stage').boundingBox())!
-  await page.mouse.click(stage.x + stage.width - 15, stage.y + 60)
-  await button("Régénérer l'éclairage").click()
-  await button('Remplacer').click()
-  await expect(page.locator('.tl-track-name', { hasText: name })).toBeVisible()
+  const lines = page.locator('.tl-track-name')
+  const others = await lines.allTextContents()
+  await button('Ajouter sa ligne éclairée').click()
+  const line = page.locator('.tl-track', { has: lines.filter({ hasText: name }) })
+  await expect(line).toHaveCount(1)
+  await expect(line.locator('.tl-clip').first()).toBeAttached()
+  expect(await lines.allTextContents()).toEqual(expect.arrayContaining(others))
+
+  // « Refaire l'éclairage d'un seul groupe ».
+  await lines.filter({ hasText: name }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Régénérer cette ligne' }).click()
+  await expect(line.locator('.tl-clip').first()).toBeAttached()
 })
 
 test('« Une mesure est fausse », to the letter', async () => {

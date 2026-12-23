@@ -16,6 +16,7 @@ import { retimeProject } from '@core/time/retime'
 import { suggestedMainColor } from '@core/autoprog/genres'
 import { generateProgram } from '@core/autoprog/generate'
 import { generateSection } from '@core/autoprog/generateSection'
+import { generateLine } from '@core/autoprog/generateLine'
 import { insertSection } from '@core/model/insertSection'
 
 export const MAX_HISTORY = 200
@@ -120,6 +121,11 @@ export interface ProjectState {
   addSectionWithLights(startBeat: Beat, endBeat: Beat, kind: SectionKind): Id | null
   /** Generates the lights of one section only (see `generateSection`). One undo step. */
   regenerateSection(id: Id): void
+  /**
+   * Gives one group or light its automatic lighting, and a line when it has none (see
+   * `generateLine`); an empty line when there is no lighting for it. One undo step.
+   */
+  regenerateLine(target: Track['target']): void
   addClip(trackId: Id, param: ParamId, clip: Clip): void
   updateClip(clipId: Id, patch: Partial<Clip>): void
   removeClip(clipId: Id): void
@@ -735,6 +741,18 @@ export function createProjectStore(initial?: Project): ProjectStore {
         mutate((p) => {
           if (!p.song?.sections.some((s) => s.id === id)) return cancel()
           p.program = structuredClone(generateSection(p, id))
+        })
+      },
+      regenerateLine: (target) => {
+        const { song, program } = get().project
+        if (!song) return
+        const next = generateLine(get().project, target)
+        if (next === program) {
+          get().addTrackFor(target)
+          return
+        }
+        mutate((p) => {
+          p.program = structuredClone(next)
         })
       },
       addClip: (trackId, param, clip) => {

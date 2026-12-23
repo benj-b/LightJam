@@ -309,8 +309,13 @@ export const HELP: HelpSection[] = [
           "Si ces projecteurs sont déjà dans un groupe, supprime-le d'abord : onglet **Studio**, clique sur le nom de sa ligne à gauche de la timeline, puis **Supprimer le groupe**. Les projecteurs restent sur scène.",
           'Onglet **Programmation** : sur le plan, clique sur le premier projecteur, puis [[Maj+clic]] sur les autres.',
           'Clique sur **Grouper la sélection**.',
-          "Dans **Studio**, clique dans le vide de la 3D, puis sur **Régénérer l'éclairage** : le groupe reçoit sa ligne."
-        ]
+          'Dans **Studio**, à droite, clique sur **Ajouter sa ligne éclairée** : le groupe reçoit sa ligne avec l\'éclairage automatique. Les autres lignes ne changent pas.'
+        ],
+        points: [
+          "Pour tout programmer à la main, clique plutôt sur **Ajouter une ligne vide**.",
+          "Les lignes que ces projecteurs avaient chacun de leur côté sont remplacées par celle du groupe, sauf s'ils sont en solo."
+        ],
+        see: ['regenerer-ligne']
       }
     ]
   },
@@ -346,6 +351,20 @@ export const HELP: HelpSection[] = [
           "Pour ne refaire qu'une partie du morceau, régénère seulement sa section."
         ],
         see: ['regenerer-section', 'programmer-seul']
+      },
+      {
+        id: 'regenerer-ligne',
+        title: "Refaire l'éclairage d'un seul groupe",
+        words: 'ligne piste régénérer groupe projecteur automatique sans tout refaire',
+        steps: [
+          "Clic droit sur le nom de sa ligne, à gauche de la timeline.",
+          'Choisis **Régénérer cette ligne**.'
+        ],
+        points: [
+          'Ce que tu avais posé sur cette ligne est remplacé. Les autres lignes ne changent pas.',
+          "Un nouveau groupe n'a pas encore de ligne : sélectionne-le, puis **Ajouter sa ligne éclairée** dans le panneau de droite."
+        ],
+        see: ['regenerer', 'regenerer-section', 'grouper']
       },
       {
         id: 'regenerer-section',

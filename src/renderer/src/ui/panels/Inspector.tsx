@@ -46,6 +46,7 @@ import {
   TextField
 } from './fields'
 import { AutoEffects } from './AutoEffects'
+import { GroupLine } from './GroupLine'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { MemberLookFields } from './MemberLookFields'
@@ -347,6 +348,7 @@ function GroupInspector({
           ))}
         </ul>
       )}
+      <GroupLine group={group} />
       <button
         type="button"
         className="pn-button pn-danger"

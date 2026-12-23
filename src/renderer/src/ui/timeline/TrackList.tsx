@@ -5,7 +5,7 @@ import { uiStore, useUiStore } from '../../store/uiStore'
 import { clipRect } from './geometry'
 import { useTimeline } from './context'
 import { LaneView } from './LaneView'
-import { hasMode, lightTrackEntries } from './programLight'
+import { hasMode, trackEntries } from './programLight'
 import { PARAM_LABELS, summaryBlocks, trackLabel, trackParams } from './params'
 
 /** Expandable tracks (group or fixture), one lane per param when expanded. */
@@ -65,7 +65,7 @@ function TrackRows({
           onClick={select}
           onContextMenu={(e) => {
             e.preventDefault()
-            if (track.target.kind === 'fixture') openMenu(e, lightTrackEntries(project, track))
+            openMenu(e, trackEntries(project, track))
           }}
           title={label}
         >
