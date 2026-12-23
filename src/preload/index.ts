@@ -6,6 +6,16 @@ const api: LightJamApi = {
     const path = webUtils.getPathForFile(file)
     return path ? ipcRenderer.invoke('show:open-path', path) : null
   },
+  recentShows: () => ipcRenderer.invoke('show:recent'),
+  openRecentShow: (path) => ipcRenderer.invoke('show:open-recent', path),
+  takeAskedShow: () => ipcRenderer.invoke('show:take-asked'),
+  onShowAsked: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('show:asked', listener)
+    return () => {
+      ipcRenderer.removeListener('show:asked', listener)
+    }
+  },
   saveShow: (bytes, path, defaultName) => ipcRenderer.invoke('show:save', bytes, path, defaultName),
   pickAudio: () => ipcRenderer.invoke('audio:pick'),
   setDirty: (dirty) => ipcRenderer.send('app:set-dirty', dirty),

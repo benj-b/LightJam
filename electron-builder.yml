@@ -15,6 +15,12 @@ extraResources:
     to: THIRD_PARTY_LICENSES.txt
 asarUnpack:
   - resources/**
+# Double-click on a .show file opens it in LightJam.
+fileAssociations:
+  - ext: show
+    name: Projet LightJam
+    description: Projet LightJam
+    role: Editor
 win:
   executableName: lightjam
   target:

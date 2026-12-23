@@ -34,8 +34,10 @@ import { AnalysisStatus } from './ui/AnalysisStatus'
 import { useWindowDrop } from './ui/useWindowDrop'
 import {
   confirmDiscardChanges,
+  openAskedProject,
   openDroppedProject,
   openProject,
+  openRecentProject,
   resumeWork,
   saveProject,
   saveProjectAs,
@@ -95,7 +97,6 @@ function App(): React.JSX.Element {
   const lookForWork = useCallback((): void => {
     window.api.findCopy().then(setLeftWork, () => setLeftWork(null))
   }, [])
-  useEffect(lookForWork, [lookForWork])
 
   // Forward the dirty flag to the main process: the project's or the setlist's.
   useEffect(() => {
@@ -202,6 +203,16 @@ function App(): React.JSX.Element {
     [resetImportState]
   )
 
+  // A .show file the user double-clicked: at the start, then (Mac) while LightJam runs.
+  useEffect(() => {
+    void openAskedProject(setError).then(showOpenResult).finally(lookForWork)
+    return window.api.onShowAsked(() => {
+      if (busy.current || isModalOpen() || blockedBy(uiStore.getState()))
+        setError("Termine d'abord ce qui est en cours, puis rouvre le fichier")
+      else void openAskedProject(setError).then(showOpenResult)
+    })
+  }, [showOpenResult, lookForWork])
+
   const handleDrop = useCallback(
     async (files: File[]): Promise<void> => {
       if (busy.current || isModalOpen() || blockedBy(uiStore.getState())) return
@@ -258,6 +269,11 @@ function App(): React.JSX.Element {
   const handleOpen = async (): Promise<void> => {
     if (busy.current) return
     showOpenResult(await openProject(setError))
+  }
+
+  const handleOpenRecent = async (path: string): Promise<void> => {
+    if (busy.current) return
+    showOpenResult(await openRecentProject(path, setError))
   }
 
   const handleNew = async (): Promise<void> => {
@@ -389,6 +405,7 @@ function App(): React.JSX.Element {
         onNew={() => void duringFileWork(handleNew)}
         onNewSongSameRig={() => void duringFileWork(handleNewSongSameRig)}
         onOpen={() => void handleOpen()}
+        onOpenRecent={(path) => void handleOpenRecent(path)}
         onSave={() => void saveProject(setError)}
         onSaveAs={() => void saveProjectAs(setError)}
         onImport={() => void handleImportClick()}
