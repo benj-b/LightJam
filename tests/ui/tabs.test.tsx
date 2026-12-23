@@ -310,6 +310,19 @@ describe('tabs', () => {
 })
 
 describe('top bar', () => {
+  it('« Aide » and F1 show the help beside the tab, and hide it', () => {
+    render(<App />)
+    const help = (): HTMLElement | null => screen.queryByRole('complementary', { name: 'Aide' })
+    expect(help()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Aide' }))
+    expect(help()).not.toBeNull()
+    // The app stays in use.
+    fireEvent.click(screen.getByRole('tab', { name: 'Studio' }))
+    expect(help()).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'F1' })
+    expect(help()).toBeNull()
+  })
+
   it('Ctrl+Z gives exactly one undo with the timeline mounted, and works without a song', () => {
     render(<App />)
     act(() => projectStore.getState().loadFrom(fullProject(), null, null))

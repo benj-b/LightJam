@@ -219,9 +219,15 @@
   color: #ff8a80;
 }
 
-/* Active workspace */
+/* Active workspace, and the help beside it */
+.app-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
 .app-tab {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   position: relative;
