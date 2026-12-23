@@ -34,6 +34,16 @@ vi.mock('../../src/renderer/src/audio/importSong', async (orig) => ({
   importSong
 }))
 
+const analyzeInWorker = vi.hoisted(() => vi.fn())
+vi.mock('../../src/renderer/src/audio/analyzeInWorker', () => ({
+  analyzeInWorker,
+  retrackInWorker: vi.fn()
+}))
+vi.mock('../../src/renderer/src/audio/decode', async (orig) => ({
+  ...(await orig<typeof import('../../src/renderer/src/audio/decode')>()),
+  decodedMono: vi.fn(async () => ({ samples: new Float32Array(1), sampleRate: 44100 }))
+}))
+
 import App from '../../src/renderer/src/App'
 
 const api = {
@@ -124,6 +134,7 @@ beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset())
   api.onCloseRequested.mockImplementation(() => () => {})
   importSong.mockReset()
+  analyzeInWorker.mockReset()
   importSong.mockImplementation(async (file: { name: string; bytes: Uint8Array }) => ({
     analysis,
     audio: file
@@ -261,6 +272,47 @@ describe('importing into a project without a song (final review I7)', () => {
     expect(projectStore.getState().project.song).toBeNull()
     expect(projectStore.getState().project.fixtures).toHaveLength(0)
     expect(projectStore.getState().audio).toBeNull()
+  })
+})
+
+describe('the tempo chosen at import', () => {
+  const start = async (): Promise<void> => {
+    render(<App />)
+    act(() => projectStore.getState().loadFrom({ ...songProject(), song: null }, null, null))
+    api.pickAudio.mockResolvedValue(NEW_AUDIO)
+    await menu(/Importer un morceau/)
+  }
+  const pick = (name: string | RegExp): void =>
+    void fireEvent.click(within(dialog('Le morceau')).getByRole('radio', { name }))
+  const at = (bpm: number): AnalysisResult => ({ ...analysis, bpm, baseBpm: bpm })
+
+  it('one already analysed is used at once', async () => {
+    importSong.mockResolvedValue({ analysis: at(93), found: at(186), audio: NEW_AUDIO })
+    await start()
+    pick('186 BPM')
+    await click("Générer l'éclairage", dialog('Le morceau'))
+    expect(projectStore.getState().project.song!.baseBpm).toBe(186)
+    expect(analyzeInWorker).not.toHaveBeenCalled()
+  })
+
+  it('another one has the song analysed again at it', async () => {
+    analyzeInWorker.mockImplementation(async (_a, o: { forcedBpm: number }) => at(o.forcedBpm))
+    await start()
+    pick('60 BPM')
+    await click("Générer l'éclairage", dialog('Le morceau'))
+    expect(projectStore.getState().project.song!.baseBpm).toBe(60)
+  })
+
+  it('« Annuler » meanwhile leaves the project untouched', async () => {
+    let done = (): void => {}
+    analyzeInWorker.mockImplementation(() => new Promise((ok) => (done = () => ok(at(60)))))
+    await start()
+    pick('60 BPM')
+    await click("Générer l'éclairage", dialog('Le morceau'))
+    await click('Annuler', dialog('Le morceau'))
+    await act(async () => done())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(projectStore.getState().project.song).toBeNull()
   })
 })
 

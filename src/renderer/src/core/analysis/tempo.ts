@@ -18,6 +18,25 @@ const COMB_TEETH = 4
  */
 const OFFBEAT_PENALTY = 0.75
 
+/**
+ * Above this, a tempo found is taken for twice the one people tap: of the 16 songs checked by ear,
+ * 4 of the 5 found faster had to be halved, and none of the others. The sound does not tell which.
+ */
+const LIKELY_DOUBLED_BPM = 155
+
+/** The tempo people most likely tap for a tempo found by the analysis: itself, or its half. */
+export function likelyTempo(bpm: number): number {
+  return bpm > LIKELY_DOUBLED_BPM ? bpm / 2 : bpm
+}
+
+/** The tempos a song may be felt at, given the one found: its half, itself, its double (60 to 200 BPM). */
+export function tempoChoices(bpm: number): number[] {
+  return [bpm / 2, bpm, bpm * 2].filter((b) => {
+    const shown = Math.round(b)
+    return b === bpm || (shown >= MIN_BPM && shown <= MAX_BPM)
+  })
+}
+
 /** Normalised (unbiased) autocorrelation of a mean-removed signal at one integer lag. */
 export function makeAutocorrelation(onset: Float32Array): ((lag: number) => number) | null {
   const n = onset.length

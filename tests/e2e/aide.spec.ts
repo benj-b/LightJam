@@ -215,3 +215,17 @@ test('« Une mesure est fausse », to the letter', async () => {
   await choose('Supprimer ce changement de mesure')
   await expect(meters).toHaveText(['4/4'])
 })
+
+test('« Importer un morceau »: another tempo than the one suggested', async () => {
+  test.setTimeout(60_000)
+  await button('Fichier').click()
+  await choose('Importer un morceau…')
+  const questions = page.getByRole('dialog', { name: 'Le morceau' })
+  await expect(questions).toBeVisible({ timeout: 30_000 })
+  await expect(questions.getByRole('radio', { name: /^120 BPM/ })).toBeChecked()
+  await questions.getByRole('radio', { name: '60 BPM' }).check()
+  if (process.env.AIDE_SHOTS) await page.screenshot({ path: `${process.env.AIDE_SHOTS}/tempo.png` })
+  await button("Générer l'éclairage").click()
+  await expect(questions).toBeHidden({ timeout: 30_000 })
+  await expect(page.getByRole('banner')).toContainText('60 BPM')
+})

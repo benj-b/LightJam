@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { MonoAudio } from '@core/analysis/wav'
 import { computeSpectra, spectralFlux } from '@core/analysis/spectrum'
-import { estimateTempo } from '@core/analysis/tempo'
+import { estimateTempo, likelyTempo, tempoChoices } from '@core/analysis/tempo'
 import { trackBeats, findDownbeatPhase } from '@core/analysis/beats'
 import { detectKicks } from '@core/analysis/kicks'
 import { clickTrack, silence } from '../../helpers/synth'
@@ -44,6 +44,13 @@ describe('analyse rythmique', () => {
     expect(tempo).not.toBeNull()
     const error = Math.min(Math.abs(tempo! - 120), Math.abs(tempo! - 60))
     expect(error).toBeLessThanOrEqual(1.5)
+  })
+
+  it('propose la moitié ou le double, et suppose doublé un tempo rapide', () => {
+    expect(tempoChoices(186)).toEqual([93, 186])
+    expect(tempoChoices(75)).toEqual([75, 150])
+    expect(tempoChoices(115)).toEqual([115])
+    expect([153, 159, 186].map(likelyTempo)).toEqual([153, 79.5, 93])
   })
 
   it('renvoie null sur du silence', () => {

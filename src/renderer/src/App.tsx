@@ -5,10 +5,16 @@ import { suggestedMainColor } from '@core/autoprog/genres'
 import { createEmptyProject } from '@core/model/defaults'
 import { newSongProjectFromRig } from '@core/project/reuseRig'
 import { snapBeat } from '@core/time/beatGrid'
-import { importSong, baseName, stripExtension, type AudioFile } from './audio/importSong'
-import { isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
+import {
+  importSong,
+  baseName,
+  stripExtension,
+  type AudioFile,
+  type ImportedSong
+} from './audio/importSong'
+import { decodedMono, isAudioFileName, AUDIO_DECODE_ERROR } from './audio/decode'
 import { analyzeInWorker } from './audio/analyzeInWorker'
-import type { AnalysisResult } from '@core/analysis/analyzeSong'
+import { tempoChoices } from '@core/analysis/tempo'
 import { projectStore, useProjectStore } from './store/projectStore'
 import { blockedBy, duringFileWork, exportOver, uiStore, useUiStore } from './store/uiStore'
 import { setlistStore } from './store/setlistStore'
@@ -43,8 +49,6 @@ import { LiveTab } from './ui/tabs/LiveTab'
 import { SetlistTab } from './ui/tabs/SetlistTab'
 import { RenderTab } from './ui/tabs/RenderTab'
 
-interface Pending { analysis: AnalysisResult; audio: AudioFile }
-
 /** The answered song, waiting for the kit choice (stage without fixtures). */
 interface PendingSong { song: Song; audio: AudioFile }
 
@@ -57,7 +61,12 @@ function App(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const notice = useUiStore((s) => s.notice)
   const [usedFallback, setUsedFallback] = useState(false)
-  const [pending, setPending] = useState<Pending | null>(null)
+  const [pending, setPending] = useState<ImportedSong | null>(null)
+  /** The import being answered: null once cancelled, even while its beats are followed again. */
+  const answering = useRef<ImportedSong | null>(null)
+  useEffect(() => {
+    answering.current = pending
+  }, [pending])
   const [song, setSong] = useState<PendingSong | null>(null)
   /** Resolves the « Remplacer le morceau actuel ? » question while it is shown. */
   const [replaceAsk, setReplaceAsk] = useState<((ok: boolean) => void) | null>(null)
@@ -329,9 +338,14 @@ function App(): React.JSX.Element {
     setPending(null)
   }
 
-  const handleAnswers = (answers: SongAnswers): void => {
+  const handleAnswers = async (answers: SongAnswers): Promise<void> => {
     if (!pending) return
-    const { analysis, audio } = pending
+    const { audio } = pending
+    let analysis = [pending.analysis, pending.found].find((a) => a?.bpm === answers.bpm)
+    if (!analysis) {
+      analysis = await analyzeInWorker(await decodedMono(audio), { forcedBpm: answers.bpm })
+      if (answering.current !== pending) return
+    }
     const built: Song = {
       kind: answers.kind,
       title: answers.title,
@@ -414,6 +428,12 @@ function App(): React.JSX.Element {
           <SongQuestions
             suggestedMood={pending.analysis.suggestedMood}
             defaultTitle={stripExtension(pending.audio.name)}
+            bpm={pending.analysis.bpm}
+            tempos={
+              pending.analysis.usedFallback
+                ? []
+                : tempoChoices((pending.found ?? pending.analysis).bpm)
+            }
             onDone={handleAnswers}
             onCancel={() => setPending(null)}
           />

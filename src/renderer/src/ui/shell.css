@@ -469,6 +469,17 @@
   justify-content: center;
   background: rgba(0, 0, 0, 0.5);
 }
+.app-modal .dialog select {
+  padding: 3px 6px;
+  border: 1px solid var(--sh-line);
+  border-radius: 5px;
+  background: var(--sh-bg);
+  color: var(--sh-text);
+}
+.app-modal .dialog-tempo p {
+  width: 100%;
+  color: var(--sh-text-dim);
+}
 .app-modal .dialog {
   min-width: 340px;
   max-width: 560px;

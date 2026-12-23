@@ -13,12 +13,19 @@ export interface SongAnswers {
   genre: GenreId
   /** `null`: the colour proposed for the genre and mood. */
   mainColor: RGB | null
+  /** One of `tempos`. */
+  bpm: number
 }
 
 interface Props {
   suggestedMood: MoodId
   defaultTitle: string
-  onDone(r: SongAnswers): void
+  /** The most likely tempo, chosen at first. */
+  bpm: number
+  /** The tempos the song may be felt at (none when no tempo was found). */
+  tempos: number[]
+  /** May take a while, for another tempo; a failure is shown and the answers stay. */
+  onDone(r: SongAnswers): void | Promise<void>
   /** Aborts the import: the project is left untouched. */
   onCancel(): void
 }
@@ -26,6 +33,8 @@ interface Props {
 export function SongQuestions({
   suggestedMood,
   defaultTitle,
+  bpm: likelyBpm,
+  tempos,
   onDone,
   onCancel
 }: Props): React.JSX.Element {
@@ -36,12 +45,32 @@ export function SongQuestions({
   const [genre, setGenre] = useState<GenreId>(readLastGenre)
   // `null` until the user picks a colour: the field then follows the genre and the mood.
   const [chosen, setChosen] = useState<RGB | null>(null)
+  const [bpm, setBpm] = useState(likelyBpm)
+  const [waiting, setWaiting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const mainColor = chosen ?? suggestedMainColor(genre, mood)
 
-  const submit = (e: React.FormEvent): void => {
+  const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
+    if (waiting) return
     writeLastGenre(genre)
-    onDone({ kind, title, artist: kind === 'reprise' ? artist : null, mood, genre, mainColor: chosen })
+    setError(null)
+    setWaiting(true)
+    try {
+      await onDone({
+        kind,
+        title,
+        artist: kind === 'reprise' ? artist : null,
+        mood,
+        genre,
+        mainColor: chosen,
+        bpm
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Échec de l'analyse")
+    } finally {
+      setWaiting(false)
+    }
   }
 
   return (
@@ -50,7 +79,7 @@ export function SongQuestions({
       role="dialog"
       aria-modal="true"
       aria-label="Le morceau"
-      onSubmit={submit}
+      onSubmit={(e) => void submit(e)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
@@ -77,6 +106,19 @@ export function SongQuestions({
           Artiste original
           <input value={artist} onChange={(e) => setArtist(e.target.value)} />
         </label>
+      )}
+      {tempos.length === 1 && <p>Tempo trouvé : {Math.round(tempos[0])} BPM</p>}
+      {tempos.length > 1 && (
+        <fieldset className="dialog-tempo" aria-label="Tempo">
+          {tempos.map((t) => (
+            <label key={t}>
+              <input type="radio" name="bpm" checked={bpm === t} onChange={() => setBpm(t)} />
+              {Math.round(t)} BPM
+              {t === likelyBpm && <em> suggéré</em>}
+            </label>
+          ))}
+          <p>Tempo : choisis celui que tu tapes du pied.</p>
+        </fieldset>
       )}
       <fieldset>
         {Object.values(MOODS).map((m) => (
@@ -113,7 +155,11 @@ export function SongQuestions({
       <button type="button" onClick={onCancel}>
         Annuler
       </button>
-      <button type="submit">Générer l&apos;éclairage</button>
+      <button type="submit" disabled={waiting}>
+        Générer l&apos;éclairage
+      </button>
+      {waiting && <p role="status">Recalcul des temps à {Math.round(bpm)} BPM…</p>}
+      {error && <p role="alert">{error}</p>}
     </form>
   )
 }
