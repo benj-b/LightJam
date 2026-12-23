@@ -21,6 +21,8 @@ Pour désinstaller : mets LightJam à la corbeille depuis **Applications**.
 
 Ouvre `lightjam-…-setup.exe`. Si Windows affiche « Windows a protégé votre ordinateur », clique sur **Informations complémentaires**, puis sur **Exécuter quand même**.
 
+L'installateur demande si LightJam est pour toi seul ou pour tous les comptes du PC, puis dans quel dossier l'installer : **Parcourir** permet de choisir un autre disque. Il crée un dossier `lightjam` à cet endroit. Pour une nouvelle version, il propose le même dossier. La mise à jour et la désinstallation n'effacent que LightJam, pas les morceaux que tu aurais rangés à côté.
+
 ## Développer
 
 Il faut Node.js 22 ou plus récent.

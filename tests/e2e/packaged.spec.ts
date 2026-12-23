@@ -15,6 +15,21 @@ test('the package carries the third-party licence notices', () => {
   }
 })
 
+test('the Windows uninstaller knows every file of the app', () => {
+  test.skip(process.platform !== 'win32' || !fs.existsSync(exe), 'Windows package only')
+  const script = fs.readFileSync(path.join(__dirname, '../../build/installer.nsh'), 'utf8')
+  // An installed app may stand among files of the user: the package as built is the reference.
+  const unpacked = path.join(__dirname, '../../dist/win-unpacked')
+  test.skip(!fs.existsSync(unpacked), 'run "npm run build:win" first')
+  const unknown = fs
+    .readdirSync(unpacked, { withFileTypes: true })
+    .filter((f) => f.name !== 'lightjam.exe')
+    .filter(
+      (f) => !script.includes(`${f.isDirectory() ? 'RMDir /r' : 'Delete'} "$INSTDIR\\${f.name}"`)
+    )
+  expect(unknown.map((f) => f.name)).toEqual([])
+})
+
 test('packaged app starts on the Scène tab', async () => {
   test.skip(!fs.existsSync(exe), 'run "npm run build:win" first')
   const app = await launchApp([], exe)
