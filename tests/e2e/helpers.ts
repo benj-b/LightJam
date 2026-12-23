@@ -1,5 +1,5 @@
 import { _electron as electron } from '@playwright/test'
-import type { ElectronApplication } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -28,6 +28,17 @@ export async function launchApp(
     })
   }
   return app
+}
+
+/**
+ * Waits until the 3D view shows the project as it is now. Positions in it are those of the last
+ * image, and so are the things a click hits: on a computer without a graphics card, the next image
+ * can be long to come.
+ */
+export function drawn(page: Page): Promise<void> {
+  return page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) await new Promise((next) => requestAnimationFrame(next))
+  })
 }
 
 /** Encodes mono float samples as a 16-bit PCM WAV file (standalone: no renderer alias needed). */

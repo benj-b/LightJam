@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { launchApp } from './helpers'
+import { drawn, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -49,6 +49,7 @@ async function onScreen(what: 'member' | HookPoint, id: string): Promise<Point> 
   let p: Point | null = null
   await expect
     .poll(async () => {
+      await drawn(page)
       p = await page.evaluate(
         ([w, i]) => {
           const h = (window as unknown as { __lightjamStage?: StageHook }).__lightjamStage

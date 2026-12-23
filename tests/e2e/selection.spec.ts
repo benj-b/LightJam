@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { launchApp } from './helpers'
+import { drawn, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -25,6 +25,7 @@ const fixtureIds = (): Promise<string[]> =>
     (window as unknown as { __lightjamStage: StageHook }).__lightjamStage.ids('fixture')
   )
 const at = async (id: string): Promise<Point> => {
+  await drawn(page)
   const p = await page.evaluate(
     (i) =>
       (window as unknown as { __lightjamStage: StageHook }).__lightjamStage.screenPosition(
