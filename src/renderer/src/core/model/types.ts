@@ -40,6 +40,9 @@ export interface FixtureGroup { id: Id; name: string; fixtureIds: Id[] }
 export type MoodId = 'energique' | 'sombre' | 'melancolique' | 'joyeux' | 'planant' | 'agressif' | 'romantique'
 export type SectionKind = 'intro' | 'couplet' | 'pre-refrain' | 'refrain' | 'pont' | 'breakdown' | 'solo' | 'silence' | 'outro' | 'autre'
 export type GenreId = 'metal' | 'rock' | 'pop' | 'electro' | 'hiphop' | 'jazz' | 'folk' | 'autre'
+/** Colour of the spots on a musician: white, that of the song, in turn with its accent, or a chosen one. */
+export type SpotColor = 'blanc' | 'morceau' | 'deux' | RGB
+export type SpotEffect = 'fixe' | 'pulsation' | 'clignotement' | 'strobe'
 /** What the crowd does in a section. */
 export type CrowdMode = 'danse' | 'headbang' | 'mosh-pit' | 'circle-pit' | 'wall-of-death' | 'lumieres' | 'calme'
 /** Where the video camera is and what it aims at, in metres. */
@@ -47,7 +50,7 @@ export interface CameraPose { position: Vec3; target: Vec3 }
 /** The user's shot of a section: fixed on `from`, or gliding from `from` to `to` over the section. */
 export interface SectionShot { from: CameraPose; to?: CameraPose }
 /** `shot`: framed by the user for the video; absent = automatic. `crowd`: chosen by the user; absent = automatic, from the genre and the section (`sectionScenes`). */
-export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB; mood?: MoodId; spot?: Id | 'personne' }   // spot : le musicien que suivent les spots, absent = le chant, ou la guitare sur un solo ; color : dans la timeline, absent = celle de la liste ; mood : absent = répartie entre celles du morceau
+export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB; mood?: MoodId; spot?: Id | 'personne'; spotColor?: SpotColor; spotEffect?: SpotEffect }   // spot : le musicien que suivent les spots, absent = le chant, ou la guitare sur un solo ; spotColor, spotEffect : leur lumière, absent = automatique ; color : dans la timeline, absent = celle de la liste ; mood : absent = répartie entre celles du morceau
 export interface MeterChange { atBeat: number; beatsPerBar: number; denominator: 2 | 4 | 8 }   // atBeat entier
 /** `feel` (ratio 0.5 or 2): felt tempo, the grid is unchanged. `tempo`: the section's beats follow the new tempo. */
 export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }

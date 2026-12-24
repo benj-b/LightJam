@@ -205,6 +205,7 @@ function TimelineBody({
   }, [])
 
   const marquee = useMarquee(tracksRef, size.head, view, setScroll)
+  const selectTool = useUiStore((s) => s.selectTool)
 
   const bpm = useMemo(() => Math.round(estimateBpm(grid)), [grid])
   const snap = useCallback((b: Beat) => snapBeat(grid, b, snapMode), [grid, snapMode])
@@ -275,13 +276,22 @@ function TimelineBody({
               <TempoLane grid={grid} />
             </div>
           </div>
-          <div className="tl-row" style={{ height: size.wave }}>
+          <div
+            className="tl-row"
+            style={{ height: size.wave }}
+            onPointerDown={marquee.onPointerDown}
+          >
             <div className="tl-head">Audio</div>
             <div className="tl-content">
               <Waveform height={size.wave} />
             </div>
           </div>
-          <div className="tl-tracks" ref={tracksRef} onPointerDown={marquee.onPointerDown}>
+          <div
+            className="tl-tracks"
+            ref={tracksRef}
+            data-select-tool={selectTool}
+            onPointerDown={marquee.onPointerDown}
+          >
             <TrackList />
             {marquee.box && <div className="tl-marquee" style={marquee.box} />}
           </div>
@@ -318,6 +328,7 @@ function Toolbar({
   const snap = useUiStore((s) => s.snap)
   const loop = useUiStore((s) => s.loop)
   const metronome = useUiStore((s) => s.metronome)
+  const selectTool = useUiStore((s) => s.selectTool)
   const name = useId()
 
   return (
@@ -370,6 +381,15 @@ function Toolbar({
         onClick={() => uiStore.getState().setMetronome(!metronome)}
       >
         Métronome
+      </button>
+      <button
+        type="button"
+        className="tl-tool"
+        aria-pressed={selectTool}
+        title="Trace un rectangle autour des blocs, même en partant d'un bloc, puis copie-les, supprime-les ou déplace-les ensemble"
+        onClick={() => uiStore.getState().setSelectTool(!selectTool)}
+      >
+        Sélection
       </button>
       <div className="tl-snap" role="radiogroup" aria-label="Aimantation">
         <span className="tl-snap-label">Aimantation</span>

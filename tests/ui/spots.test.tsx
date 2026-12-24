@@ -89,6 +89,25 @@ describe('spots on the musicians, in the settings', () => {
     expect(sung.selectedOptions[0].text).toBe('Automatique (Alex)')
   })
 
+  it('their colour and effect, for each section', async () => {
+    const user = userEvent.setup()
+    render(<Inspector />)
+    select('section', 'S0')
+    await user.selectOptions(screen.getByLabelText('Effet des spots'), 'Clignotement')
+    screen.getByText(/Spots modifiés/)
+    expect(screen.queryByLabelText('Couleur choisie')).toBeNull()
+    await user.selectOptions(screen.getByLabelText('Couleur des spots'), 'Une autre couleur')
+    fireEvent.change(screen.getByLabelText('Couleur choisie'), { target: { value: '#0000ff' } })
+    fireEvent.blur(screen.getByLabelText('Couleur choisie'))
+    expect(now().song!.sections[0]).toMatchObject({
+      spotColor: { r: 0, g: 0, b: 1 },
+      spotEffect: 'clignotement'
+    })
+    // Nobody in the light: nothing to set.
+    await user.selectOptions(screen.getByLabelText('Spots sur'), 'Personne')
+    expect(screen.queryByLabelText('Couleur des spots')).toBeNull()
+  })
+
   it('the effect itself: the musician is chosen in its settings', async () => {
     const user = userEvent.setup()
     render(<Inspector />)

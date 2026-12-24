@@ -3,6 +3,8 @@ import type { Project, Track } from '@core/model/types'
 import { useProjectStore, projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 import { clipRect } from './geometry'
+import { deleteSelection } from './actions'
+import { copySelection, duplicateSelection, pasteClipboard } from './clipboard'
 import { useTimeline } from './context'
 import { LaneView } from './LaneView'
 import { hasMode, trackEntries } from './programLight'
@@ -134,10 +136,10 @@ const MIN_LABEL_PX = 24
 
 /**
  * Clips of the track on its header row. Collapsed: full-height labelled blocks (clicking
- * one selects its clips); expanded: a thin overview, the lanes below show the details.
+ * one selects its clips, right-click copies, duplicates or deletes the selection); expanded: a thin overview, the lanes below show the details.
  */
 function TrackSummary({ track }: { track: Track }): React.JSX.Element {
-  const { view, width } = useTimeline()
+  const { view, width, openMenu } = useTimeline()
   const selection = useUiStore((s) => s.selection)
   const drag = useUiStore((s) => s.timelineDrag)
   const blocks = useMemo(() => {
@@ -165,9 +167,10 @@ function TrackSummary({ track }: { track: Track }): React.JSX.Element {
             />
           )
         }
-        const selected = b.clipIds.some((id) =>
+        const isChosen = (id: string): boolean =>
           selection.some((s) => s.kind === 'clip' && s.id === id)
-        )
+        const selected = b.clipIds.some(isChosen)
+        const clips = b.clipIds.map((id) => ({ kind: 'clip' as const, id }))
         return (
           <div
             key={key}
@@ -178,10 +181,24 @@ function TrackSummary({ track }: { track: Track }): React.JSX.Element {
             style={{ left: x, width: Math.max(2, w) }}
             onPointerDown={(e) => {
               if (e.button !== 0) return
-              uiStore.getState().select(
-                b.clipIds.map((id) => ({ kind: 'clip' as const, id })),
-                e.shiftKey || e.ctrlKey || e.metaKey
-              )
+              uiStore.getState().select(clips, e.shiftKey || e.ctrlKey || e.metaKey)
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              // A block already selected keeps the selection: the menu acts on all of it.
+              if (!b.clipIds.every(isChosen)) uiStore.getState().select(clips)
+              openMenu(e, [
+                { label: 'Copier', onSelect: () => copySelection(projectStore, uiStore) },
+                {
+                  label: 'Coller',
+                  disabled: uiStore.getState().timelineClipboard === null,
+                  onSelect: () => pasteClipboard(projectStore, uiStore, b.start + b.length)
+                },
+                { label: 'Dupliquer', onSelect: () => duplicateSelection(projectStore, uiStore) },
+                'separator',
+                { label: 'Supprimer', onSelect: () => deleteSelection(projectStore, uiStore) }
+              ])
             }}
           >
             {w >= MIN_LABEL_PX && <span className="tl-block-label">{b.label}</span>}

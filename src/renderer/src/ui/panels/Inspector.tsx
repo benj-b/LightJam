@@ -32,7 +32,7 @@ import { CROWD_MODES, sectionScenes } from '@core/anim/crowdScenes'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { angleChanged, wrapAngle } from '@core/stage/placement'
-import { autoSpot, NOBODY } from '@core/autoprog/spots'
+import { autoSpot, NOBODY, sectionSpot } from '@core/autoprog/spots'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { PARAM_LABELS, trackFixtureIds } from '../timeline/params'
@@ -55,6 +55,7 @@ import { FixturesInspector } from './FixturesInspector'
 import { MoodPicker } from '../MoodPicker'
 import { MirrorButton } from './MirrorButton'
 import { SectionColor } from './SectionColor'
+import { SpotLookFields } from './SpotLookFields'
 import { differ, duplicateFixtures } from './shared'
 import { MemberLookFields } from './MemberLookFields'
 import { COLOR_LABELS, isRGB, programColors } from '../colorKeys'
@@ -796,6 +797,13 @@ function SectionInspector({
             st().setSectionSpot(section.id, v === 'auto' ? null : v)
             setChanged('Spots modifiés')
           }}
+        />
+      )}
+      {sectionSpot(section, members) && (
+        <SpotLookFields
+          section={section}
+          song={song}
+          onChange={() => setChanged('Spots modifiés')}
         />
       )}
       {changed && (

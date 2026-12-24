@@ -421,7 +421,7 @@ export const HELP: HelpSection[] = [
       {
         id: 'spots-musiciens',
         title: 'Mettre les spots sur le chant, ou sur celui qui fait le solo',
-        words: 'chanteur chanteuse soliste guitariste poursuite douche viser suivre éclairer musicien noir',
+        words: 'chanteur chanteuse soliste guitariste poursuite douche viser suivre éclairer musicien noir blanc couleur clignoter strobe pulsation',
         intro:
           "L'éclairage automatique met des spots sur le chant quand ça chante, et sur la guitare pendant un solo.",
         steps: [
@@ -430,6 +430,9 @@ export const HELP: HelpSection[] = [
           'Clique sur **Régénérer cette section**.'
         ],
         points: [
+          "**Couleur des spots** : blanc, couleur du morceau, deux couleurs en alternance, ou **Une autre couleur** de ton choix.",
+          "**Effet des spots** : fixe, pulsation sur les temps, clignotement, ou strobe sur les kicks.",
+          "En automatique, ils changent d'une partie à l'autre : plus calmes sur les couplets, plus vifs sur les refrains, les solos et les breakdowns. Dans une ambiance douce, ils restent fixes.",
           "**Personne** : pas de spot sur un musicien dans cette section.",
           'Déplace un musicien sur la scène : ses spots le suivent, sans rien régénérer.',
           "Pour le faire à la main : pose l'effet **Spot sur un musicien** sur la rangée **Mouvement** d'une lyre, puis choisis le **Musicien** à droite."
@@ -537,12 +540,14 @@ export const HELP: HelpSection[] = [
         title: 'Sélectionner et déplacer plusieurs blocs',
         words: 'rectangle lasso zone cadre glisser ensemble décaler tout sélection multiple',
         steps: [
-          'Dans la timeline, pars d\'un endroit vide et trace un rectangle autour des blocs. Il passe sur plusieurs lignes, et la timeline défile si tu vas au bord.',
-          "S'il n'y a pas d'endroit vide : [[Maj+glisser]], tu peux alors partir de n'importe où, même d'un bloc.",
-          "Glisse un des blocs choisis : tous se déplacent, avec les mêmes écarts."
+          'Au-dessus de la timeline, clique sur **Sélection**.',
+          "Trace un rectangle autour des blocs. Tu peux partir de n'importe où, même d'un bloc. Il passe sur plusieurs lignes, et la timeline défile si tu vas au bord.",
+          "Glisse un des blocs choisis : tous se déplacent, avec les mêmes écarts.",
+          '[[Ctrl+C]] les copie, [[Suppr]] les supprime. Ou clic droit sur l\'un d\'eux.'
         ],
         points: [
-          '[[Maj+glisser]] ajoute à ce qui est déjà choisi. [[Maj+clic]] ajoute ou retire un seul bloc.',
+          "Sans **Sélection** : pars d'un endroit vide, d'une piste repliée ou de la ligne **Audio**. Partir d'un bloc le déplace.",
+          '[[Maj+glisser]] ajoute à ce qui est déjà choisi, et part aussi de n\'importe où. [[Maj+clic]] ajoute ou retire un seul bloc.',
           '[[Alt+glisser]] un des blocs choisis : ce sont des copies de tous qui se déplacent.',
           "Le rectangle prend aussi les points de courbe, qui suivent les blocs.",
           'Tirer le bord d\'un bloc ne change que sa durée à lui.'

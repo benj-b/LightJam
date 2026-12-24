@@ -3,7 +3,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
   AutoEffectId, Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, MoodId, ParamId,
-  Program, Project, Quality, RGB, Section, SectionShot, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
+  Program, Project, Quality, RGB, Section, SectionShot, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3, SpotColor, SpotEffect
 } from '@core/model/types'
 import { aimAtMusicians, refreshAims } from '@core/stage/aimMusicians'
 import { restOfShot } from '@core/camera/pose'
@@ -96,6 +96,8 @@ export interface ProjectState {
   setSectionMood(id: Id, mood: MoodId | null): void
   /** Who the spots of a section are on: a member, 'personne' (nobody) or null (automatic). */
   setSectionSpot(id: Id, spot: Id | null): void
+  /** The light of these spots; null = automatic, left out = unchanged. */
+  setSectionSpotLook(id: Id, look: { color?: SpotColor | null; effect?: SpotEffect | null }): void
   /** Colour of the given sections in the timeline; null = that of the list. One undo step. */
   setSectionColor(ids: Id[], color: RGB | null): void
   /** The user's shot of the given sections in the video; null = automatic. One undo step. */
@@ -666,6 +668,8 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (sec.crowd) right.crowd = sec.crowd
           if (sec.mood) right.mood = sec.mood
           if (sec.spot) right.spot = sec.spot
+          if (sec.spotColor) right.spotColor = structuredClone(sec.spotColor)
+          if (sec.spotEffect) right.spotEffect = sec.spotEffect
           if (sec.color) right.color = { ...sec.color }
           if (sec.shot) right.shot = restOfShot(sec.shot)
           sec.end = at
@@ -731,6 +735,18 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!s || (s.spot ?? null) === spot) return cancel()
           if (spot) s.spot = spot
           else delete s.spot
+        })
+      },
+      setSectionSpotLook: (id, { color, effect }) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s) return cancel()
+          const before = JSON.stringify([s.spotColor, s.spotEffect])
+          if (color) s.spotColor = structuredClone(color)
+          else if (color === null) delete s.spotColor
+          if (effect) s.spotEffect = effect
+          else if (effect === null) delete s.spotEffect
+          if (JSON.stringify([s.spotColor, s.spotEffect]) === before) return cancel()
         })
       },
       setMoods: ([mood, ...more]) => {

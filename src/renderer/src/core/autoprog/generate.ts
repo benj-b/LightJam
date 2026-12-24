@@ -11,7 +11,6 @@ import type {
   FixtureRole,
   Id,
   Lane,
-  Member,
   MoodId,
   ParamId,
   Program,
@@ -28,6 +27,7 @@ import { sectionMoods, songInMood } from './moods'
 import { paletteFor, type Palette } from './palette'
 import { pyroClips } from './pyro'
 import { hashString, mixSeeds, seeded } from './random'
+import { spotClips, spotLook } from './spotLook'
 import { sectionSpot, spotLights } from './spots'
 import { chorusRank, signedCell } from './signatures'
 import {
@@ -276,13 +276,6 @@ function mergeLane(lane: Lane, sectionStarts: Set<number>): void {
   lane.clips = out
 }
 
-/** A light on a musician, full and white: on a fixed light, only its level and colour show. */
-const spotOn = (m: Member): ClipSpec[] => [
-  level(1),
-  color('peak'),
-  { effectId: 'viser', params: () => ({ membre: m.id }) }
-]
-
 const MONTEE_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'mobile-wash', 'mobile-spot', 'mobile-beam', 'decor'])
 const FLASH_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'strobe', 'blinder'])
 
@@ -358,11 +351,13 @@ export function generateProgram(project: Project): Program {
   const free = project.fixtures.filter((f) => !solo.has(f.id))
   /** The lights put on a musician, section by section. */
   const lighting = musiciansLit(project)
-  const spots = new Map<Id, { on: Member; lights: Set<Id> }>()
+  const spots = new Map<Id, { clips: ClipSpec[]; lights: Set<Id> }>()
   for (const s of sections) {
     const on = sectionSpot(s, project.members)
     const lights = on ? spotLights(s, on, free, lighting) : []
-    if (on && lights.length > 0) spots.set(s.id, { on, lights: new Set(lights.map((f) => f.id)) })
+    if (!on || lights.length === 0) continue
+    const clips = spotClips(on, spotLook(song, s), s.free)
+    spots.set(s.id, { clips, lights: new Set(lights.map((f) => f.id)) })
   }
   const spotted = new Set([...spots.values()].flatMap(({ lights }) => [...lights]))
 
@@ -413,7 +408,7 @@ export function generateProgram(project: Project): Program {
     if (section.kind === 'autre') {
       for (const plan of plans) {
         if (plan.fixture && spot?.lights.has(plan.fixture.id)) {
-          for (const spec of spotOn(spot.on)) place(plan, spec, section.start, section.end, whole())
+          for (const spec of spot.clips) place(plan, spec, section.start, section.end, whole())
           continue
         }
         if (!plan.regular) continue
@@ -429,7 +424,7 @@ export function generateProgram(project: Project): Program {
     if (section.kind === 'silence') {
       for (const plan of plans) {
         if (spot && plan.fixture && spot.lights.has(plan.fixture.id)) {
-          for (const spec of spotOn(spot.on)) place(plan, spec, section.start, section.end, whole())
+          for (const spec of spot.clips) place(plan, spec, section.start, section.end, whole())
         } else if (plan.regular) place(plan, level(0), section.start, section.end, whole())
       }
       continue
@@ -439,7 +434,7 @@ export function generateProgram(project: Project): Program {
     for (const plan of plans) {
       const { fixture } = plan
       if (fixture && spot?.lights.has(fixture.id)) {
-        for (const spec of spotOn(spot.on)) place(plan, spec, section.start, section.end, whole())
+        for (const spec of spot.clips) place(plan, spec, section.start, section.end, whole())
         continue
       }
       if (!plan.regular) continue

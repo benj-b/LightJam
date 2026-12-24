@@ -10,9 +10,10 @@ const ROW_INSET = 2
 /** Past an edge of the tracks, the timeline scrolls: every so many ms, by so many px. */
 const SCROLL_EVERY_MS = 30
 const SCROLL_PX = 14
-/** What a press acts on by itself; with Maj, blocks let the rectangle start on them. */
 const HEADS = '.tl-head, button'
-const ITEMS = '.tl-clip, .tl-block, .tl-kf-point'
+/** What a drag moves; the blocks of a folded track do not move by themselves. */
+const ITEMS = '.tl-clip, .tl-kf-point'
+const UNSELECTED_BLOCK = '.tl-clip[data-selected="false"]'
 
 /** A row of the tracks; `top` and `bottom` in px from the top of the first one. */
 export interface Row {
@@ -75,8 +76,9 @@ export interface MarqueeBox {
 }
 
 /**
- * Selection rectangle of the tracks: drawn from an empty spot, or from anywhere with Maj, which
- * adds to the selection. `head`: width (px) of the names on the left.
+ * Selection rectangle of the tracks: drawn from an empty spot, a folded track or the audio row;
+ * from a block too with the « Sélection » tool, unless it is selected (the drag moves it), and from
+ * anywhere with Maj, which adds to the selection. `head`: width (px) of the names on the left.
  */
 export function useMarquee(
   tracksRef: React.RefObject<HTMLDivElement | null>,
@@ -97,7 +99,8 @@ export function useMarquee(
       const el = tracksRef.current
       const target = e.target as Element
       if (!el || e.button !== 0 || e.altKey || target.closest(HEADS)) return
-      if (!e.shiftKey && target.closest(ITEMS)) return
+      const item = e.shiftKey ? null : target.closest(ITEMS)
+      if (item && !(uiStore.getState().selectTool && item.matches(UNSELECTED_BLOCK))) return
       // The scrollbar is part of the element.
       const bounds = el.getBoundingClientRect()
       if (e.clientX < bounds.left + head) return

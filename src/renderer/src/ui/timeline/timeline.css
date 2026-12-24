@@ -476,6 +476,14 @@
   background: rgba(255, 255, 255, 0.025);
 }
 
+/* « Sélection » tool: a drag draws the rectangle */
+.tl-tracks[data-select-tool='true'] .tl-content,
+.tl-tracks[data-select-tool='true'] .tl-block,
+.tl-tracks[data-select-tool='true'] .tl-clip[data-selected='false'],
+.tl-tracks[data-select-tool='true'] .tl-clip[data-selected='false'] .tl-clip-handle {
+  cursor: crosshair;
+}
+
 /* Clips */
 .tl-clip {
   position: absolute;

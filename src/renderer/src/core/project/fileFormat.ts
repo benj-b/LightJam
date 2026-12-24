@@ -9,6 +9,7 @@ import { isAutoEffectId } from '../autoprog/allowed'
 import { isGenreId, suggestedMainColor } from '../autoprog/genres'
 import { MOODS } from '../analysis/mood'
 import { MAX_MOODS } from '../autoprog/moods'
+import { isSpotColorId, isSpotEffect } from '../autoprog/spotLook'
 import { isPyro } from '../effects/pyro'
 import { isCrowdMode } from '../anim/crowdScenes'
 import { lookFromId, sanitizeLook, sanitizeSecond } from '../model/memberLook'
@@ -195,7 +196,7 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
     { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
-  ]).map(({ crowd, shot, color, mood, spot, ...sec }) => ({
+  ]).map(({ crowd, shot, color, mood, spot, spotColor, spotEffect, ...sec }) => ({
     ...sec,
     kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : ''),
     // Absent = automatic; an unknown choice falls back to it.
@@ -203,6 +204,8 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
     ...(isRgb(color) ? { color } : {}),
     ...(isMood(mood) ? { mood } : {}),
     ...(typeof spot === 'string' && spot ? { spot } : {}),
+    ...(isSpotColorId(spotColor) || isRgb(spotColor) ? { spotColor } : {}),
+    ...(isSpotEffect(spotEffect) ? { spotEffect } : {}),
     ...shotOf(shot)
   }))
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE

@@ -86,6 +86,9 @@ test('two moods, a coloured section, the soloist, and lights programmed together
   await section.click()
   await inspector().getByLabel('Type de partie').selectOption('solo')
   await inspector().getByLabel('Qui fait le solo ?').selectOption('Lou')
+  await inspector().getByLabel('Couleur des spots').selectOption('Une autre couleur')
+  await inspector().getByLabel('Couleur choisie').fill('#00a0ff')
+  await inspector().getByLabel('Effet des spots').selectOption('Clignotement')
   await inspector().getByRole('button', { name: 'Régénérer cette section' }).click()
   await shot('solo')
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { memberTarget } from '@core/autoprog/aim'
+import { autoSpotLook } from '@core/autoprog/spotLook'
 import { evaluateFixtureState } from '@core/effects/evaluate'
 import { buildKit, type KitLevel } from '@core/fixtures/kits'
 import { createEmptyProject } from '@core/model/defaults'
@@ -117,8 +118,11 @@ describe('spots on the musicians', () => {
     expect(on(st, 'Chant', 'refrain', 'mobile-spot')).toHaveLength(2)
   })
 
-  it('a small kit: one front light goes white on the singer, or on the soloist it lights', () => {
+  it('a small kit: one front light on the singer, or on the soloist it lights', () => {
     const st = lit('debutant')
+    for (const { id } of now(st).song!.sections)
+      st.getState().setSectionSpotLook(id, { color: 'blanc', effect: 'fixe' })
+    st.getState().regenerateProgram()
     const white = (kind: SectionKind): Fixture[] => {
       const p = now(st)
       const beat = p.song!.sections.find((s) => s.id === kind)!.start + 12
@@ -137,6 +141,96 @@ describe('spots on the musicians', () => {
     st.getState().setSectionSpot('solo', 'Batterie')
     st.getState().regenerateSection('solo')
     expect(on(st, 'Batterie', 'solo', 'mobile-wash')).toHaveLength(1)
+  })
+
+  /** Colour and level of the first spot on the singer, over 8 beats of a section. */
+  const seen = (st: ProjectStore, kind: SectionKind): { colors: Set<string>; levels: number[] } => {
+    const p = now(st)
+    const [f] = on(st, kind === 'solo' ? 'Guitare' : 'Chant', kind, 'mobile-spot')
+    const start = p.song!.sections.find((s) => s.id === kind)!.start
+    const states = Array.from({ length: 64 }, (_, i) =>
+      evaluateFixtureState(p, f.id, start + i / 8)
+    )
+    return {
+      colors: new Set(states.map((s) => JSON.stringify(s.color))),
+      levels: states.map((s) => s.intensity)
+    }
+  }
+  const WHITE = JSON.stringify({ r: 1, g: 1, b: 1 })
+
+  it('by itself: not always white, not always still, never in the dark', () => {
+    const colours = new Set<string>()
+    let moving = 0
+    for (let seed = 1; seed <= 12; seed++) {
+      const st = lit('pro')
+      st.getState().loadFrom(
+        { ...now(st), song: { ...now(st).song!, programSeed: seed } },
+        null,
+        null
+      )
+      st.getState().regenerateProgram()
+      for (const kind of ['couplet', 'refrain', 'breakdown', 'solo'] as const) {
+        const { colors, levels } = seen(st, kind)
+        colors.forEach((c) => colours.add(c))
+        expect(Math.min(...levels)).toBeGreaterThanOrEqual(0.1)
+        if (Math.min(...levels) < 0.9) moving++
+      }
+      expect([...seen(st, 'silence').colors]).toEqual([WHITE])
+    }
+    expect(colours).toContain(WHITE)
+    expect(colours.size).toBeGreaterThan(1)
+    expect(moving).toBeGreaterThan(5)
+  })
+
+  it('all the choruses are alike', () => {
+    const st = lit('pro', ['refrain', 'couplet'])
+    const song = now(st).song!
+    const [a, b] = [song.sections[0], { ...song.sections[1], kind: 'refrain' as const }]
+    expect(autoSpotLook(song, a)).toEqual(autoSpotLook(song, b))
+  })
+
+  it('still in a calm mood, and without the effects refused for the song', () => {
+    const st = lit('pro')
+    const song = now(st).song!
+    const effects = (patch: object): Set<string> =>
+      new Set(song.sections.map((s) => autoSpotLook({ ...song, ...patch }, s).effect))
+    expect(effects({ mood: 'planant' })).toEqual(new Set(['fixe']))
+    const autoExcluded = ['pulsation-temps', 'pair-impair', 'strobe-kicks']
+    expect(effects({ autoExcluded })).toEqual(new Set(['fixe']))
+  })
+
+  it('the colour and the effect the user chooses', () => {
+    const st = lit('pro')
+    const blue = { r: 0, g: 0.2, b: 1 }
+    st.getState().setSectionSpotLook('couplet', { color: blue, effect: 'clignotement' })
+    st.getState().regenerateSection('couplet')
+    const { colors, levels } = seen(st, 'couplet')
+    expect([...colors]).toEqual([JSON.stringify(blue)])
+    expect([Math.min(...levels), Math.max(...levels)]).toEqual([0.15, 1])
+
+    const read = migrate(JSON.parse(JSON.stringify(now(st)))).song!.sections[0]
+    expect(read).toMatchObject({ spotColor: blue, spotEffect: 'clignotement' })
+    st.getState().setSectionSpotLook('couplet', { color: null, effect: null })
+    expect(now(st).song!.sections[0]).not.toHaveProperty('spotColor')
+    expect(now(st).song!.sections[0]).not.toHaveProperty('spotEffect')
+  })
+
+  it('without tempo: chosen or not, nothing follows the beats', () => {
+    const st = lit('pro')
+    st.getState().setSectionFree('refrain', true)
+    st.getState().setSectionSpotLook('refrain', { color: 'deux', effect: 'pulsation' })
+    st.getState().regenerateProgram()
+    const { colors, levels } = seen(st, 'refrain')
+    expect(colors.size).toBe(1)
+    expect(new Set(levels)).toEqual(new Set([1]))
+  })
+
+  it('a damaged choice in a file: automatic', () => {
+    const p = JSON.parse(JSON.stringify(now(lit('pro'))))
+    Object.assign(p.song.sections[0], { spotColor: 'fuchsia', spotEffect: 3 })
+    const [s] = migrate(p).song!.sections
+    expect(s).not.toHaveProperty('spotColor')
+    expect(s).not.toHaveProperty('spotEffect')
   })
 
   it('the blackout before a breakdown puts them out too', () => {

@@ -629,8 +629,8 @@ describe('Fields follow the store (fix round 1)', () => {
   it('Delete or Backspace typed in an Inspector field does not delete the selection', () => {
     const p = fullProject()
     p.song!.sections = [
-      { id: 'S1', name: 'Intro', start: 0, end: 16, free: false },
-      { id: 'S2', name: 'Couplet', start: 16, end: 32, free: false }
+      { id: 'S1', name: 'Intro', kind: 'intro', start: 0, end: 16, free: false },
+      { id: 'S2', name: 'Couplet', kind: 'couplet', start: 16, end: 32, free: false }
     ]
     projectStore.getState().loadFrom(p, null, null)
     uiStore.getState().select([{ kind: 'section', id: 'S1' }])
