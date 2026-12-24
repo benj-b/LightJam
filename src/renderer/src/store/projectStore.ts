@@ -84,6 +84,8 @@ export interface ProjectState {
   nameSectionsFromKinds(): void
   /** What the crowd does in a section; null = automatic. */
   setSectionCrowd(id: Id, mode: CrowdMode | null): void
+  /** Colour of the given sections in the timeline; null = that of the list. One undo step. */
+  setSectionColor(ids: Id[], color: RGB | null): void
   /** The user's shot of the given sections in the video; null = automatic. One undo step. */
   setSectionShots(ids: Id[], shot: SectionShot | null): void
   /** `null` goes back to the colour proposed for the genre and mood (automatic following). */
@@ -627,6 +629,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (at <= sec.start || at >= sec.end) return cancel()
           const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
           if (sec.crowd) right.crowd = sec.crowd
+          if (sec.color) right.color = { ...sec.color }
           if (sec.shot) right.shot = restOfShot(sec.shot)
           sec.end = at
           sections.splice(i + 1, 0, right)
@@ -675,6 +678,19 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!s || (s.crowd ?? null) === mode) return cancel()
           if (mode) s.crowd = mode
           else delete s.crowd
+        })
+      },
+      setSectionColor: (ids, color) => {
+        mutate((p) => {
+          let changed = false
+          for (const s of p.song?.sections ?? []) {
+            if (!ids.includes(s.id)) continue
+            if (JSON.stringify(s.color ?? null) === JSON.stringify(color)) continue
+            changed = true
+            if (color) s.color = { ...color }
+            else delete s.color
+          }
+          if (!changed) return cancel()
         })
       },
       setSectionShots: (ids, shot) => {

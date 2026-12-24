@@ -50,6 +50,7 @@ import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, LIGHT_ROLES, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { FixturesInspector } from './FixturesInspector'
 import { MirrorButton } from './MirrorButton'
+import { SectionColor } from './SectionColor'
 import { differ, duplicateFixtures } from './shared'
 import { MemberLookFields } from './MemberLookFields'
 import { COLOR_LABELS, isRGB, programColors } from '../colorKeys'
@@ -762,6 +763,7 @@ function SectionInspector({
       >
         Régénérer cette section
       </button>
+      <SectionColor section={section} sections={song.sections} />
       <SectionCrowdRow section={section} song={song} />
       <SectionPlaysRows section={section} members={members} />
       {!section.free && <SectionTempoRow section={section} song={song} />}

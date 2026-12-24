@@ -194,11 +194,12 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
     { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
-  ]).map(({ crowd, shot, ...sec }) => ({
+  ]).map(({ crowd, shot, color, ...sec }) => ({
     ...sec,
     kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : ''),
     // Absent = automatic; an unknown choice falls back to it.
     ...(isCrowdMode(crowd) ? { crowd } : {}),
+    ...(isRgb(color) ? { color } : {}),
     ...shotOf(shot)
   }))
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE

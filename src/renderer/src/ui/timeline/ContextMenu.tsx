@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { rgbToHex } from '../panels/format'
 import type { MenuEntry } from './context'
 
 interface Props {
@@ -32,7 +33,7 @@ export function ContextMenu({ x, y, entries, onClose }: Props): React.JSX.Elemen
 
   // Keep the menu inside the window.
   const left = Math.max(0, Math.min(x, window.innerWidth - 200))
-  const top = Math.max(0, Math.min(y, window.innerHeight - 28 * entries.length - 8))
+  const top = Math.max(0, Math.min(y, window.innerHeight - 28 * (entries.length + 1) - 8))
 
   return (
     <div
@@ -45,6 +46,25 @@ export function ContextMenu({ x, y, entries, onClose }: Props): React.JSX.Elemen
       {entries.map((entry, i) =>
         entry === 'separator' ? (
           <div key={i} role="separator" className="tl-menu-sep" />
+        ) : 'swatches' in entry ? (
+          <div key={i} role="group" aria-label={entry.label} className="tl-menu-colors">
+            {entry.swatches.map(rgbToHex).map((hex, k) => (
+              <button
+                key={hex}
+                type="button"
+                role="menuitemradio"
+                aria-checked={hex === rgbToHex(entry.current)}
+                aria-label={hex}
+                title={hex}
+                className="tl-menu-color"
+                style={{ background: hex }}
+                onClick={() => {
+                  onClose()
+                  entry.onPick(entry.swatches[k])
+                }}
+              />
+            ))}
+          </div>
         ) : (
           <button
             key={i}
