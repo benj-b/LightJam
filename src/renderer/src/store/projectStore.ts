@@ -5,6 +5,7 @@ import type {
   AutoEffectId, Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, MoodId, ParamId,
   Program, Project, Quality, RGB, Section, SectionShot, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
+import { aimAtMusicians, refreshAims } from '@core/stage/aimMusicians'
 import { restOfShot } from '@core/camera/pose'
 import { copyName, copyPositions, mirrorPan, mirrorPlaces, withFixtures, withMirrored } from '@core/stage/arrange'
 import { createEmptyProject } from '@core/model/defaults'
@@ -58,6 +59,12 @@ export interface ProjectState {
   removeFixture(id: Id): void
   /** Changes several lights in one undo step; nothing when none changes. */
   updateFixtures(ids: Id[], change: (f: Fixture) => Partial<Fixture>): void
+  /**
+   * Whether lights are aimed at the musicians, the singer first. The fixed ones then follow them;
+   * the moving ones find them again when the whole lighting is made again. Turning a light by hand
+   * ends it.
+   */
+  followMusicians(ids: Id[], on: boolean): void
   removeFixtures(ids: Id[]): void
   /**
    * Copies lights next to their originals (see `copyPositions`): same settings, same groups, and
@@ -87,6 +94,8 @@ export interface ProjectState {
   setSectionCrowd(id: Id, mode: CrowdMode | null): void
   /** Mood of a section; null = its share of those of the song. */
   setSectionMood(id: Id, mood: MoodId | null): void
+  /** Who the spots of a section are on: a member, 'personne' (nobody) or null (automatic). */
+  setSectionSpot(id: Id, spot: Id | null): void
   /** Colour of the given sections in the timeline; null = that of the list. One undo step. */
   setSectionColor(ids: Id[], color: RGB | null): void
   /** The user's shot of the given sections in the video; null = automatic. One undo step. */
@@ -401,6 +410,8 @@ export function createProjectStore(initial?: Project): ProjectStore {
       const draft = structuredClone(prev.project)
       try {
         fn(draft)
+        // The fixed lights that follow the musicians, wherever either has gone.
+        aimAtMusicians(draft)
       } catch (e) {
         if (e === CANCELLED) return false
         throw e
@@ -485,6 +496,8 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const f = p.fixtures.find((x) => x.id === id)
           if (!f) return cancel()
           Object.assign(f, structuredClone(patch))
+          // Turned by hand.
+          if (patch.aim) delete f.follow
           // Special effects stand on the floor.
           if (isPyro(f.typeId)) f.mount = 'sol'
         })
@@ -496,11 +509,27 @@ export function createProjectStore(initial?: Project): ProjectStore {
           for (const f of p.fixtures) {
             if (!ids.includes(f.id)) continue
             const before = JSON.stringify(f)
-            Object.assign(f, structuredClone(change(f)))
+            const patch = change(f)
+            Object.assign(f, structuredClone(patch))
+            // Turned by hand.
+            if (patch.aim) delete f.follow
             if (isPyro(f.typeId)) f.mount = 'sol'
             if (JSON.stringify(f) !== before) changed = true
           }
           if (!changed) return cancel()
+        })
+      },
+      followMusicians: (ids, on) => {
+        mutate((p) => {
+          const lights = p.fixtures.filter(
+            (f) => ids.includes(f.id) && !isPyro(f.typeId) && (f.follow === true) !== on
+          )
+          if (lights.length === 0) return cancel()
+          for (const f of lights) {
+            if (on) f.follow = true
+            else delete f.follow
+          }
+          aimAtMusicians(p, (f) => ids.includes(f.id))
         })
       },
       removeFixtures: (ids) => {
@@ -561,6 +590,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const kit = buildKit(level, p.stage)
           p.fixtures = structuredClone(kit.fixtures)
           p.groups = structuredClone(kit.groups)
+          aimAtMusicians(p, () => true)
           pruneTracks(p)
         })
       },
@@ -635,6 +665,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
           if (sec.crowd) right.crowd = sec.crowd
           if (sec.mood) right.mood = sec.mood
+          if (sec.spot) right.spot = sec.spot
           if (sec.color) right.color = { ...sec.color }
           if (sec.shot) right.shot = restOfShot(sec.shot)
           sec.end = at
@@ -692,6 +723,14 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!s || (s.mood ?? null) === mood) return cancel()
           if (mood) s.mood = mood
           else delete s.mood
+        })
+      },
+      setSectionSpot: (id, spot) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s || (s.spot ?? null) === spot) return cancel()
+          if (spot) s.spot = spot
+          else delete s.spot
         })
       },
       setMoods: ([mood, ...more]) => {
@@ -893,6 +932,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
       regenerateProgram: () => {
         mutate((p) => {
           if (!p.song) return cancel()
+          refreshAims(p)
           p.program = structuredClone(generateProgram(p))
         })
       },

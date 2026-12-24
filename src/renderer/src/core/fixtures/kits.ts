@@ -1,4 +1,5 @@
 import { newId } from '../model/ids'
+import { BACK_WASH_AIM } from '../stage/aimMusicians'
 import type {
   Fixture,
   FixtureGroup,
@@ -28,6 +29,8 @@ interface Batch {
   /** Mot d'emplacement du groupe. */
   where: string
   aim: PanTilt
+  /** Turned toward the musicians (see `aimMusicians`): `aim` is only a start. */
+  follow?: true
 }
 
 const PLACEMENTS: Record<Placement, { mount: Mount; y: (s: Stage) => number; z: (s: Stage) => number }> = {
@@ -38,15 +41,15 @@ const PLACEMENTS: Record<Placement, { mount: Mount; y: (s: Stage) => number; z: 
 }
 
 const DEBUTANT: Batch[] = [
-  // PAR de face : visent la scène, inclinés d'environ 35° vers le bas.
-  { typeId: 'par-led', count: 4, placement: 'pont-avant', plural: 'PAR LED', where: 'face', aim: { pan: 0, tilt: -35 } },
+  // PAR de face : visent les musiciens, le chant d'abord.
+  { typeId: 'par-led', count: 4, placement: 'pont-avant', plural: 'PAR LED', where: 'face', aim: { pan: 0, tilt: -65 }, follow: true },
   // Wash au sol à l'arrière : contre-jour, visent le public et un peu vers le haut.
   { typeId: 'wash-led', count: 2, placement: 'sol-arriere', plural: 'Wash LED', where: 'fond', aim: { pan: 180, tilt: 30 } }
 ]
 
 const INTERMEDIAIRE: Batch[] = [
-  // Lyres wash : visent vers le bas et légèrement vers l'avant (centre de scène).
-  { typeId: 'lyre-wash', count: 4, placement: 'pont-arriere', plural: 'Lyres wash', where: 'fond', aim: { pan: 0, tilt: -60 } },
+  // Lyres wash : visent vers le bas et vers l'avant, sur les musiciens (à revers).
+  { typeId: 'lyre-wash', count: 4, placement: 'pont-arriere', plural: 'Lyres wash', where: 'fond', aim: BACK_WASH_AIM },
   // Strobes : droit vers le public pour un effet de flash.
   { typeId: 'strobe', count: 2, placement: 'pont-arriere', plural: 'Strobes', where: 'fond', aim: { pan: 180, tilt: -20 } },
   // Barres LED au sol : éclairent le fond vers le haut.
@@ -54,7 +57,7 @@ const INTERMEDIAIRE: Batch[] = [
 ]
 
 const PRO: Batch[] = [
-  { typeId: 'lyre-spot', count: 4, placement: 'pont-avant', plural: 'Lyres spot', where: 'face', aim: { pan: 0, tilt: -45 } },
+  { typeId: 'lyre-spot', count: 4, placement: 'pont-avant', plural: 'Lyres spot', where: 'face', aim: { pan: 0, tilt: -65 }, follow: true },
   // Lyres beam au sol à l'arrière : faisceaux vers le haut et vers le public.
   { typeId: 'lyre-beam', count: 4, placement: 'sol-arriere', plural: 'Lyres beam', where: 'sol', aim: { pan: 180, tilt: 45 } },
   // Blinders au nez de scène : tournés vers le public (+z), à l'horizontale.
@@ -141,6 +144,7 @@ export function buildKit(level: KitLevel, stage: Stage): { fixtures: Fixture[]; 
         role: type.defaultRole,
         position: { x, y: place.y(stage), z: place.z(stage) },
         aim: { ...batch.aim },
+        ...(batch.follow ? { follow: true as const } : {}),
         mount: place.mount,
         dmx: { universe: 1, address, modeId: dmxMode.id }
       })

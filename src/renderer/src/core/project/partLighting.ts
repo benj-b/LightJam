@@ -159,7 +159,7 @@ export function pastePart(
         start: clip.start + shift
       }))
       for (const c of clipsIn(copies, rangeOf(to, param), shot)) {
-        lane.clips.push({ ...c, id: newId(), params: structuredClone(copiedParams(c)) })
+        lane.clips.push({ ...c, id: newId(), params: structuredClone(copiedParams(c, project)) })
       }
     }
   }

@@ -3,13 +3,13 @@ import { isPyro, type PyroKind } from '../effects/pyro'
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
 import { newId } from '../model/ids'
-import { leadGuitarist, leadSinger } from '../model/memberLook'
 import type {
   Beat,
   BeatGrid,
   Clip,
   Fixture,
   FixtureRole,
+  Id,
   Lane,
   Member,
   MoodId,
@@ -18,17 +18,17 @@ import type {
   Project,
   Section,
   Song,
-  Track,
-  Vec3
+  Track
 } from '../model/types'
 import { barAt, barStartBeat, beatsPerBarAt, feltBeat } from '../time/beatGrid'
-import { aimAt, DOUCHE_AIM_HEIGHT, SEATED_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
+import { musiciansLit } from '../stage/aimMusicians'
 import { allowedCell, allowedClips, type AllowCtx } from './allowed'
 import { sectionEnergyClasses, type EnergyClass } from './energy'
 import { sectionMoods, songInMood } from './moods'
 import { paletteFor, type Palette } from './palette'
 import { pyroClips } from './pyro'
 import { hashString, mixSeeds, seeded } from './random'
+import { sectionSpot, spotLights } from './spots'
 import { chorusRank, signedCell } from './signatures'
 import {
   accentBefore,
@@ -276,15 +276,12 @@ function mergeLane(lane: Lane, sectionStarts: Set<number>): void {
   lane.clips = out
 }
 
-/** Pan / tilt offset (from the rest aim) pointing a fixture at a member, at the given height. */
-function aimSpec(fixture: Fixture, m: Member, height: number): ClipSpec {
-  const target: Vec3 = { x: m.position.x, y: height, z: m.position.z }
-  const a = aimAt(fixture, target)
-  return {
-    effectId: 'position-fixe',
-    params: () => ({ pan: a.pan - fixture.aim.pan, tilt: a.tilt - fixture.aim.tilt })
-  }
-}
+/** A light on a musician, full and white: on a fixed light, only its level and colour show. */
+const spotOn = (m: Member): ClipSpec[] => [
+  level(1),
+  color('peak'),
+  { effectId: 'viser', params: () => ({ membre: m.id }) }
+]
 
 const MONTEE_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'mobile-wash', 'mobile-spot', 'mobile-beam', 'decor'])
 const FLASH_ROLES: ReadonlySet<FixtureRole> = new Set(['contre-jour', 'strobe', 'blinder'])
@@ -356,21 +353,18 @@ export function generateProgram(project: Project): Program {
   const ranks = chorusRank(sections)
   const rig = new Set(project.fixtures.map((f) => f.role))
 
-  const singer = leadSinger(project.members)
-  const guitarist = leadGuitarist(project.members)
   const solo = soloFixtures(project)
   const together = soloGroups(project)
   const free = project.fixtures.filter((f) => !solo.has(f.id))
-  const douche =
-    singer && sections.some((s) => s.kind === 'silence')
-      ? (free.find((f) => f.role === 'mobile-spot') ??
-        free.find((f) => f.role === 'mobile-wash'))
-      : undefined
-  const soloSpots = new Set(
-    guitarist && sections.some((s) => s.kind === 'solo')
-      ? free.filter((f) => f.role === 'mobile-spot').map((f) => f.id)
-      : []
-  )
+  /** The lights put on a musician, section by section. */
+  const lighting = musiciansLit(project)
+  const spots = new Map<Id, { on: Member; lights: Set<Id> }>()
+  for (const s of sections) {
+    const on = sectionSpot(s, project.members)
+    const lights = on ? spotLights(s, on, free, lighting) : []
+    if (on && lights.length > 0) spots.set(s.id, { on, lights: new Set(lights.map((f) => f.id)) })
+  }
+  const spotted = new Set([...spots.values()].flatMap(({ lights }) => [...lights]))
 
   // Tracks in rig order: groups, then fixtures outside any group, or needing their own aim.
   const byId = new Map(project.fixtures.map((f) => [f.id, f]))
@@ -394,7 +388,7 @@ export function generateProgram(project: Project): Program {
   }
   for (const f of free) {
     const orphan = !grouped.has(f.id)
-    if (!orphan && f.id !== douche?.id && !soloSpots.has(f.id)) continue
+    if (!orphan && !spotted.has(f.id)) continue
     plans.push({
       track: { id: newId(), target: { kind: 'fixture', id: f.id }, lanes: makeLanes([f]), expanded: false },
       role: f.role,
@@ -411,12 +405,17 @@ export function generateProgram(project: Project): Program {
   for (const section of sections) {
     const rng = seeded(sectionSeed(song.programSeed, section.id))
     const { song: own, palette } = seen(section)
+    const spot = spots.get(section.id)
     const whole = (k = 0, n = 1): SpecCtx => ({ palette, style, phrase: k, phrases: n })
     const substitute = (spec: ClipSpec, freeLevel = 0.5): ClipSpec | null =>
       section.free ? freeSubstitute(spec, freeLevel) : spec
 
     if (section.kind === 'autre') {
       for (const plan of plans) {
+        if (plan.fixture && spot?.lights.has(plan.fixture.id)) {
+          for (const spec of spotOn(spot.on)) place(plan, spec, section.start, section.end, whole())
+          continue
+        }
         if (!plan.regular) continue
         const cell = RULES[plan.role][classes[section.id]]
         for (const original of allowedClips(cell.clips, allowCtx(plan, section))) {
@@ -429,30 +428,25 @@ export function generateProgram(project: Project): Program {
 
     if (section.kind === 'silence') {
       for (const plan of plans) {
-        if (douche && singer && plan.fixture?.id === douche.id) {
-          for (const spec of [level(1), color('peak'), aimSpec(douche, singer, singer.instrument === 'batterie' ? SEATED_AIM_HEIGHT : DOUCHE_AIM_HEIGHT)]) {
-            place(plan, spec, section.start, section.end, whole())
-          }
+        if (spot && plan.fixture && spot.lights.has(plan.fixture.id)) {
+          for (const spec of spotOn(spot.on)) place(plan, spec, section.start, section.end, whole())
         } else if (plan.regular) place(plan, level(0), section.start, section.end, whole())
       }
       continue
     }
 
     const phrases = section.free ? [[section.start, section.end] as [Beat, Beat]] : sectionPhrases(grid, section, phraseBars(section.kind, style))
-    const aimSolo = section.kind === 'solo' && guitarist !== undefined && soloSpots.size > 0
     for (const plan of plans) {
-      if (aimSolo && guitarist && plan.fixture && soloSpots.has(plan.fixture.id)) {
-        place(plan, aimSpec(plan.fixture, guitarist, SOLO_AIM_HEIGHT), section.start, section.end, whole())
+      const { fixture } = plan
+      if (fixture && spot?.lights.has(fixture.id)) {
+        for (const spec of spotOn(spot.on)) place(plan, spec, section.start, section.end, whole())
+        continue
       }
       if (!plan.regular) continue
       let cell: KindCell = allowedCell(KIND_RULES[section.kind][plan.role](style), allowCtx(plan, section))
       if (!section.free) {
         const { kind } = section
         cell = signedCell(cell, { ...allowCtx(plan, section), song: own, rig, kind, rank: ranks.get(section.id) })
-      }
-      if (aimSolo && plan.role === 'mobile-spot') {
-        const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'
-        cell = { section: cell.section.filter(keep), motifs: cell.motifs.map((m) => m.filter(keep)) }
       }
       for (const original of cell.section) {
         const spec = substitute(original)

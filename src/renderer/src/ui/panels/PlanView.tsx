@@ -232,11 +232,11 @@ export function PlanView(): React.JSX.Element {
           title={
             selectedFixtures.length < 2
               ? keys(CHOOSE_TWO)
-              : undefined
+              : 'Un groupe reçoit le même éclairage automatique'
           }
           onClick={groupSelection}
         >
-          Grouper la sélection
+          Grouper
         </button>
         <span className="pn-hint">
           {keys('Clic droit : programmer · Maj+clic ou un rectangle : en choisir plusieurs')}

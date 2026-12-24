@@ -256,6 +256,7 @@ describe('generateSection', () => {
   it('adds the own track a silence needs (the douche) when the program lacks it', () => {
     const p = project([['refrain', 4], ['couplet', 4], ['refrain', 4]])
     p.program = generateProgram(p)
+    p.program.tracks = p.program.tracks.filter((t) => t.target.kind === 'group')
     const tracks = p.program.tracks.length
     p.song!.sections[1].kind = 'silence'
     p.program = generateSection(p, 's1')

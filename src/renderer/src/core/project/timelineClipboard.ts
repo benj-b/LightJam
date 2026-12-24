@@ -12,6 +12,7 @@ import type {
   Track
 } from '../model/types'
 import { AUTO_SALVO } from '../autoprog/pyro'
+import { sectionSpot } from '../autoprog/spots'
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
 
@@ -186,8 +187,19 @@ function findAlike(
   }
 }
 
-/** The params of a copy: a copied generated salvo is hand-placed, so it loses the autoprog marker. */
-export function copiedParams(clip: Clip): Clip['params'] {
+/**
+ * The params of a copy of `clip` placed in `project`. A copied generated salvo is hand-placed, so it
+ * loses the autoprog marker. A spot on a musician of another band goes to whoever the spots are on
+ * where it lands.
+ */
+export function copiedParams(clip: Clip, { members, song }: Project): Clip['params'] {
+  const { membre } = clip.params
+  if (clip.effectId === 'viser' && membre && !members.some((m) => m.id === membre)) {
+    const { start } = clip
+    const section = song?.sections.find((s) => start >= s.start - EPS && start < s.end - EPS)
+    const on = section && sectionSpot(section, members)
+    return { ...clip.params, membre: on?.id ?? '' }
+  }
   if (!(AUTO_SALVO in clip.params)) return clip.params
   const params = { ...clip.params }
   delete params[AUTO_SALVO]

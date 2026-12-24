@@ -24,7 +24,18 @@ export interface Member { id: Id; name: string; instrument: Instrument; position
 export type FixtureTypeId = 'par-led' | 'wash-led' | 'lyre-wash' | 'lyre-spot' | 'lyre-beam' | 'strobe' | 'blinder' | 'barre-led' | 'flammes' | 'etincelles' | 'co2' | 'confettis'
 export type FixtureRole = 'face' | 'contre-jour' | 'mobile-wash' | 'mobile-spot' | 'mobile-beam' | 'strobe' | 'blinder' | 'decor' | 'pyro'
 export type Mount = 'sol' | 'pont' | 'perche'
-export interface Fixture { id: Id; typeId: FixtureTypeId; name: string; role: FixtureRole; position: Vec3; aim: PanTilt; mount: Mount; dmx: { universe: number; address: number; modeId: string } }
+export interface Fixture {
+  id: Id
+  typeId: FixtureTypeId
+  name: string
+  role: FixtureRole
+  position: Vec3
+  aim: PanTilt
+  mount: Mount
+  dmx: { universe: number; address: number; modeId: string }
+  /** Aimed at the musicians, the singer first (see core/stage/aimMusicians.ts). */
+  follow?: true
+}
 export interface FixtureGroup { id: Id; name: string; fixtureIds: Id[] }
 export type MoodId = 'energique' | 'sombre' | 'melancolique' | 'joyeux' | 'planant' | 'agressif' | 'romantique'
 export type SectionKind = 'intro' | 'couplet' | 'pre-refrain' | 'refrain' | 'pont' | 'breakdown' | 'solo' | 'silence' | 'outro' | 'autre'
@@ -36,7 +47,7 @@ export interface CameraPose { position: Vec3; target: Vec3 }
 /** The user's shot of a section: fixed on `from`, or gliding from `from` to `to` over the section. */
 export interface SectionShot { from: CameraPose; to?: CameraPose }
 /** `shot`: framed by the user for the video; absent = automatic. `crowd`: chosen by the user; absent = automatic, from the genre and the section (`sectionScenes`). */
-export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB; mood?: MoodId }   // color : dans la timeline, absent = celle de la liste ; mood : absent = répartie entre celles du morceau
+export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB; mood?: MoodId; spot?: Id | 'personne' }   // spot : le musicien que suivent les spots, absent = le chant, ou la guitare sur un solo ; color : dans la timeline, absent = celle de la liste ; mood : absent = répartie entre celles du morceau
 export interface MeterChange { atBeat: number; beatsPerBar: number; denominator: 2 | 4 | 8 }   // atBeat entier
 /** `feel` (ratio 0.5 or 2): felt tempo, the grid is unchanged. `tempo`: the section's beats follow the new tempo. */
 export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }
@@ -46,10 +57,10 @@ export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' 
 export type ParamValue = number | RGB | PanTilt
 /** `curve`: how the value goes to the next point. 'end': the lane stops responding, until the next point. */
 export interface Keyframe { id: Id; beat: Beat; value: ParamValue; curve: 'linear' | 'step' | 'ease' | 'end' }
-export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage' | 'tir' | 'descente' | 'vague' | 'scintillement' | 'pair-impair' | 'respiration' | 'arc-en-ciel' | 'chenillard-couleurs' | 'alternance-couleurs' | 'huit' | 'ballyhoo' | 'eventail' | 'vague-tilt'
+export type EffectId = 'niveau' | 'montee' | 'pulsation-temps' | 'flash' | 'chenillard' | 'couleur-fixe' | 'fondu-couleur' | 'strobe-kicks' | 'strobe-continu' | 'position-fixe' | 'cercle' | 'croises' | 'balayage' | 'tir' | 'descente' | 'vague' | 'scintillement' | 'pair-impair' | 'respiration' | 'arc-en-ciel' | 'chenillard-couleurs' | 'alternance-couleurs' | 'huit' | 'ballyhoo' | 'eventail' | 'vague-tilt' | 'viser'
 /** What the user may refuse to the automatic lighting: effects, and kinds of special effects. */
 export type AutoEffectId =
-  | Exclude<EffectId, 'niveau' | 'montee' | 'descente' | 'couleur-fixe' | 'fondu-couleur' | 'position-fixe' | 'strobe-continu' | 'tir'>
+  | Exclude<EffectId, 'niveau' | 'montee' | 'descente' | 'couleur-fixe' | 'fondu-couleur' | 'position-fixe' | 'viser' | 'strobe-continu' | 'tir'>
   | 'flammes' | 'etincelles' | 'co2' | 'confettis'
 export interface Clip { id: Id; effectId: EffectId; start: Beat; length: Beat; params: Record<string, number | string | RGB> }
 export interface Lane { param: ParamId; clips: Clip[]; keyframes: Keyframe[] }

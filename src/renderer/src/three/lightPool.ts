@@ -1,15 +1,16 @@
 import type { FixtureTypeId, RGB, Vec3 } from '@core/model/types'
 
 /**
- * Tie-break between beams of equal level when sharing the real lights: lower first. Wash,
- * spot and beam fixtures light the scene; strobes and blinders mostly flash the audience.
+ * Tie-break between beams of equal level when sharing the real lights: lower first. The spots and
+ * front lights are on the musicians; the washes light the stage, the beams mostly draw in the air;
+ * strobes and blinders flash the audience.
  */
 export const TYPE_PRIORITY: Record<FixtureTypeId, number> = {
-  'lyre-wash': 0,
   'lyre-spot': 0,
-  'lyre-beam': 0,
+  'par-led': 0,
+  'lyre-wash': 1,
   'wash-led': 1,
-  'par-led': 1,
+  'lyre-beam': 2,
   'barre-led': 2,
   strobe: 3,
   blinder: 3,

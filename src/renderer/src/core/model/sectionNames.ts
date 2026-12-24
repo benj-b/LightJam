@@ -36,6 +36,8 @@ export function changeKind(sections: Section[], id: Id, kind: SectionKind): void
   if (!section || section.kind === kind) return
   const old = section.kind
   section.kind = kind
+  // Who played the solo, or sang, says nothing of the new part.
+  delete section.spot
   if (!isGivenName(section.name)) return
   numberKind(sections, kind, (s) => s === section || isAutomaticName(s.name, kind))
   numberKind(sections, old)

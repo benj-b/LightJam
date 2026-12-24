@@ -112,8 +112,9 @@ describe('a light programmed by itself', () => {
   it('the automatic lighting leaves the solo lights alone, and picks another for a silence', () => {
     const { st, washes } = lit('couplet', 'silence', 'refrain')
     const lights = (): Id[] => washes.filter((id) => at(st.getState().project, id, 40) > 0)
-    expect(lights()).toEqual([washes[0]])
-    const track = st.getState().addTrackFor({ kind: 'fixture', id: washes[0] })
+    const [first, ...more] = lights()
+    expect(more).toEqual([])
+    const track = st.getState().addTrackFor({ kind: 'fixture', id: first })
     st.getState().setTrackSolo(track, true)
     st.getState().addClip(track, 'intensity', level('mine', 70, 4, 0.7))
     const mine = (): unknown => st.getState().project.program.tracks.find((t) => t.id === track)
@@ -123,8 +124,8 @@ describe('a light programmed by itself', () => {
     expect(mine()).toEqual(before)
     st.getState().regenerateProgram()
     expect(mine()).toEqual(before)
-    expect(lights()).toContain(washes[1])
-    expect(st.getState().project.program.tracks.filter((t) => t.target.id === washes[0])).toHaveLength(1)
+    expect(lights().filter((id) => id !== first)).toHaveLength(1)
+    expect(st.getState().project.program.tracks.filter((t) => t.target.id === first)).toHaveLength(1)
   })
 
   it('the mode is saved', () => {

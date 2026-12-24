@@ -182,7 +182,7 @@ test('« Faire un groupe de projecteurs », to the letter', async () => {
 
   await dot(/Lyre wash fond 2/).click()
   await dot(/Lyre wash fond 4/).click({ modifiers: ['Shift'] })
-  await button('Grouper la sélection').click()
+  await page.getByRole('button', { name: 'Grouper', exact: true }).click()
   const name = await page.getByLabel('Nom', { exact: true }).inputValue()
   const lines = page.locator('.tl-track-name')
   const others = await lines.allTextContents()

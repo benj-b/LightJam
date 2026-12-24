@@ -13,6 +13,7 @@ import { constantGrid } from '@core/time/beatGrid'
 import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { lookFromId } from '@core/model/memberLook'
 import { generateProgram } from '@core/autoprog/generate'
+import { aimAtMusicians } from '@core/stage/aimMusicians'
 import { evaluateFixtureState } from '@core/effects/evaluate'
 
 import type { Clip, Id, Instrument, Keyframe, Member, ParamId, SectionKind } from '@core/model/types'
@@ -430,6 +431,7 @@ describe('paste into another project', () => {
         energyPerBeat: Array.from({ length: kinds.length * 32 }, () => 0.6), kicks: [], mode: 'majeur', genre: 'rock',
         mainColor: { r: 1, g: 0.3, b: 0 }, mainColorCustom: false, programSeed: 1, baseBpm: 120
       }
+      aimAtMusicians(p)
       if (lit) p.program = generateProgram(p)
       else p.program = { tracks: [] }
       st.getState().loadFrom(p, null, null)

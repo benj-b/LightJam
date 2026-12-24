@@ -188,9 +188,9 @@ describe('PlanView', () => {
     expect(patch.position!.y).toBe(6)
   })
 
-  it('« Grouper la sélection » needs two fixtures and creates « Groupe n »', () => {
+  it('« Grouper » needs two fixtures and creates « Groupe n »', () => {
     render(<PlanView />)
-    const button = screen.getByRole('button', { name: 'Grouper la sélection' }) as HTMLButtonElement
+    const button = screen.getByRole('button', { name: 'Grouper' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     act(() => uiStore.getState().select([{ kind: 'fixture', id: 'F1' }, { kind: 'fixture', id: 'F2' }]))
     expect(button.disabled).toBe(false)

@@ -383,8 +383,9 @@
 }
 .pn-plan-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 6px;
   flex: none;
   padding: 6px 8px;
   background: var(--pn-panel);
@@ -511,4 +512,8 @@
   width: 16px;
   height: 16px;
   border-width: 1px;
+}
+.pn-plan-toolbar .pn-button {
+  padding-inline: 8px;
+  white-space: nowrap;
 }

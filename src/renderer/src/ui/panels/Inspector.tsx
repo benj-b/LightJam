@@ -32,6 +32,7 @@ import { CROWD_MODES, sectionScenes } from '@core/anim/crowdScenes'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { angleChanged, wrapAngle } from '@core/stage/placement'
+import { autoSpot, NOBODY } from '@core/autoprog/spots'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { PARAM_LABELS, trackFixtureIds } from '../timeline/params'
@@ -46,6 +47,7 @@ import {
   TextField
 } from './fields'
 import { AutoEffects } from './AutoEffects'
+import { FollowBox } from './FollowBox'
 import { GroupLine } from './GroupLine'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, LIGHT_ROLES, MOUNT_LABELS, ROLE_LABELS } from './labels'
@@ -267,6 +269,7 @@ function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element 
       {!isPyro(fixture.typeId) && (
         <>
           <h3 className="pn-heading">Orientation</h3>
+          <FollowBox fixtures={[fixture]} />
           <NumberField
             label="Rotation (°)"
             value={fixture.aim.pan}
@@ -682,7 +685,16 @@ function ClipsInspector({
           )
         }
         const text = typeof value === 'string' ? value : def
-        const en = ENUMS[key]
+        const en =
+          key === 'membre'
+            ? {
+                label: 'Musicien',
+                options: [
+                  ['', 'Le chant'],
+                  ...project.members.map((m) => [m.id, m.name])
+                ] as [string, string][]
+              }
+            : ENUMS[key]
         if (en)
           return (
             <SelectField
@@ -718,7 +730,10 @@ function SectionInspector({
 }): React.JSX.Element {
   const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
   /** What changed since this section was selected and its lights not regenerated. */
-  const [changed, setChanged] = useState<'Type' | 'Ambiance' | null>(null)
+  const [changed, setChanged] = useState<'Type modifié' | 'Ambiance modifiée' | 'Spots modifiés' | null>(
+    null
+  )
+  const auto = autoSpot(section, members)
   const at = Math.max(0, Math.round(section.start))
   const beats = beatsPerBarAt(song.grid, at)
   const meter = song.grid.meters.filter((m) => m.atBeat <= at).pop() ?? song.grid.meters[0]
@@ -749,7 +764,7 @@ function SectionInspector({
         onChange={(kind) => {
           if (kind === section.kind) return
           st().setSectionKind(section.id, kind)
-          setChanged('Type')
+          setChanged('Type modifié')
         }}
       />
       <SelectField<MoodId | 'auto'>
@@ -761,13 +776,31 @@ function SectionInspector({
         ]}
         onChange={(v) => {
           st().setSectionMood(section.id, v === 'auto' ? null : v)
-          setChanged('Ambiance')
+          setChanged('Ambiance modifiée')
         }}
       />
+      {members.length > 0 && (
+        <SelectField
+          label={section.kind === 'solo' ? 'Qui fait le solo ?' : 'Spots sur'}
+          value={
+            section.spot === NOBODY || members.some((m) => m.id === section.spot)
+              ? section.spot!
+              : 'auto'
+          }
+          options={[
+            ['auto', `Automatique (${auto?.name ?? 'personne'})`],
+            ...members.map((m): [string, string] => [m.id, m.name]),
+            [NOBODY, 'Personne']
+          ]}
+          onChange={(v) => {
+            st().setSectionSpot(section.id, v === 'auto' ? null : v)
+            setChanged('Spots modifiés')
+          }}
+        />
+      )}
       {changed && (
         <p className="pn-hint">
-          {changed} modifié{changed === 'Ambiance' && 'e'} : régénérer l&apos;éclairage de cette
-          section ?
+          {changed} : régénérer l&apos;éclairage de cette section ?
         </p>
       )}
       <button
