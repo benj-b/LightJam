@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { moveAt } from '@core/stage/moves'
 import { generateProgram, sectionPhrases } from '@core/autoprog/generate'
 import { sectionEnergyClasses } from '@core/autoprog/energy'
 import { aimAt, SOLO_AIM_HEIGHT, DOUCHE_AIM_HEIGHT } from '@core/autoprog/aim'
@@ -334,10 +335,12 @@ describe('generateProgram — typed sections', () => {
 
   it('solo: every spot moving head points at the guitarist, within 2°', () => {
     const p = withProgram(typedProject(typedSong([['couplet', 4], ['solo', 8]], 'metal')))
-    const target = { x: GUITARIST.position.x, y: SOLO_AIM_HEIGHT, z: GUITARIST.position.z }
     const spots = p.fixtures.filter((f) => f.role === 'mobile-spot')
     expect(spots.length).toBeGreaterThan(0)
     for (const beat of [17, 30, 45]) {
+      // Wherever the solo takes them.
+      const { x, z } = moveAt(p, GUITARIST.id, beat) ?? GUITARIST.position
+      const target = { x, y: SOLO_AIM_HEIGHT, z }
       for (const f of spots) {
         const s = evaluateFixtureState(p, f.id, beat)
         expect(s.intensity).toBeGreaterThan(0)
@@ -352,7 +355,9 @@ describe('generateProgram — typed sections', () => {
   it('solo: a bassist whose second instrument is a guitar is the soloist', () => {
     const bass = { ...member('Basse2', 'basse', { x: 2, y: 0, z: -2.5 }), second: { instrument: 'guitare' as const, side: 'gauche' as const } }
     const p = withProgram(typedProject(typedSong([['couplet', 4], ['solo', 8]], 'metal'), { members: [SINGER, bass] }))
-    const target = { x: 2, y: SOLO_AIM_HEIGHT, z: -2.5 }
+    const { x, z } = moveAt(p, bass.id, 30)!
+    expect(z).toBeGreaterThan(-2.5)
+    const target = { x, y: SOLO_AIM_HEIGHT, z }
     for (const f of p.fixtures.filter((x) => x.role === 'mobile-spot')) {
       const s = evaluateFixtureState(p, f.id, 30)
       expect(s.intensity).toBeGreaterThan(0)

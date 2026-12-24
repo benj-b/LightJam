@@ -3,6 +3,7 @@ import { useStore } from 'zustand'
 import type { Fixture, Id, Member, RGB, Stage } from '@core/model/types'
 import {
   clampTransitionSec,
+  LEAVE_SEC,
   newSetlistSong,
   type Setlist,
   type SetlistSong,
@@ -25,6 +26,9 @@ export type SongInfo =
 
 export interface SetlistState {
   songs: SetlistSong[]
+  /** The musicians walk on before the first song, and off after the last one. */
+  entrance: boolean
+  exit: boolean
   filePath: string | null
   dirty: boolean
   /** Counts the edits: what is written is compared by it. */
@@ -36,6 +40,7 @@ export interface SetlistState {
   remove(id: Id): void
   move(id: Id, to: number): void
   setTransition(id: Id, patch: Partial<Transition>): void
+  setWalkOn(patch: Partial<Pick<Setlist, 'entrance' | 'exit'>>): void
   relocate(id: Id, path: string): void
   /** Not an edit. Ignored when the song has gone or points elsewhere since. */
   setInfo(id: Id, path: string, info: SongInfo, title?: string): void
@@ -55,6 +60,8 @@ export function createSetlistStore(): SetlistStore {
       get().songs.map((s) => (s.id === id ? change(s) : s))
     return {
       songs: [],
+      entrance: true,
+      exit: true,
       filePath: null,
       dirty: false,
       edits: 0,
@@ -77,10 +84,14 @@ export function createSetlistStore(): SetlistStore {
       setTransition: (id, change) =>
         edit(
           patch(id, (s) => {
-            const t = { ...s.transition, ...change }
-            return { ...s, transition: { ...t, sec: clampTransitionSec(t.sec) } }
+            const { leave, ...t } = { ...s.transition, ...change }
+            // Time to go off and come back, when it is first asked for.
+            const sec = leave && !s.transition.leave ? Math.max(t.sec, LEAVE_SEC) : t.sec
+            const transition = { ...t, sec: clampTransitionSec(sec) }
+            return { ...s, transition: leave ? { ...transition, leave } : transition }
           })
         ),
+      setWalkOn: (change) => set((s) => ({ ...change, dirty: true, edits: s.edits + 1 })),
       relocate: (id, path) => edit(patch(id, (s) => ({ ...s, path }))),
       setInfo: (id, path, info, title) => {
         if (!get().songs.some((s) => s.id === id && s.path === path)) return
@@ -88,8 +99,10 @@ export function createSetlistStore(): SetlistStore {
         if (title && get().songs.some((s) => s.id === id && s.title !== title))
           set({ songs: patch(id, (s) => ({ ...s, title })) })
       },
-      load: ({ songs }, filePath) => set({ songs, filePath, dirty: false, infos: {} }),
-      reset: () => set({ songs: [], filePath: null, dirty: false, infos: {} }),
+      load: ({ songs, entrance, exit }, filePath) =>
+        set({ songs, entrance, exit, filePath, dirty: false, infos: {} }),
+      reset: () =>
+        set({ songs: [], entrance: true, exit: true, filePath: null, dirty: false, infos: {} }),
       markSaved: (filePath, edits) =>
         set((s) => ({ filePath, dirty: s.edits !== edits && s.dirty }))
     }

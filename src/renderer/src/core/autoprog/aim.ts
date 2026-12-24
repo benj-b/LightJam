@@ -7,16 +7,20 @@ export const SEATED_AIM_HEIGHT = 1.15
 /** Height aimed at for a spot on a guitarist: about the guitar body. */
 export const SOLO_AIM_HEIGHT = 1.3
 
-/** Where a light aims at a musician: the face, or the instrument of who only plays it. */
-export function memberTarget({ position, instrument, sings }: Member): Vec3 {
+/**
+ * Where a light aims at a musician: the face, or the instrument of who only plays it. `at`: where
+ * they stand when not at their own place.
+ */
+export function memberTarget({ position, instrument, sings }: Member, at?: Vec3): Vec3 {
   const strings = instrument === 'guitare' || instrument === 'basse'
   const height =
-    instrument === 'batterie'
+    instrument === 'batterie' && !at
       ? SEATED_AIM_HEIGHT
       : strings && !sings
         ? SOLO_AIM_HEIGHT
         : DOUCHE_AIM_HEIGHT
-  return { x: position.x, y: position.y + height, z: position.z }
+  const { x, y, z } = at ?? position
+  return { x, y: y + height, z }
 }
 
 /**

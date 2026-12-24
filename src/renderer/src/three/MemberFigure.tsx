@@ -23,6 +23,7 @@ import {
 import { solveElbow } from '@core/anim/arm'
 import { projectStore } from '../store/projectStore'
 import { walkAt } from '@core/setlist/walk'
+import { moveAt, staysPut } from '@core/stage/moves'
 import { interludeNow, stageInterlude, stageLight } from '../setlist/stageInterlude'
 import { uiStore } from '../store/uiStore'
 import { isAdditive } from '../ui/platform'
@@ -155,6 +156,8 @@ interface Scratch {
   bandLean: BandLean
   lean: Lean
   playIn: PlayingInput | null
+  /** The member, where they are in this part of the song. */
+  there: Pick<Member, 'position' | 'rotationY'>
   play: PlayingPose
   shoulderL: V3
   shoulderR: V3
@@ -183,6 +186,7 @@ function newScratch(): Scratch {
     bandLean: { pitch: 0, bend: 0, lift: 1 },
     lean: { hip: 0, cs: 1, ss: 0, cb: 1, sb: 0 },
     playIn: null,
+    there: { position: { x: 0, y: 0, z: 0 }, rotationY: 0 },
     play: newPlayingPose(),
     shoulderL: [0, 0, 0],
     shoulderR: [0, 0, 0],
@@ -325,28 +329,44 @@ function MemberFigureImpl({
     f.playIn.ctx = ctx
     f.playIn.stage = stage
     f.playIn.seed = seed
+    // Elsewhere on the stage in this part of the song, or on the way: they play from there.
+    const move = moveAt(projectStore.getState().project, member.id, beat)
+    f.playIn.away = move?.away
+    if (move) {
+      f.playIn.member = Object.assign(f.there, member, { position: move, rotationY: move.yaw })
+    }
     const { idle } = stageLight()
     const play = relaxHands(playingPose(f.playIn, f.play), idle)
     const played = play.instrument
     const way = stageInterlude()?.walks.get(member.id)
     const walk = way && interludeNow() < way.until ? walkAt(way, interludeNow()) : null
-    const upright = play.atSecond >= 0.5 || walk !== null
+    const upright = play.atSecond >= 0.5 || walk !== null || move !== null
     if (drummer && upright !== standing) setStanding(upright)
     // Turn of the body in the member's frame, and swing of its legs.
     let yaw = 0
     let leg = 0
-    if (way && walk) {
-      const dx = walk.x - member.position.x
-      const dz = walk.z - member.position.z
+    const gone = walk ?? move
+    if (gone) {
+      // The small moves around that place, in the room.
+      let dx = gone.x - member.position.x
+      let dz = gone.z - member.position.z
+      if (!walk) {
+        dx += play.offset.x * Math.cos(gone.yaw) + play.offset.z * Math.sin(gone.yaw)
+        dz += play.offset.z * Math.cos(gone.yaw) - play.offset.x * Math.sin(gone.yaw)
+      }
       const c = Math.cos(member.rotationY)
       const s = Math.sin(member.rotationY)
       play.offset.x = dx * c - dz * s
       play.offset.z = dx * s + dz * c
-      yaw = walk.yaw - member.rotationY
-      leg = walk.leg
-      play.micInHand = way.mic
-      walkingHands(play, walk.moving, leg)
+      yaw = gone.yaw - member.rotationY
+      leg = gone.leg
+      if (way && walk) play.micInHand = way.mic
+      // Away from drums or a keyboard, the hands have nothing to play.
+      walkingHands(play, move && staysPut(played) ? 1 : gone.moving, leg)
     }
+    const hidden = walk
+      ? way?.enters === true && interludeNow() <= way.from
+      : way?.leaves === true || move?.hidden === true
 
     // Dance on top (unchanged poses), for the instrument played now.
     const { input, dance: pose } = f
@@ -357,6 +377,7 @@ function MemberFigureImpl({
     input.seed = seed
     input.sec = ctx.sec
     musicianPose(input, pose)
+    if (move) pose.lift *= 1 - move.moving
     // Headbang, on top of the usual nod.
     const band = bandLean(ctx, played, mic !== null, pose.headBob, f.bandLean)
     if (idle > 0) {
@@ -373,11 +394,12 @@ function MemberFigureImpl({
     // The hips come down as the legs part, so that the feet stay on the floor.
     const liftY =
       pose.lift * lift * Math.min(LIFT_SCALE[played] ?? 1, mic ? SINGER_LIFT : 1) +
-      (walk ? walk.y - member.position.y - hip * (1 - Math.cos(leg)) : 0)
+      (gone ? gone.y - member.position.y - hip * (1 - Math.cos(leg)) : 0)
     const body = bodyRef.current
     const upper = upperRef.current
     const head = headRef.current
     if (body) {
+      body.visible = !hidden
       body.position.set(play.offset.x, liftY, play.offset.z)
       body.rotation.y = yaw
     }
@@ -389,7 +411,7 @@ function MemberFigureImpl({
 
     // Arms, in the body group's frame.
     const lean = setLean(f.lean, hip, pose.sway, bend)
-    const onStand = !walk && (played === 'batterie' || played === 'clavier')
+    const onStand = !gone && (played === 'batterie' || played === 'clavier')
     f.turn.setFromAxisAngle(UP, yaw)
     leaned(f.shoulderL, shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, lean)
     leaned(f.shoulderR, -shape.shoulderHalf, shoulderY - SHOULDER_DROP, 0, lean)
@@ -437,6 +459,7 @@ function MemberFigureImpl({
     // Singer: the mic on its stand, or in the left hand, its grille toward the mouth.
     const micBody = micRef.current
     if (micBody && singerMic) {
+      micBody.visible = !hidden
       if (play.micInHand) {
         const m = singerMic.mouth
         leaned(f.mouth, m[0], m[1], m[2], lean)
@@ -459,6 +482,8 @@ function MemberFigureImpl({
     // Guitars: strapped, or on the second instrument's stand, or carried between the two.
     const g1 = mainGuitar.current
     const g2 = secondGuitar.current
+    if (g1) g1.visible = !hidden
+    if (g2) g2.visible = !hidden
     if (g1 || g2) {
       leaned(f.dir, STRAP[0], STRAP[1], STRAP[2], lean)
       f.strapPos.set(f.dir[0], f.dir[1], f.dir[2]).applyQuaternion(f.turn)

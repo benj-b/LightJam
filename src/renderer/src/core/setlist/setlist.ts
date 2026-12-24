@@ -10,6 +10,8 @@ export interface Transition {
   kind: TransitionKind
   /** From the end of a song's sound to the start of the next one. */
   sec: number
+  /** The musicians go off the stage, and come back for the next song. */
+  leave?: boolean
 }
 
 export interface SetlistSong {
@@ -23,9 +25,15 @@ export interface SetlistSong {
 
 export interface Setlist {
   songs: SetlistSong[]
+  /** The musicians walk onto the stage before the first song. */
+  entrance: boolean
+  /** They walk off it after the last one. */
+  exit: boolean
 }
 
 export const TRANSITION_SEC = { min: 1, max: 60, default: 4 } as const
+/** Time given to a transition when the musicians are to leave the stage during it. */
+export const LEAVE_SEC = 12
 
 const FORMAT = 'lightjam-setlist'
 const VERSION = 1
@@ -51,8 +59,8 @@ export function clampTransitionSec(sec: number): number {
   return Math.min(TRANSITION_SEC.max, Math.max(TRANSITION_SEC.min, sec))
 }
 
-export function serializeSetlist({ songs }: Setlist): string {
-  return JSON.stringify({ format: FORMAT, version: VERSION, songs }, null, 2)
+export function serializeSetlist({ songs, entrance, exit }: Setlist): string {
+  return JSON.stringify({ format: FORMAT, version: VERSION, entrance, exit, songs }, null, 2)
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -81,11 +89,13 @@ export function parseSetlist(text: string): Setlist {
     if (typeof s.id === 'string' && s.id && !ids.has(s.id)) song.id = s.id
     ids.add(song.id)
     if (typeof s.title === 'string' && s.title) song.title = s.title
-    const { kind, sec } = isRecord(s.transition) ? s.transition : {}
+    const { kind, sec, leave } = isRecord(s.transition) ? s.transition : {}
     song.transition.kind = TRANSITION_KINDS.find((k) => k === kind) ?? 'noir'
     if (typeof sec === 'number' && Number.isFinite(sec))
       song.transition.sec = clampTransitionSec(sec)
+    if (leave === true) song.transition.leave = true
     songs.push(song)
   }
-  return { songs }
+  // Not said in the lists of LightJam up to 1.1: as in a new one.
+  return { songs, entrance: raw.entrance !== false, exit: raw.exit !== false }
 }

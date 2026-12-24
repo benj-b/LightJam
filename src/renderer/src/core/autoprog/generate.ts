@@ -29,6 +29,7 @@ import { pyroClips } from './pyro'
 import { hashString, mixSeeds, seeded } from './random'
 import { spotClips, spotLook } from './spotLook'
 import { sectionSpot, spotLights } from './spots'
+import { placeIn } from '../stage/moves'
 import { chorusRank, signedCell } from './signatures'
 import {
   accentBefore,
@@ -354,7 +355,8 @@ export function generateProgram(project: Project): Program {
   const spots = new Map<Id, { clips: ClipSpec[]; lights: Set<Id> }>()
   for (const s of sections) {
     const on = sectionSpot(s, project.members)
-    const lights = on ? spotLights(s, on, free, lighting) : []
+    const away = on !== undefined && placeIn(project, s, on) !== 'place'
+    const lights = on ? spotLights(s, on, free, lighting, away) : []
     if (!on || lights.length === 0) continue
     const clips = spotClips(on, spotLook(song, s), s.free)
     spots.set(s.id, { clips, lights: new Set(lights.map((f) => f.id)) })

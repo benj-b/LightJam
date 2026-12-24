@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { OUT_SEC } from '@core/setlist/interlude'
 import { renderConcert } from '../../export/renderConcert'
-import { setlistStore, useSetlistStore } from '../../store/setlistStore'
+import { useSetlistStore } from '../../store/setlistStore'
 import { setlistWaits, useUiStore } from '../../store/uiStore'
 import { fileLabel } from '../windowTitle'
 import { concertSeconds } from './concertSeconds'
@@ -12,7 +12,7 @@ import './render.css'
 
 /** In place of the stage: the whole concert as one video. */
 export function ConcertExport({ onClose }: { onClose(): void }): React.JSX.Element {
-  const { songs, infos, filePath } = useSetlistStore((s) => s)
+  const { songs, entrance, exit, infos, filePath } = useSetlistStore((s) => s)
   const settings = useUiStore((s) => s.exportSettings)
   const waits = useUiStore(setlistWaits)
   const box = useRef<HTMLDivElement>(null)
@@ -22,7 +22,7 @@ export function ConcertExport({ onClose }: { onClose(): void }): React.JSX.Eleme
   const video = useVideoExport(host, canvas)
   const { width, height } = videoSize(settings.format, settings.resolution)
   const preview = usePreviewSize(box, width, height)
-  const seconds = concertSeconds(songs, infos)
+  const seconds = concertSeconds(songs, infos, entrance, exit)
   const name = filePath ? fileLabel(filePath).replace(/\.setlist$/i, '') : 'Concert'
 
   return (
@@ -36,9 +36,7 @@ export function ConcertExport({ onClose }: { onClose(): void }): React.JSX.Eleme
             seconds={seconds > 0 ? seconds + OUT_SEC : 0}
             disabled={seconds === 0 || waits !== null}
             onStart={() =>
-              void video.start(name, (job) =>
-                renderConcert({ ...job, songs: setlistStore.getState().songs })
-              )
+              void video.start(name, (job) => renderConcert({ ...job, songs, entrance, exit }))
             }
           />
           <button type="button" className="pn-button" disabled={video.busy} onClick={onClose}>

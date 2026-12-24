@@ -13,6 +13,7 @@ import type {
   Project,
   SectionKind
 } from '@core/model/types'
+import { moveAt } from '@core/stage/moves'
 import { migrate } from '@core/project/fileFormat'
 import { copiedParams } from '@core/project/timelineClipboard'
 import { constantGrid } from '@core/time/beatGrid'
@@ -77,7 +78,10 @@ const now = (st: ProjectStore): Project => st.getState().project
 function on(st: ProjectStore, name: string, kind: SectionKind, role: FixtureRole): Fixture[] {
   const p = now(st)
   const beat = p.song!.sections.find((s) => s.id === kind)!.start + 12
-  const to = memberTarget(p.members.find((m) => m.id === name)!)
+  const to = memberTarget(
+    p.members.find((m) => m.id === name)!,
+    moveAt(p, name, beat) ?? undefined
+  )
   return p.fixtures.filter((f) => {
     if (f.role !== role) return false
     const s = evaluateFixtureState(p, f.id, beat)
@@ -138,6 +142,11 @@ describe('spots on the musicians', () => {
 
   it('without a spot nor a front light on them, a moving wash does it', () => {
     const st = lit('intermediaire')
+    // By themselves they stay in the light of the front; sent forward, two washes follow.
+    expect(on(st, 'Guitare', 'solo', 'face')).toHaveLength(1)
+    st.getState().setSectionMove('solo', 'Guitare', 'devant')
+    st.getState().regenerateSection('solo')
+    expect(on(st, 'Guitare', 'solo', 'mobile-wash')).toHaveLength(2)
     st.getState().setSectionSpot('solo', 'Batterie')
     st.getState().regenerateSection('solo')
     expect(on(st, 'Batterie', 'solo', 'mobile-wash')).toHaveLength(1)

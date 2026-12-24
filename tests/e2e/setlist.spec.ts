@@ -205,6 +205,10 @@ test('lit transitions: the stage stays lit, the musicians walk, the open project
   await expect(rows().nth(1)).not.toContainText('de place')
   await shot('transitions')
   await button('Lancer').click()
+  // They walk on from the sides first.
+  await expect(button('Pause')).toBeDisabled()
+  await page.waitForTimeout(2000)
+  await shot('entree')
   for (const [i, kind] of ['tamisee', 'couleur', 'public'].entries()) {
     await expect(button('Pause')).toBeEnabled({ timeout: 15_000 })
     await page.waitForTimeout(500)
@@ -227,6 +231,12 @@ test('the whole concert becomes one video, and the open project comes back', asy
   await rows().nth(2).getByRole('button', { name: 'Retirer Trois' }).click()
   await rows().first().getByLabel('Durée (secondes)').fill('4')
   await rows().first().getByLabel('Durée (secondes)').press('Enter')
+  // With the band walking on and off: 6.2 and 6 s more.
+  const total = page.locator('.setlist-total')
+  await expect(total).toContainText('0:32')
+  for (const box of ['Les musiciens entrent en scène au début', 'Les musiciens sortent de scène à la fin'])
+    await page.getByLabel(box).uncheck()
+  await expect(total).toContainText('0:20')
   const video = path.join(dir, 'Concert.mp4')
   await answerSave(video)
   await button('Exporter le concert…').click()

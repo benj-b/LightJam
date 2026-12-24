@@ -1,5 +1,5 @@
 import { zipSync, unzipSync, strToU8, strFromU8, type Zippable } from 'fflate'
-import type { GenreId, MoodId, Project, Quality, RGB, TabId, SectionShot } from '../model/types'
+import type { GenreId, MoodId, Project, Quality, RGB, SectionPlace, TabId, SectionShot } from '../model/types'
 import { sanitizeShot } from '../camera/pose'
 import { newId } from '../model/ids'
 import type { AudioTrim } from '../analysis/trim'
@@ -179,6 +179,19 @@ function shotOf(raw: unknown): { shot?: SectionShot } {
   return shot ? { shot } : {}
 }
 
+/** Where the musicians go in a section; an unknown place = automatic. */
+function readMoves(raw: unknown): { moves?: Record<string, SectionPlace> } {
+  if (!isRecord(raw)) return {}
+  const moves: Record<string, SectionPlace> = {}
+  for (const [id, v] of Object.entries(raw)) {
+    if (id === '__proto__') continue
+    if (v === 'place' || v === 'devant' || v === 'dehors') moves[id] = v
+    else if (isRecord(v) && Number.isFinite(v.x) && Number.isFinite(v.z))
+      moves[id] = { x: Number(v.x), z: Number(v.z) }
+  }
+  return Object.keys(moves).length > 0 ? { moves } : {}
+}
+
 function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown> | null {
   if (raw === undefined || raw === null) return null
   if (!isRecord(raw) || !isRecord(raw.grid) || !Array.isArray(raw.grid.beatTimes)) return corrupt()
@@ -196,7 +209,7 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
     { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
-  ]).map(({ crowd, shot, color, mood, spot, spotColor, spotEffect, ...sec }) => ({
+  ]).map(({ crowd, shot, color, mood, spot, spotColor, spotEffect, moves, ...sec }) => ({
     ...sec,
     kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : ''),
     // Absent = automatic; an unknown choice falls back to it.
@@ -206,6 +219,7 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
     ...(typeof spot === 'string' && spot ? { spot } : {}),
     ...(isSpotColorId(spotColor) || isRgb(spotColor) ? { spotColor } : {}),
     ...(isSpotEffect(spotEffect) ? { spotEffect } : {}),
+    ...readMoves(moves),
     ...shotOf(shot)
   }))
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE

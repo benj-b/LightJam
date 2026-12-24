@@ -50,7 +50,9 @@ export interface CameraPose { position: Vec3; target: Vec3 }
 /** The user's shot of a section: fixed on `from`, or gliding from `from` to `to` over the section. */
 export interface SectionShot { from: CameraPose; to?: CameraPose }
 /** `shot`: framed by the user for the video; absent = automatic. `crowd`: chosen by the user; absent = automatic, from the genre and the section (`sectionScenes`). */
-export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB; mood?: MoodId; spot?: Id | 'personne'; spotColor?: SpotColor; spotEffect?: SpotEffect }   // spot : le musicien que suivent les spots, absent = le chant, ou la guitare sur un solo ; spotColor, spotEffect : leur lumière, absent = automatique ; color : dans la timeline, absent = celle de la liste ; mood : absent = répartie entre celles du morceau
+/** Where a musician goes in a section: their own place, the front of the stage, out of it, or a point of it. */
+export type SectionPlace = 'place' | 'devant' | 'dehors' | { x: number; z: number }
+export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB; mood?: MoodId; spot?: Id | 'personne'; spotColor?: SpotColor; spotEffect?: SpotEffect; moves?: Record<Id, SectionPlace> }   // moves : où va chaque musicien dans cette section, absent = automatique (voir stage/moves.ts) ; spot : le musicien que suivent les spots, absent = le chant, ou la guitare sur un solo ; spotColor, spotEffect : leur lumière, absent = automatique ; color : dans la timeline, absent = celle de la liste ; mood : absent = répartie entre celles du morceau
 export interface MeterChange { atBeat: number; beatsPerBar: number; denominator: 2 | 4 | 8 }   // atBeat entier
 /** `feel` (ratio 0.5 or 2): felt tempo, the grid is unchanged. `tempo`: the section's beats follow the new tempo. */
 export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }

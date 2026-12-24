@@ -10,6 +10,15 @@ export const DIP_SEC = 0.4
 const IN_SEC = 0.25
 /** The musicians are in their new place this long before the first beat. */
 export const ARRIVE_SEC = 0.3
+/** Light on the empty stage, the band walks on, then the first song starts. */
+export const OPENING_SEC = 7
+/** After the last song: the band walks off, then the light goes. */
+export const CLOSING_SEC = 6
+/** The band goes off between two songs: the least it needs to come back. */
+export const COME_BACK_SEC = 3.5
+
+/** When the band has left the stage, `sec` seconds before the next song. */
+export const goneBy = (sec: number): number => Math.max(OUT_SEC, (sec - ARRIVE_SEC) / 2)
 
 /** What happens on stage between two songs. Times are in seconds since the first one ended. */
 export interface Interlude {

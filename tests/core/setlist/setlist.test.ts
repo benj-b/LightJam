@@ -11,12 +11,18 @@ describe('a .setlist file', () => {
     const a = { ...newSetlistSong('C:\\Shows\\A.show'), title: 'Été' }
     a.transition.sec = 8
     const songs = [a, newSetlistSong('C:\\Shows\\B.show'), newSetlistSong('C:\\Shows\\A.show')]
-    expect(parseSetlist(serializeSetlist({ songs }))).toEqual({ songs })
+    expect(parseSetlist(serializeSetlist({ songs, entrance: false, exit: true }))).toEqual({
+      songs, entrance: false, exit: true
+    })
     for (const kind of TRANSITION_KINDS) {
-      const lit = [{ ...a, transition: { kind, sec: 9 } }]
-      expect(parseSetlist(serializeSetlist({ songs: lit })).songs).toEqual(lit)
+      const lit = [{ ...a, transition: { kind, sec: 9, leave: true } }]
+      expect(parseSetlist(serializeSetlist({ songs: lit, entrance: true, exit: true })).songs).toEqual(lit)
     }
     expect(songs[1]).toMatchObject({ title: 'B', transition: { kind: 'noir', sec: 4 } })
+  })
+
+  it('one made before the musicians walked on and off: they do', () => {
+    expect(parseSetlist(file([]))).toEqual({ songs: [], entrance: true, exit: true })
   })
 
   it('keeps what can be read of a damaged one', () => {

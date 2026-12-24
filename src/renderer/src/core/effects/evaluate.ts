@@ -4,6 +4,7 @@ import type {
 } from '../model/types'
 import { beatsPerBarAt, feltBeat } from '../time/beatGrid'
 import { aimAt, memberTarget } from '../autoprog/aim'
+import { moveAt } from '../stage/moves'
 import { leadSinger } from '../model/memberLook'
 import { EFFECTS, type EffectCtx } from './registry'
 
@@ -73,12 +74,15 @@ function clipValue(
   return def.evaluate(ctx)
 }
 
-/** Pan / tilt of a light put on a musician (the singer when none is chosen); undefined without them. */
-function aimedAt({ members }: Project, { params }: Clip, fixture: Fixture): PanTilt | undefined {
+/** Pan / tilt of a light put on a musician, wherever they go (the singer when none is chosen); undefined without them. */
+function aimedAt(
+  project: Project, { params }: Clip, fixture: Fixture, beat: Beat
+): PanTilt | undefined {
+  const { members } = project
   const m = params.membre
     ? members.find((x) => x.id === params.membre)
     : (leadSinger(members) ?? members[0])
-  return m && aimAt(fixture, memberTarget(m))
+  return m && aimAt(fixture, memberTarget(m, moveAt(project, m.id, beat) ?? undefined))
 }
 
 /** Value of one lane at `beat`: last covering clip wins, else keyframes; undefined when the lane does not respond. */
@@ -89,7 +93,7 @@ function laneValue(
     const c = lane.clips[i]
     if (beat >= c.start && beat < c.start + c.length) {
       if (c.effectId === 'viser') {
-        const at = fixture && aimedAt(project, c, fixture)
+        const at = fixture && aimedAt(project, c, fixture, beat)
         if (at) return at
         continue
       }

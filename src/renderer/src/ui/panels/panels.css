@@ -449,6 +449,29 @@
   stroke-width: 0.03;
   pointer-events: none;
 }
+/* Where the musicians go in a section */
+.pn-moves {
+  width: 100%;
+  display: block;
+  background: #0e0f12;
+  border-radius: 4px;
+  touch-action: none;
+}
+.pn-moves .pn-plan-member[data-away] > rect {
+  fill: #8a5a1f;
+  stroke: var(--pn-accent);
+}
+.pn-moves-home {
+  fill: none;
+  stroke: #6b7385;
+  stroke-width: 0.05;
+  stroke-dasharray: 0.14 0.1;
+}
+.pn-moves-public {
+  fill: var(--pn-text-dim);
+  font-size: 0.5px;
+  letter-spacing: 0.2px;
+}
 .pn-plan-ring {
   fill: none;
   stroke: var(--pn-select);

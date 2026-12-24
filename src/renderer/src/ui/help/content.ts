@@ -437,7 +437,26 @@ export const HELP: HelpSection[] = [
           'Déplace un musicien sur la scène : ses spots le suivent, sans rien régénérer.',
           "Pour le faire à la main : pose l'effet **Spot sur un musicien** sur la rangée **Mouvement** d'une lyre, puis choisis le **Musicien** à droite."
         ],
-        see: ['viser-musiciens', 'type-section', 'silence']
+        see: ['deplacer-musiciens', 'viser-musiciens', 'type-section', 'silence']
+      },
+      {
+        id: 'deplacer-musiciens',
+        title: 'Faire avancer, entrer ou sortir un musicien pendant le morceau',
+        words: 'déplacement bouger marcher avancer bord devant scène coulisses entrée sortie seul intro solo revenir place',
+        intro:
+          'Pendant un solo, le soliste avance tout seul au bord de la scène, puis revient à sa place. Les lyres le suivent.',
+        steps: [
+          'Onglet **Studio** ou **Programmation** : clique sur la section dans la timeline.',
+          "À droite, sous **Déplacements**, choisis pour chaque musicien : **Sa place**, **Devant de la scène** ou **Hors de la scène**.",
+          'Pour un endroit précis, glisse-le sur le petit plan. À côté de la scène, il en sort.'
+        ],
+        points: [
+          "Il part au début de la section et y va en marchant. À la section suivante, il revient à sa place, sauf si tu l'envoies ailleurs.",
+          "Une intro à la guitare seule : mets les autres **Hors de la scène**, et choisis ton guitariste dans **Spots sur**. Il avance, et les autres entrent à la section suivante.",
+          "Sa place dans le reste du morceau ne change pas : celle-là se règle sur la scène.",
+          "Sans lyre accrochée à l'avant, le soliste reste à sa place : les projecteurs fixes ne peuvent pas le suivre. Tu peux quand même l'envoyer devant."
+        ],
+        see: ['spots-musiciens', 'placer', 'setlist-transitions']
       },
       {
         id: 'regenerer',
@@ -983,13 +1002,15 @@ export const HELP: HelpSection[] = [
       {
         id: 'setlist-transitions',
         title: 'Régler ce qui se passe entre deux morceaux',
-        words: 'transition noir pause entre morceaux',
+        words: 'transition noir pause entre morceaux entrée sortie musiciens coulisses début fin',
         steps: [
           'Onglet **Setlist** : sous chaque morceau, choisis **Noir**, **Lumière tamisée**, **Couleur du morceau suivant** ou **Lumière sur le public**.',
           'Règle la **Durée (secondes)**.'
         ],
         points: [
-          "Les musiciens qui changent de place marchent jusqu'à leur nouvelle position, si c'est éclairé et assez long."
+          "Les musiciens qui changent de place marchent jusqu'à leur nouvelle position, si c'est éclairé et assez long.",
+          '**Les musiciens entrent en scène au début** et **Les musiciens sortent de scène à la fin** : décoche si tu préfères commencer ou finir dans le noir.',
+          "**Les musiciens sortent de scène, puis reviennent** : à cocher entre deux morceaux. Choisis une lumière autre que **Noir** pour les voir marcher."
         ]
       },
       {

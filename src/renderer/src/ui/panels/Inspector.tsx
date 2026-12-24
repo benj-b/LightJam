@@ -55,6 +55,7 @@ import { FixturesInspector } from './FixturesInspector'
 import { MoodPicker } from '../MoodPicker'
 import { MirrorButton } from './MirrorButton'
 import { SectionColor } from './SectionColor'
+import { SectionMoves } from './SectionMoves'
 import { SpotLookFields } from './SpotLookFields'
 import { differ, duplicateFixtures } from './shared'
 import { MemberLookFields } from './MemberLookFields'
@@ -731,9 +732,9 @@ function SectionInspector({
 }): React.JSX.Element {
   const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
   /** What changed since this section was selected and its lights not regenerated. */
-  const [changed, setChanged] = useState<'Type modifié' | 'Ambiance modifiée' | 'Spots modifiés' | null>(
-    null
-  )
+  const [changed, setChanged] = useState<
+    'Type modifié' | 'Ambiance modifiée' | 'Spots modifiés' | 'Déplacement modifié' | null
+  >(null)
   const auto = autoSpot(section, members)
   const at = Math.max(0, Math.round(section.start))
   const beats = beatsPerBarAt(song.grid, at)
@@ -823,6 +824,12 @@ function SectionInspector({
       </button>
       <SectionColor section={section} sections={song.sections} />
       <SectionCrowdRow section={section} song={song} />
+      <SectionMoves
+        section={section}
+        song={song}
+        members={members}
+        onLightsChange={() => setChanged('Déplacement modifié')}
+      />
       <SectionPlaysRows section={section} members={members} />
       {!section.free && <SectionTempoRow section={section} song={song} />}
       <h3 className="pn-heading">Métrique</h3>
