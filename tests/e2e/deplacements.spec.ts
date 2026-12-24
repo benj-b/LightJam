@@ -77,7 +77,7 @@ test('a soloist comes forward and goes back; the user sends the others where the
   await fileMenu('Enregistrer sous…')
   await expect(page.locator('.tb-file')).toHaveText('clics.show')
 
-  // The same song with a band, and three parts of 16 beats.
+  // The same song with a band, and three parts of 13 beats, all in view in a small window.
   const files = unzipSync(fs.readFileSync(made))
   const project = JSON.parse(strFromU8(files['project.json']))
   project.members = [
@@ -96,8 +96,8 @@ test('a soloist comes forward and goes back; the user sends the others where the
     id: kind,
     name: kind,
     kind,
-    start: i * 16,
-    end: i * 16 + 16,
+    start: i * 13,
+    end: i * 13 + 13,
     free: false
   }))
   const band = path.join(dir, 'groupe.show')
@@ -112,11 +112,11 @@ test('a soloist comes forward and goes back; the user sends the others where the
 
   // By itself: at their place in the verse, forward in the solo.
   await tab('Studio').click()
-  await seek(12)
+  await seek(10)
   await expect.poll(async () => Math.abs((await away('gui')).y)).toBeLessThan(10)
-  await seek(30)
+  await seek(24)
   await expect.poll(async () => (await away('gui')).y).toBeGreaterThan(20)
-  await seek(47)
+  await seek(32)
   await expect.poll(async () => Math.abs((await away('gui')).y)).toBeLessThan(10)
 
   // The solo: the singer goes off the stage, dragged on the small plan.
@@ -134,7 +134,7 @@ test('a soloist comes forward and goes back; the user sends the others where the
   await page.mouse.move(plan.x + plan.width - 4, y, { steps: 6 })
   await page.mouse.up()
   await expect(moves().getByRole('combobox', { name: 'Tom', exact: true })).toHaveValue('dehors')
-  await seek(30)
+  await seek(24)
   await expect.poll(async () => (await away('voix')).x).toBeGreaterThan(100)
   const shots = process.env.LIGHTJAM_SHOTS
   if (shots) await page.screenshot({ path: `${shots}/deplacements.png` })
