@@ -75,6 +75,15 @@ async function laneOf(
 const switchTo = (page: Page): Promise<unknown> =>
   page.evaluate(() => window.dispatchEvent(new Event('focus')))
 
+/** Copies in a window, and waits until the computer's clipboard has it: it is written after. */
+async function copyIn(page: Page, copy: () => Promise<void>): Promise<void> {
+  const inClipboard = (): Promise<string | null> =>
+    page.evaluate(() => window.api.readTimelineClipboard())
+  const before = await inClipboard()
+  await copy()
+  await expect.poll(async () => (await inClipboard()) !== before).toBe(true)
+}
+
 const BEAT = 24
 
 test('blocks and curve points go from one LightJam window to the other', async () => {
@@ -101,7 +110,7 @@ test('blocks and curve points go from one LightJam window to the other', async (
   await from.locator('.tl-kf-point').first().click({ button: 'right' })
   if (process.env.COPIER_SHOT) await a.screenshot({ path: process.env.COPIER_SHOT })
   await a.getByRole('menuitem', { name: 'Sélectionner toute la courbe' }).click()
-  await a.keyboard.press('ControlOrMeta+c')
+  await copyIn(a, () => a.keyboard.press('ControlOrMeta+c'))
 
   // Window B, another kit. Ctrl+V: on the PAR of this window, at the playhead.
   await switchTo(b)
@@ -117,7 +126,7 @@ test('blocks and curve points go from one LightJam window to the other', async (
   await moves.click({ position: { x: 20, y: 5 } })
   const level = (await laneOf(a, 'PAR LED', 'color')).locator('.tl-clip').first()
   await level.click({ position: { x: 20, y: 5 }, modifiers: ['ControlOrMeta'] })
-  await a.keyboard.press('ControlOrMeta+c')
+  await copyIn(a, () => a.keyboard.press('ControlOrMeta+c'))
   const colors = (await laneOf(b, 'PAR LED', 'color')).locator('.tl-clip')
   const before = await colors.count()
   await switchTo(b)
@@ -136,7 +145,7 @@ test('blocks and curve points go from one LightJam window to the other', async (
   // The lighting of a whole section, from A to B.
   await a.locator('.tl-section').first().click({ button: 'right', position: { x: BEAT * 6, y: 8 } })
   if (process.env.COPIER_SHOT) await a.screenshot({ path: process.env.COPIER_SHOT.replace('.png', '-c.png') })
-  await a.getByRole('menuitem', { name: "Copier l'éclairage" }).click()
+  await copyIn(a, () => a.getByRole('menuitem', { name: "Copier l'éclairage" }).click())
   await switchTo(b)
   const replace = b.getByRole('menuitem', { name: "Remplacer par l'éclairage copié" })
   await expect(async () => {
