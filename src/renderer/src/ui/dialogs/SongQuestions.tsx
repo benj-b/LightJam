@@ -3,9 +3,9 @@ import { sameTrim, type AudioTrim } from '@core/analysis/trim'
 import type { WholeSound } from '../../audio/importSong'
 import type { AudioData } from '../../store/projectStore'
 import type { GenreId, MoodId, RGB } from '@core/model/types'
-import { MOODS } from '@core/analysis/mood'
 import { GENRES, suggestedMainColor } from '@core/autoprog/genres'
 import { readLastGenre, writeLastGenre } from '../lastGenre'
+import { MoodPicker } from '../MoodPicker'
 import { hexToRgb, rgbToHex } from '../panels/format'
 import { TrimEditor } from './TrimEditor'
 
@@ -13,9 +13,10 @@ export interface SongAnswers {
   kind: 'reprise' | 'compo'
   title: string
   artist: string | null
-  mood: MoodId
+  /** The main one first. */
+  moods: MoodId[]
   genre: GenreId
-  /** `null`: the colour proposed for the genre and mood. */
+  /** `null`: the colour proposed for the genre and the main mood. */
   mainColor: RGB | null
   /** One of `tempos`. */
   bpm: number
@@ -52,7 +53,7 @@ export function SongQuestions({
   const [kind, setKind] = useState<'reprise' | 'compo'>('reprise')
   const [title, setTitle] = useState(defaultTitle)
   const [artist, setArtist] = useState('')
-  const [mood, setMood] = useState<MoodId>(suggestedMood)
+  const [moods, setMoods] = useState<MoodId[]>([suggestedMood])
   const [genre, setGenre] = useState<GenreId>(readLastGenre)
   // `null` until the user picks a colour: the field then follows the genre and the mood.
   const [chosen, setChosen] = useState<RGB | null>(null)
@@ -61,7 +62,7 @@ export function SongQuestions({
   const [trim, setTrim] = useState(found)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const mainColor = chosen ?? suggestedMainColor(genre, mood)
+  const mainColor = chosen ?? suggestedMainColor(genre, moods[0])
 
   const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
@@ -74,7 +75,7 @@ export function SongQuestions({
         kind,
         title,
         artist: kind === 'reprise' ? artist : null,
-        mood,
+        moods,
         genre,
         mainColor: chosen,
         bpm,
@@ -135,20 +136,12 @@ export function SongQuestions({
           <p>Tempo : choisis celui que tu tapes du pied.</p>
         </fieldset>
       )}
-      <fieldset>
-        {Object.values(MOODS).map((m) => (
-          <label key={m.id}>
-            <input
-              type="radio"
-              name="mood"
-              checked={mood === m.id}
-              onChange={() => setMood(m.id)}
-            />
-            {m.label}
-            {m.id === suggestedMood && <em> suggérée</em>}
-          </label>
-        ))}
-      </fieldset>
+      <MoodPicker
+        moods={moods}
+        onChange={setMoods}
+        colorOf={(m) => (m === moods[0] ? mainColor : suggestedMainColor(genre, m))}
+        suggested={suggestedMood}
+      />
       <label>
         Genre
         <select value={genre} onChange={(e) => setGenre(e.target.value as GenreId)}>

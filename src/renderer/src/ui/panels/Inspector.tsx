@@ -24,6 +24,7 @@ import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { EFFECTS } from '@core/effects/registry'
 import { isPyro, pyroClipSettings, type PyroKind } from '@core/effects/pyro'
 import { MOODS } from '@core/analysis/mood'
+import { autoMoods, moodColor, songMoods } from '@core/autoprog/moods'
 import { GENRES } from '@core/autoprog/genres'
 import { SECOND_INSTRUMENTS } from '@core/model/memberLook'
 import { playedInstrument } from '@core/anim/playing'
@@ -49,6 +50,7 @@ import { GroupLine } from './GroupLine'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, LIGHT_ROLES, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { FixturesInspector } from './FixturesInspector'
+import { MoodPicker } from '../MoodPicker'
 import { MirrorButton } from './MirrorButton'
 import { SectionColor } from './SectionColor'
 import { differ, duplicateFixtures } from './shared'
@@ -715,8 +717,8 @@ function SectionInspector({
   members: Member[]
 }): React.JSX.Element {
   const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
-  /** « Type de partie » changed since this section was selected and its lights not regenerated. */
-  const [kindChanged, setKindChanged] = useState(false)
+  /** What changed since this section was selected and its lights not regenerated. */
+  const [changed, setChanged] = useState<'Type' | 'Ambiance' | null>(null)
   const at = Math.max(0, Math.round(section.start))
   const beats = beatsPerBarAt(song.grid, at)
   const meter = song.grid.meters.filter((m) => m.atBeat <= at).pop() ?? song.grid.meters[0]
@@ -747,18 +749,33 @@ function SectionInspector({
         onChange={(kind) => {
           if (kind === section.kind) return
           st().setSectionKind(section.id, kind)
-          setKindChanged(true)
+          setChanged('Type')
         }}
       />
-      {kindChanged && (
-        <p className="pn-hint">Type modifié : régénérer l&apos;éclairage de cette section ?</p>
+      <SelectField<MoodId | 'auto'>
+        label="Ambiance"
+        value={section.mood ?? 'auto'}
+        options={[
+          ['auto', `Automatique (${MOODS[autoMoods(song)[section.id]].label})`],
+          ...Object.values(MOODS).map((m) => [m.id, m.label] as [MoodId, string])
+        ]}
+        onChange={(v) => {
+          st().setSectionMood(section.id, v === 'auto' ? null : v)
+          setChanged('Ambiance')
+        }}
+      />
+      {changed && (
+        <p className="pn-hint">
+          {changed} modifié{changed === 'Ambiance' && 'e'} : régénérer l&apos;éclairage de cette
+          section ?
+        </p>
       )}
       <button
         type="button"
         className="pn-button"
         onClick={() => {
           st().regenerateSection(section.id)
-          setKindChanged(false)
+          setChanged(null)
         }}
       >
         Régénérer cette section
@@ -928,14 +945,13 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
         allowEmpty
         onCommit={(artist) => st().updateSong({ artist: artist === '' ? null : artist })}
       />
-      <SelectField<MoodId>
-        label="Ambiance"
-        value={song.mood}
-        options={Object.values(MOODS).map((m) => [m.id, m.label] as [MoodId, string])}
-        onChange={(mood) => st().updateSong({ mood })}
+      <MoodPicker
+        moods={songMoods(song)}
+        onChange={(moods) => st().setMoods(moods)}
+        colorOf={(m) => moodColor(song, m)}
       />
       <p className="pn-hint">
-        L&apos;ambiance choisit les couleurs quand on régénère l&apos;éclairage.
+        L&apos;ambiance choisit les couleurs et les effets quand on régénère l&apos;éclairage.
       </p>
       <SelectField<GenreId>
         label="Genre"

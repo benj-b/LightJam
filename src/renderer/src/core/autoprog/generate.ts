@@ -12,10 +12,12 @@ import type {
   FixtureRole,
   Lane,
   Member,
+  MoodId,
   ParamId,
   Program,
   Project,
   Section,
+  Song,
   Track,
   Vec3
 } from '../model/types'
@@ -23,6 +25,7 @@ import { barAt, barStartBeat, beatsPerBarAt, feltBeat } from '../time/beatGrid'
 import { aimAt, DOUCHE_AIM_HEIGHT, SEATED_AIM_HEIGHT, SOLO_AIM_HEIGHT } from './aim'
 import { allowedCell, allowedClips, type AllowCtx } from './allowed'
 import { sectionEnergyClasses, type EnergyClass } from './energy'
+import { sectionMoods, songInMood } from './moods'
 import { paletteFor, type Palette } from './palette'
 import { pyroClips } from './pyro'
 import { hashString, mixSeeds, seeded } from './random'
@@ -329,14 +332,25 @@ export function generateProgram(project: Project): Program {
   const song = project.song
   if (!song) throw new Error('Aucun morceau chargé')
   const grid = song.grid
-  const palette: Palette = paletteFor(song)
+  const moods = sectionMoods(song)
+  const inMood = new Map<MoodId, { song: Song; palette: Palette }>()
+  /** The song and its colours in the mood of a section. */
+  const seen = ({ id }: Section): { song: Song; palette: Palette } => {
+    const mood = moods[id]
+    let view = inMood.get(mood)
+    if (!view) {
+      const own = songInMood(song, mood)
+      inMood.set(mood, (view = { song: own, palette: paletteFor(own) }))
+    }
+    return view
+  }
   const style: GenreStyle = GENRE_STYLES[song.genre]
   const classes = sectionEnergyClasses(song)
   const sections = song.sections.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start)
 
   const refused: ReadonlySet<string> = new Set(song.autoExcluded)
-  const allowCtx = ({ role, alone }: Plan, { kind }: Section): AllowCtx => ({
-    refused, palette, style, role, alone, chorus: kind === 'refrain'
+  const allowCtx = ({ role, alone }: Plan, section: Section): AllowCtx => ({
+    refused, palette: seen(section).palette, style, role, alone, chorus: section.kind === 'refrain'
   })
 
   const ranks = chorusRank(sections)
@@ -396,6 +410,7 @@ export function generateProgram(project: Project): Program {
   // for every regular track (in rig order), whatever its rule.
   for (const section of sections) {
     const rng = seeded(sectionSeed(song.programSeed, section.id))
+    const { song: own, palette } = seen(section)
     const whole = (k = 0, n = 1): SpecCtx => ({ palette, style, phrase: k, phrases: n })
     const substitute = (spec: ClipSpec, freeLevel = 0.5): ClipSpec | null =>
       section.free ? freeSubstitute(spec, freeLevel) : spec
@@ -433,7 +448,7 @@ export function generateProgram(project: Project): Program {
       let cell: KindCell = allowedCell(KIND_RULES[section.kind][plan.role](style), allowCtx(plan, section))
       if (!section.free) {
         const { kind } = section
-        cell = signedCell(cell, { ...allowCtx(plan, section), song, rig, kind, rank: ranks.get(section.id) })
+        cell = signedCell(cell, { ...allowCtx(plan, section), song: own, rig, kind, rank: ranks.get(section.id) })
       }
       if (aimSolo && plan.role === 'mobile-spot') {
         const keep = (s: ClipSpec): boolean => EFFECTS[s.effectId].param !== 'movement'
@@ -460,6 +475,7 @@ export function generateProgram(project: Project): Program {
   // Section ends: accents on the last bar, then the blackout on the last beat.
   sections.forEach((section, i) => {
     const next = sections[i + 1]
+    const { palette } = seen(section)
     let accent = endAccent(section, next, style)
     if (accent === 'flash' && refused.has('flash')) {
       // A rise instead, where the music goes up; nothing elsewhere.

@@ -2,6 +2,7 @@ import type {
   Beat,
   Id,
   Instrument,
+  MoodId,
   Quality,
   Section,
   SectionKind,
@@ -13,6 +14,7 @@ import type {
 import { VENUE_PRESETS, venueWidth } from '../model/defaults'
 import { MOODS } from '../analysis/mood'
 import { sectionEnergyClasses, type EnergyClass } from '../autoprog/energy'
+import { sectionMoods } from '../autoprog/moods'
 import { beatsPerBarAt, beatToSeconds } from '../time/beatGrid'
 import { DEFAULT_SCENE, sectionScenes, type SectionScene } from './crowdScenes'
 
@@ -328,6 +330,7 @@ export class DanceContextTracker {
   private beat = NaN
   private classes: Record<Id, EnergyClass> = {}
   private scenes: Record<Id, SectionScene> = {}
+  private moods: Record<Id, MoodId> = {}
   private sections: Section[] = []
   private index = -1
   private kickIndex = -1
@@ -369,6 +372,7 @@ export class DanceContextTracker {
       this.song = song
       this.classes = song ? sectionEnergyClasses(song) : {}
       this.scenes = song ? sectionScenes(song) : {}
+      this.moods = song ? sectionMoods(song) : {}
       this.sections = song ? [...song.sections].sort((a, b) => a.start - b.start) : []
       this.index = -1
       this.kickIndex = -1
@@ -396,7 +400,7 @@ export class DanceContextTracker {
     const s = i >= 0 ? this.sections[i] : null
     c.energy = s ? (this.classes[s.id] ?? 'moyenne') : 'moyenne'
     c.free = s ? s.free : false
-    c.moodEnergy = MOODS[song.mood].crowdEnergy
+    c.moodEnergy = MOODS[(s && this.moods[s.id]) ?? song.mood].crowdEnergy
     const g = song.grid
     const usable = g.beatTimes.length >= 2 && g.meters.length >= 1
     c.sec = usable ? beatToSeconds(g, beat) : undefined

@@ -8,6 +8,7 @@ import { isSectionKind, kindFromName } from '../model/sectionKinds'
 import { isAutoEffectId } from '../autoprog/allowed'
 import { isGenreId, suggestedMainColor } from '../autoprog/genres'
 import { MOODS } from '../analysis/mood'
+import { MAX_MOODS } from '../autoprog/moods'
 import { isPyro } from '../effects/pyro'
 import { isCrowdMode } from '../anim/crowdScenes'
 import { lookFromId, sanitizeLook, sanitizeSecond } from '../model/memberLook'
@@ -194,18 +195,22 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
     { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
-  ]).map(({ crowd, shot, color, ...sec }) => ({
+  ]).map(({ crowd, shot, color, mood, ...sec }) => ({
     ...sec,
     kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : ''),
     // Absent = automatic; an unknown choice falls back to it.
     ...(isCrowdMode(crowd) ? { crowd } : {}),
     ...(isRgb(color) ? { color } : {}),
+    ...(isMood(mood) ? { mood } : {}),
     ...shotOf(shot)
   }))
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE
   const mood = isMood(raw.mood) ? raw.mood : DEFAULT_MOOD
   const validColor = isRgb(raw.mainColor)
-  const { autoExcluded, ...rest } = raw
+  const { autoExcluded, moreMoods, ...rest } = raw
+  const more = Array.isArray(moreMoods)
+    ? [...new Set(moreMoods.filter(isMood))].filter((m) => m !== mood).slice(0, MAX_MOODS - 1)
+    : []
   const excluded = Array.isArray(autoExcluded) ? [...new Set(autoExcluded.filter(isAutoEffectId))] : []
   const seed = raw.programSeed
   const bpm = raw.baseBpm
@@ -213,6 +218,8 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
     ...rest,
     // Absent = every effect allowed.
     ...(excluded.length > 0 ? { autoExcluded: excluded } : {}),
+    // Absent = a single mood.
+    ...(more.length > 0 ? { moreMoods: more } : {}),
     genre,
     mainColor: validColor ? raw.mainColor : suggestedMainColor(genre, mood),
     mainColorCustom: validColor && raw.mainColorCustom === true,

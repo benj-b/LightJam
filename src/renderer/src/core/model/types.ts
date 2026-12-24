@@ -36,12 +36,12 @@ export interface CameraPose { position: Vec3; target: Vec3 }
 /** The user's shot of a section: fixed on `from`, or gliding from `from` to `to` over the section. */
 export interface SectionShot { from: CameraPose; to?: CameraPose }
 /** `shot`: framed by the user for the video; absent = automatic. `crowd`: chosen by the user; absent = automatic, from the genre and the section (`sectionScenes`). */
-export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB }   // color : dans la timeline, absent = celle de la liste
+export interface Section { id: Id; name: string; kind: SectionKind; start: Beat; end: Beat; free: boolean; crowd?: CrowdMode; shot?: SectionShot; color?: RGB; mood?: MoodId }   // color : dans la timeline, absent = celle de la liste ; mood : absent = répartie entre celles du morceau
 export interface MeterChange { atBeat: number; beatsPerBar: number; denominator: 2 | 4 | 8 }   // atBeat entier
 /** `feel` (ratio 0.5 or 2): felt tempo, the grid is unchanged. `tempo`: the section's beats follow the new tempo. */
 export interface TempoMarker { id: Id; atBeat: Beat; ratio: number; kind: 'tempo' | 'feel' }
 export interface BeatGrid { beatTimes: number[]; meters: MeterChange[]; tempoMarkers: TempoMarker[] }
-export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur'; genre: GenreId; mainColor: RGB; mainColorCustom: boolean; programSeed: number; baseBpm: number; autoExcluded?: AutoEffectId[] }   // autoExcluded : effets refusés à l'éclairage automatique, absent = aucun
+export interface Song { kind: 'reprise' | 'compo'; title: string; artist: string | null; mood: MoodId; moreMoods?: MoodId[]; audioFileName: string; durationSec: number; grid: BeatGrid; sections: Section[]; energyPerBeat: number[]; kicks: Beat[]; mode: 'majeur' | 'mineur'; genre: GenreId; mainColor: RGB; mainColorCustom: boolean; programSeed: number; baseBpm: number; autoExcluded?: AutoEffectId[] }   // autoExcluded : effets refusés à l'éclairage automatique, absent = aucun ; moreMoods : les ambiances mêlées à la première (voir autoprog/moods.ts)
 export type ParamId = 'intensity' | 'color' | 'colorTemp' | 'movement' | 'zoom' | 'strobe' | 'tir'
 export type ParamValue = number | RGB | PanTilt
 /** `curve`: how the value goes to the next point. 'end': the lane stops responding, until the next point. */

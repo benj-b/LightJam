@@ -2,7 +2,7 @@ import { withTrack } from '@core/project/soloTracks'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { useStore } from 'zustand'
 import type {
-  AutoEffectId, Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, ParamId,
+  AutoEffectId, Beat, Clip, CrowdMode, Fixture, FixtureGroup, FixtureTypeId, Id, Keyframe, Lane, Member, MoodId, ParamId,
   Program, Project, Quality, RGB, Section, SectionShot, SectionKind, Song, Stage, TabId, TempoMarker, Track, Vec3
 } from '@core/model/types'
 import { restOfShot } from '@core/camera/pose'
@@ -18,6 +18,7 @@ import { retimeProject } from '@core/time/retime'
 import { shiftGrid, type GridShift } from '@core/time/shiftGrid'
 import type { AudioTrim } from '@core/analysis/trim'
 import { suggestedMainColor } from '@core/autoprog/genres'
+import { songMoods } from '@core/autoprog/moods'
 import { generateProgram } from '@core/autoprog/generate'
 import { generateSection } from '@core/autoprog/generateSection'
 import { generateLine } from '@core/autoprog/generateLine'
@@ -84,10 +85,14 @@ export interface ProjectState {
   nameSectionsFromKinds(): void
   /** What the crowd does in a section; null = automatic. */
   setSectionCrowd(id: Id, mode: CrowdMode | null): void
+  /** Mood of a section; null = its share of those of the song. */
+  setSectionMood(id: Id, mood: MoodId | null): void
   /** Colour of the given sections in the timeline; null = that of the list. One undo step. */
   setSectionColor(ids: Id[], color: RGB | null): void
   /** The user's shot of the given sections in the video; null = automatic. One undo step. */
   setSectionShots(ids: Id[], shot: SectionShot | null): void
+  /** The moods the song mixes, the main one first (at least one). */
+  setMoods(moods: MoodId[]): void
   /** `null` goes back to the colour proposed for the genre and mood (automatic following). */
   setMainColor(rgb: RGB | null): void
   /** Draws a new program seed: the next regeneration gives another variant. */
@@ -629,6 +634,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (at <= sec.start || at >= sec.end) return cancel()
           const right: Section = { id: newId(), name: `${sec.name} (suite)`, kind: sec.kind, start: at, end: sec.end, free: sec.free }
           if (sec.crowd) right.crowd = sec.crowd
+          if (sec.mood) right.mood = sec.mood
           if (sec.color) right.color = { ...sec.color }
           if (sec.shot) right.shot = restOfShot(sec.shot)
           sec.end = at
@@ -678,6 +684,24 @@ export function createProjectStore(initial?: Project): ProjectStore {
           if (!s || (s.crowd ?? null) === mode) return cancel()
           if (mode) s.crowd = mode
           else delete s.crowd
+        })
+      },
+      setSectionMood: (id, mood) => {
+        mutate((p) => {
+          const s = p.song?.sections.find((x) => x.id === id)
+          if (!s || (s.mood ?? null) === mood) return cancel()
+          if (mood) s.mood = mood
+          else delete s.mood
+        })
+      },
+      setMoods: ([mood, ...more]) => {
+        mutate((p) => {
+          const song = p.song
+          if (!song || !mood || songMoods(song).join() === [mood, ...more].join()) return cancel()
+          song.mood = mood
+          if (more.length > 0) song.moreMoods = more
+          else delete song.moreMoods
+          if (!song.mainColorCustom) song.mainColor = suggestedMainColor(song.genre, mood)
         })
       },
       setSectionColor: (ids, color) => {
