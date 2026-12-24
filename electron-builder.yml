@@ -29,6 +29,10 @@ win:
         - x64
   icon: build/icon.png
 nsis:
+  # An assistant that asks for the folder (another disk…), and offers the last one for an update.
+  # What it deletes is in build/installer.nsh.
+  oneClick: false
+  allowToChangeInstallationDirectory: true
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}

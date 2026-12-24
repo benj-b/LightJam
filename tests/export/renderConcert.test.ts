@@ -5,7 +5,8 @@ import { projectStore } from '../../src/renderer/src/store/projectStore'
 import { setlistStore } from '../../src/renderer/src/store/setlistStore'
 import { uiStore } from '../../src/renderer/src/store/uiStore'
 import type { ReadSong } from '../../src/renderer/src/setlist/readSong'
-import { stageInterlude, stageLight } from '../../src/renderer/src/setlist/stageInterlude'
+import { walkAt } from '@core/setlist/walk'
+import { interludeNow, stageInterlude, stageLight } from '../../src/renderer/src/setlist/stageInterlude'
 import { cameraPresets, type CameraPreset } from '../../src/renderer/src/three/cameraPresets'
 import {
   renderConcert,
@@ -250,11 +251,61 @@ describe('the whole concert in one video', () => {
     const songs = list(['A', 'noir', 2], ['B', 'noir', 2])
     setlistStore.setState({ songs })
     for (const s of songs)
-      setlistStore.getState().setInfo(s.id, s.path, { status: 'ok', durationSec: 2 } as never)
+      setlistStore.getState().setInfo(s.id, s.path, { status: 'ok', durationSec: 2, members: [] } as never)
     const seen: { frame: number; total: number }[] = []
     await renderConcert(options(songs, { onProgress: (p) => seen.push(p) }), deps())
     expect(new Set(seen.map((p) => p.total))).toEqual(new Set([69]))
     expect(seen.at(-1)!.frame).toBe(69)
+  })
+
+  it('the band walks on before the first song, off and back between two, off at the end', async () => {
+    const band = (p: Project): void => {
+      p.members = [{
+        id: 'l', name: 'Léa', instrument: 'guitare', sings: false, second: null, rotationY: 0, position: { x: 2, y: 0, z: -3 }, look: {}
+      } as never]
+    }
+    song('A', 2, band)
+    song('B', 2, band)
+    const seen: { x: number | undefined; now: number }[] = []
+    const d = deps()
+    const mount = d.mountStage
+    d.mountStage = async (o) => {
+      const m = await mount(o)
+      const { renderAt } = m.api
+      m.api.renderAt = (t, clock) => {
+        const walk = stageInterlude()?.walks.get('l')
+        seen.push({ x: walk && walkAt(walk, interludeNow()).x, now: interludeNow() })
+        renderAt(t, clock)
+      }
+      return m
+    }
+    const songs = list(['A', 'tamisee', 12], ['B', 'noir', 2])
+    songs[0].transition.leave = true
+    const totals: number[] = []
+    await renderConcert(
+      options(songs, { entrance: true, exit: true, onProgress: (p) => totals.push(p.total) }), d
+    )
+    // 6.2 s of entrance, 2 + 12 + 2 s, 6 s to walk off, 0.8 s to go dark and one frame.
+    expect(shown).toHaveLength(62 + 160 + 60 + 9)
+    expect(totals.at(-1)).toBe(shown.length)
+    expect(put).toEqual([[6.2 * 48000, 2], [20.2 * 48000, 2]])
+    expect(shown[0].dark).toBeCloseTo(1)
+    expect(shown[10]).toMatchObject({ title: 'A', t: 0, dark: 0, wait: 1 })
+    expect(seen[0].x).toBeGreaterThan(5)
+    expect(seen[60].x).toBeCloseTo(2)
+    expect(shown[62]).toMatchObject({ title: 'A', t: 0 })
+    expect(shown[70]).toMatchObject({ dark: 0, wait: 0 })
+    // Between the two: off, the other song, and back.
+    expect(seen[82 + 57].x).toBeGreaterThan(5)
+    expect(shown[82 + 57].title).toBe('A')
+    expect(shown[82 + 60].title).toBe('B')
+    expect(seen[82 + 118].x).toBeCloseTo(2)
+    expect(shown[82 + 58].dark).toBe(0)
+    // The end.
+    expect(seen[222 + 59].x).toBeGreaterThan(5)
+    expect(shown[222 + 59].dark).toBe(0)
+    expect(shown.at(-1)!.dark).toBeCloseTo(1)
+    givenBack()
   })
 
   it('has the musicians walk on the clock of the video', async () => {

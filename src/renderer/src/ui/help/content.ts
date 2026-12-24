@@ -105,7 +105,7 @@ export const HELP: HelpSection[] = [
         steps: [
           'Menu **Fichier** > **Importer un morceau…**, ou glisse le fichier audio sur la fenêtre.',
           "Attends la fin de l'analyse.",
-          'Réponds aux questions : **Reprise** ou **Compo**, **Titre**, ambiance, **Genre**, **Couleur principale**.',
+          'Réponds aux questions : **Reprise** ou **Compo**, **Titre**, une à trois ambiances, **Genre**, **Couleur principale**.',
           'Si plusieurs tempos sont proposés (par exemple 93 et 186 BPM), choisis celui que tu tapes du pied. LightJam coche déjà le plus probable.',
           'Vérifie le **Début** et la **Fin** : LightJam a déjà coupé les blancs.',
           "Clique sur **Générer l'éclairage**.",
@@ -115,7 +115,7 @@ export const HELP: HelpSection[] = [
           'Formats acceptés : MP3, WAV, FLAC, M4A, AAC, OGG, Opus, WebM.',
           "Le genre et l'ambiance décident des couleurs, du style des lumières et de ce que fait la foule. Tout se change après."
         ],
-        see: ['couper-blancs', 'reglages-morceau', 'corriger-tempo']
+        see: ['couper-blancs', 'melanger-ambiances', 'reglages-morceau', 'corriger-tempo']
       },
       {
         id: 'couper-blancs',
@@ -331,6 +331,22 @@ export const HELP: HelpSection[] = [
         ]
       },
       {
+        id: 'viser-musiciens',
+        title: 'Tourner des projecteurs vers les musiciens',
+        words: 'orienter éclairer chant chanteur fond noir face viser suivre',
+        steps: [
+          'Onglet **Scène** ou **Studio** : clique sur le projecteur, ou sélectionnes-en plusieurs.',
+          "À droite, sous **Orientation**, coche **Vise les musiciens**."
+        ],
+        points: [
+          "Le chant d'abord, puis les autres musiciens, de l'avant vers le fond de la scène.",
+          'Les projecteurs fixes les suivent quand tu les déplaces. Les lyres se replacent quand tu cliques sur **Régénérer l\'éclairage**.',
+          'Dans les kits, les projecteurs de face le font déjà.',
+          "Si un ancien fichier éclaire surtout le fond : clique sur **Régénérer l'éclairage**. Les projecteurs que tu as tournés toi-même ne bougent pas."
+        ],
+        see: ['spots-musiciens', 'regler-projecteur']
+      },
+      {
         id: 'plusieurs-projecteurs',
         title: 'Régler, déplacer ou dupliquer plusieurs projecteurs à la fois',
         words: 'sélection multiple aligner espacer copier dupliquer miroir symétrie gauche droite côté supprimer ensemble lot',
@@ -357,7 +373,7 @@ export const HELP: HelpSection[] = [
         steps: [
           "Si ces projecteurs sont déjà dans un groupe, supprime-le d'abord : onglet **Programmation**, clique sur le nom de sa ligne à gauche de la timeline, puis **Supprimer le groupe**. Les projecteurs restent sur scène.",
           'Sur le plan, clique sur le premier projecteur, puis [[Maj+clic]] sur les autres.',
-          'Clique sur **Grouper la sélection**.',
+          'Clique sur **Grouper**.',
           'À droite, clique sur **Ajouter sa ligne éclairée** : le groupe reçoit sa ligne avec l\'éclairage automatique. Les autres lignes ne changent pas.'
         ],
         points: [
@@ -385,6 +401,62 @@ export const HELP: HelpSection[] = [
           "Pour changer la couleur d'un seul passage, change plutôt celle du bloc."
         ],
         see: ['couleur-bloc', 'regenerer']
+      },
+      {
+        id: 'melanger-ambiances',
+        title: 'Mélanger plusieurs ambiances dans un morceau',
+        words: 'ambiance mood émotion mixer sombre joyeux deux trois section',
+        steps: [
+          "À l'import, coche jusqu'à trois ambiances. La première donne la couleur principale.",
+          'Pour changer plus tard : onglet **Studio**, clique dans le vide de la 3D, puis coche les ambiances à droite.',
+          "Clique sur **Régénérer l'éclairage**."
+        ],
+        points: [
+          "LightJam les répartit : la plus calme sur les couplets, la plus forte sur les refrains et les breakdowns, la troisième sur les pré-refrains, les ponts et les solos.",
+          "Pour choisir toi-même : clique sur une section, change **Ambiance** à droite, puis **Régénérer cette section**.",
+          "Les couleurs, les effets, la foule et les artifices suivent l'ambiance de chaque section."
+        ],
+        see: ['importer', 'reglages-morceau']
+      },
+      {
+        id: 'spots-musiciens',
+        title: 'Mettre les spots sur le chant, ou sur celui qui fait le solo',
+        words: 'chanteur chanteuse soliste guitariste poursuite douche viser suivre éclairer musicien noir blanc couleur clignoter strobe pulsation',
+        intro:
+          "L'éclairage automatique met des spots sur le chant quand ça chante, et sur la guitare pendant un solo.",
+        steps: [
+          'Onglet **Studio** : clique sur la section dans la timeline.',
+          'Si son type est **Solo**, réponds à droite à **Qui fait le solo ?**. Sinon, change **Spots sur**.',
+          'Clique sur **Régénérer cette section**.'
+        ],
+        points: [
+          "**Couleur des spots** : blanc, couleur du morceau, deux couleurs en alternance, ou **Une autre couleur** de ton choix.",
+          "**Effet des spots** : fixe, pulsation sur les temps, clignotement, ou strobe sur les kicks.",
+          "En automatique, ils changent d'une partie à l'autre : plus calmes sur les couplets, plus vifs sur les refrains, les solos et les breakdowns. Dans une ambiance douce, ils restent fixes.",
+          "**Personne** : pas de spot sur un musicien dans cette section.",
+          'Déplace un musicien sur la scène : ses spots le suivent, sans rien régénérer.',
+          "Pour le faire à la main : pose l'effet **Spot sur un musicien** sur la rangée **Mouvement** d'une lyre, puis choisis le **Musicien** à droite."
+        ],
+        see: ['deplacer-musiciens', 'viser-musiciens', 'type-section', 'silence']
+      },
+      {
+        id: 'deplacer-musiciens',
+        title: 'Faire avancer, entrer ou sortir un musicien pendant le morceau',
+        words: 'déplacement bouger marcher avancer bord devant scène coulisses entrée sortie seul intro solo revenir place',
+        intro:
+          'Pendant un solo, le soliste avance tout seul au bord de la scène, puis revient à sa place. Les lyres le suivent.',
+        steps: [
+          'Onglet **Studio** ou **Programmation** : clique sur la section dans la timeline.',
+          "À droite, sous **Déplacements**, choisis pour chaque musicien : **Sa place**, **Devant de la scène** ou **Hors de la scène**.",
+          'Pour un endroit précis, glisse-le sur le petit plan. À côté de la scène, il en sort.'
+        ],
+        points: [
+          "Il part au début de la section et y va en marchant. À la section suivante, il revient à sa place, sauf si tu l'envoies ailleurs.",
+          "Une intro à la guitare seule : mets les autres **Hors de la scène**, et choisis ton guitariste dans **Spots sur**. Il avance, et les autres entrent à la section suivante.",
+          "Sa place dans le reste du morceau ne change pas : celle-là se règle sur la scène.",
+          "Sans lyre accrochée à l'avant, le soliste reste à sa place : les projecteurs fixes ne peuvent pas le suivre. Tu peux quand même l'envoyer devant."
+        ],
+        see: ['spots-musiciens', 'placer', 'setlist-transitions']
       },
       {
         id: 'regenerer',
@@ -487,12 +559,14 @@ export const HELP: HelpSection[] = [
         title: 'Sélectionner et déplacer plusieurs blocs',
         words: 'rectangle lasso zone cadre glisser ensemble décaler tout sélection multiple',
         steps: [
-          'Dans la timeline, pars d\'un endroit vide et trace un rectangle autour des blocs. Il passe sur plusieurs lignes, et la timeline défile si tu vas au bord.',
-          "S'il n'y a pas d'endroit vide : [[Maj+glisser]], tu peux alors partir de n'importe où, même d'un bloc.",
-          "Glisse un des blocs choisis : tous se déplacent, avec les mêmes écarts."
+          'Au-dessus de la timeline, clique sur **Sélection**.',
+          "Trace un rectangle autour des blocs. Tu peux partir de n'importe où, même d'un bloc. Il passe sur plusieurs lignes, et la timeline défile si tu vas au bord.",
+          "Glisse un des blocs choisis : tous se déplacent, avec les mêmes écarts.",
+          '[[Ctrl+C]] les copie, [[Suppr]] les supprime. Ou clic droit sur l\'un d\'eux.'
         ],
         points: [
-          '[[Maj+glisser]] ajoute à ce qui est déjà choisi. [[Maj+clic]] ajoute ou retire un seul bloc.',
+          "Sans **Sélection** : pars d'un endroit vide, d'une piste repliée ou de la ligne **Audio**. Partir d'un bloc le déplace.",
+          '[[Maj+glisser]] ajoute à ce qui est déjà choisi, et part aussi de n\'importe où. [[Maj+clic]] ajoute ou retire un seul bloc.',
           '[[Alt+glisser]] un des blocs choisis : ce sont des copies de tous qui se déplacent.',
           "Le rectangle prend aussi les points de courbe, qui suivent les blocs.",
           'Tirer le bord d\'un bloc ne change que sa durée à lui.'
@@ -541,14 +615,28 @@ export const HELP: HelpSection[] = [
           "Mode **Solo** : là où sa ligne est vide, il est éteint. L'éclairage automatique n'y touche plus.",
           "Pour qu'il redevienne comme les autres : clic droit sur sa ligne > **Retirer la ligne**."
         ],
-        see: ['silence', 'ajouter-effet']
+        see: ['programmer-ensemble', 'silence', 'ajouter-effet']
+      },
+      {
+        id: 'programmer-ensemble',
+        title: 'Programmer plusieurs projecteurs ensemble',
+        words: 'plusieurs lights lumières groupe sélection multiple ensemble même ligne',
+        steps: [
+          'Onglet **Programmation** : sur le plan, trace un rectangle autour des projecteurs, ou clique dessus un par un avec [[Ctrl+clic]].',
+          'Clique sur **Programmer ensemble**.',
+          "Une seule ligne s'ajoute pour eux tous : pose tes effets dessus."
+        ],
+        points: [
+          'Leur ligne a aussi les modes **Groupe** et **Solo**, comme celle d\'un projecteur seul.'
+        ],
+        see: ['programmer-seul', 'ajouter-effet']
       },
       {
         id: 'silence',
         title: 'Choisir quel projecteur éclaire pendant un silence',
         words: 'silence lyre seule autre lumière chanteur douche',
         intro:
-          'Dans une section de type **Silence**, LightJam éteint tout et garde une seule lyre sur le chanteur. Pour en prendre une autre :',
+          'Dans une section de type **Silence**, LightJam éteint tout et garde une seule lyre sur le chant. Pour la mettre sur quelqu\'un d\'autre, clique sur la section et change **Spots sur**. Pour prendre une autre lyre :',
         steps: [
           'Onglet **Programmation** : place-toi sur la section du silence.',
           "Éteins la lyre proposée : trouve sa ligne (elle porte le nom d'un seul projecteur), clique sur son bloc dans le silence, puis [[Suppr]].",
@@ -556,9 +644,9 @@ export const HELP: HelpSection[] = [
           'Sur sa ligne, rangée **Intensité** : double-clique au début du silence et choisis **Niveau**.',
           "Tire le bord droit du bloc jusqu'à la fin du silence.",
           'Pour une couleur : fais pareil sur la rangée **Couleur** avec **Couleur fixe**.',
-          "Pour l'orienter, si c'est une lyre : pose **Position fixe** sur la rangée **Mouvement**, puis règle-la à droite."
+          "Pour l'orienter, si c'est une lyre : pose **Spot sur un musicien** sur la rangée **Mouvement**, puis choisis le **Musicien** à droite."
         ],
-        see: ['programmer-seul', 'type-section']
+        see: ['programmer-seul', 'spots-musiciens', 'type-section']
       },
       {
         id: 'copier-effets',
@@ -630,6 +718,7 @@ export const HELP: HelpSection[] = [
           '**Chenillard de couleurs** : 2 ou 3 couleurs qui tournent entre les projecteurs.',
           '**Alternance de deux couleurs** : tout le groupe change de couleur ensemble.',
           "**Position fixe** : la lyre vise un endroit et n'en bouge pas.",
+          '**Spot sur un musicien** : la lyre vise le musicien choisi, où qu\'il soit sur la scène.',
           '**Cercle**, **Huit** : les faisceaux dessinent cette forme.',
           "**Croisés** : les faisceaux se croisent, puis s'inversent.",
           '**Balayage** : tous vont de gauche à droite ensemble.',
@@ -686,7 +775,22 @@ export const HELP: HelpSection[] = [
           "Couper en deux : clic droit à l'endroit voulu > **Couper ici**.",
           "Supprimer : clic droit > **Supprimer**. La section d'à côté prend sa place."
         ],
-        see: ['ajouter-section']
+        see: ['ajouter-section', 'couleur-section']
+      },
+      {
+        id: 'couleur-section',
+        title: "Choisir la couleur d'une section dans la timeline",
+        words: 'couleurs repérer couplet refrain teinte étiquette',
+        steps: [
+          'Clic droit sur la section, puis clique sur une des couleurs.',
+          'Pour les autres du même type : clic droit > « Même couleur pour les autres… ».'
+        ],
+        points: [
+          'Pour toute autre couleur : onglet **Studio**, clique sur la section et change sa couleur à droite.',
+          'Clic droit > **Couleur automatique** : elle reprend sa couleur de départ.',
+          'Cette couleur sert à te repérer : elle ne change pas les lumières.'
+        ],
+        see: ['sections']
       },
       {
         id: 'ajouter-section',
@@ -898,13 +1002,15 @@ export const HELP: HelpSection[] = [
       {
         id: 'setlist-transitions',
         title: 'Régler ce qui se passe entre deux morceaux',
-        words: 'transition noir pause entre morceaux',
+        words: 'transition noir pause entre morceaux entrée sortie musiciens coulisses début fin',
         steps: [
           'Onglet **Setlist** : sous chaque morceau, choisis **Noir**, **Lumière tamisée**, **Couleur du morceau suivant** ou **Lumière sur le public**.',
           'Règle la **Durée (secondes)**.'
         ],
         points: [
-          "Les musiciens qui changent de place marchent jusqu'à leur nouvelle position, si c'est éclairé et assez long."
+          "Les musiciens qui changent de place marchent jusqu'à leur nouvelle position, si c'est éclairé et assez long.",
+          '**Les musiciens entrent en scène au début** et **Les musiciens sortent de scène à la fin** : décoche si tu préfères commencer ou finir dans le noir.',
+          "**Les musiciens sortent de scène, puis reviennent** : à cocher entre deux morceaux. Choisis une lumière autre que **Noir** pour les voir marcher."
         ]
       },
       {

@@ -109,7 +109,17 @@ test('metronome on the beats of the song, and volume', async () => {
   await expect(volume).toHaveValue('0')
   await page.getByRole('button', { name: 'Remettre le son' }).click()
   await expect(volume).toHaveValue(half)
-  // At the smallest window, nothing in the bar is pushed out.
-  const bar = await page.locator('.tb').evaluate((el) => el.scrollWidth - el.clientWidth)
-  expect(bar).toBe(0)
+  // Nothing in the bar is pushed out, down to the narrowest screens.
+  for (const width of [1280, 1147, 1024]) {
+    await app.evaluate(({ BrowserWindow }, w) => {
+      const [win] = BrowserWindow.getAllWindows()
+      win.setMinimumSize(800, 600)
+      win.setContentSize(w, 660)
+    }, width)
+    // A window cannot be wider than the screen of some test computers.
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
+    const bar = page.locator('.tb')
+    await expect.poll(() => bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    await expect(bar.getByRole('button', { name: 'Aide' })).toBeInViewport({ ratio: 1 })
+  }
 })

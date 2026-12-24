@@ -3,7 +3,9 @@ import * as THREE from 'three'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { DanceContextTracker } from '@core/anim/dance'
+import { isAdditive } from '../ui/platform'
 import { LightMenu, type LightMenuAt } from '../ui/timeline/LightMenu'
+import { selectForMenu } from '../ui/timeline/programLight'
 import { moveSelection } from '../store/moveSelection'
 import { projectStore, useProjectStore } from '../store/projectStore'
 import { uiStore, useUiStore } from '../store/uiStore'
@@ -92,6 +94,7 @@ export function StageView({
   const stage = useProjectStore((s) => s.project.stage)
   const fixtures = useProjectStore((s) => s.project.fixtures)
   const members = useProjectStore((s) => s.project.members)
+  const groups = useProjectStore((s) => s.project.groups)
   const selection = useUiStore((s) => s.selection)
   const settings = QUALITY_SETTINGS[quality]
 
@@ -110,8 +113,11 @@ export function StageView({
     const set = new Set<string>()
     for (const s of selection)
       if (s.kind === 'fixture' || s.kind === 'member') set.add(`${s.kind}:${s.id}`)
+      else if (s.kind === 'group')
+        for (const id of groups.find((g) => g.id === s.id)?.fixtureIds ?? [])
+          set.add(`fixture:${id}`)
     return set
-  }, [selection])
+  }, [selection, groups])
 
   const [registry] = useState(() => new BeamRegistry())
   const [dance] = useState(() => new DanceContextTracker())
@@ -154,7 +160,7 @@ export function StageView({
   const [menu, setMenu] = useState<LightMenuAt | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   const openFixtureMenu = useCallback((id: string, e: ThreeEvent<MouseEvent>) => {
-    uiStore.getState().select([{ kind: 'fixture', id }])
+    selectForMenu(id)
     setMenu({ id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY })
   }, [])
   const selectMember = useCallback((id: string, additive: boolean) => {
@@ -186,7 +192,7 @@ export function StageView({
       },
       e.nativeEvent.clientX,
       e.nativeEvent.clientY,
-      e.nativeEvent.shiftKey,
+      isAdditive(e.nativeEvent),
       { x: e.point.x, y: e.point.y, z: e.point.z }
     )
   }, [])
@@ -204,7 +210,7 @@ export function StageView({
       },
       e.nativeEvent.clientX,
       e.nativeEvent.clientY,
-      e.nativeEvent.shiftKey,
+      isAdditive(e.nativeEvent),
       { x: e.point.x, y: e.point.y, z: e.point.z }
     )
   }, [])
@@ -281,7 +287,7 @@ export function StageView({
         onPointerMissed={(e) => {
           // The click that ends a drag off the dragged item is not a click in empty space.
           if (drag.current?.consumeJustDragged()) return
-          if (!e.shiftKey) uiStore.getState().clearSelection()
+          if (!isAdditive(e)) uiStore.getState().clearSelection()
         }}
       >
         <StageScene

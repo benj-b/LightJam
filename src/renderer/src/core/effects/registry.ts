@@ -155,6 +155,12 @@ export const EFFECTS: Record<EffectId, EffectDef> = {
     defaults: { pan: 0, tilt: 0 },
     evaluate: (c) => ({ pan: num(c, 'pan'), tilt: num(c, 'tilt') })
   },
+  // On a musician, wherever they stand: its aim is worked out by the evaluator, which knows the stage.
+  viser: {
+    id: 'viser', label: 'Spot sur un musicien', param: 'movement', rhythmic: false,
+    defaults: { membre: '' },
+    evaluate: () => ({ pan: 0, tilt: 0 })
+  },
   // Offsets on a circle of radius `amplitude` degrees; each fixture is phase-shifted by spread * index turns.
   cercle: {
     id: 'cercle', label: 'Cercle', param: 'movement', rhythmic: true,

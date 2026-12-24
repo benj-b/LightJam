@@ -6,6 +6,7 @@ import { projectStore } from '../../store/projectStore'
 import { uiStore } from '../../store/uiStore'
 import { NumberField, SelectField, MIXED } from './fields'
 import { LIGHT_ROLES, MOUNT_LABELS } from './labels'
+import { FollowBox } from './FollowBox'
 import { MirrorButton } from './MirrorButton'
 import { differ, duplicateFixtures } from './shared'
 
@@ -77,6 +78,7 @@ export function FixturesInspector({ fixtures }: { fixtures: Fixture[] }): React.
       {!types.some(isPyro) && (
         <>
           <h3 className="pn-heading">Orientation</h3>
+          <FollowBox fixtures={fixtures} />
           <NumberField
             label="Rotation (°)"
             value={first.aim.pan}

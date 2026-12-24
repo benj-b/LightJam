@@ -24,6 +24,7 @@ import { FIXTURE_TYPES } from '@core/fixtures/library'
 import { EFFECTS } from '@core/effects/registry'
 import { isPyro, pyroClipSettings, type PyroKind } from '@core/effects/pyro'
 import { MOODS } from '@core/analysis/mood'
+import { autoMoods, moodColor, songMoods } from '@core/autoprog/moods'
 import { GENRES } from '@core/autoprog/genres'
 import { SECOND_INSTRUMENTS } from '@core/model/memberLook'
 import { playedInstrument } from '@core/anim/playing'
@@ -31,6 +32,7 @@ import { CROWD_MODES, sectionScenes } from '@core/anim/crowdScenes'
 import { SECTION_KINDS } from '@core/model/sectionKinds'
 import { beatsPerBarAt, bpmAt, feltRatioAt } from '@core/time/beatGrid'
 import { angleChanged, wrapAngle } from '@core/stage/placement'
+import { autoSpot, NOBODY, sectionSpot } from '@core/autoprog/spots'
 import { projectStore, useProjectStore } from '../../store/projectStore'
 import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { PARAM_LABELS, trackFixtureIds } from '../timeline/params'
@@ -45,11 +47,16 @@ import {
   TextField
 } from './fields'
 import { AutoEffects } from './AutoEffects'
+import { FollowBox } from './FollowBox'
 import { GroupLine } from './GroupLine'
 import { formatNumber } from './format'
 import { INSTRUMENT_LABELS, LIGHT_ROLES, MOUNT_LABELS, ROLE_LABELS } from './labels'
 import { FixturesInspector } from './FixturesInspector'
+import { MoodPicker } from '../MoodPicker'
 import { MirrorButton } from './MirrorButton'
+import { SectionColor } from './SectionColor'
+import { SectionMoves } from './SectionMoves'
+import { SpotLookFields } from './SpotLookFields'
 import { differ, duplicateFixtures } from './shared'
 import { MemberLookFields } from './MemberLookFields'
 import { COLOR_LABELS, isRGB, programColors } from '../colorKeys'
@@ -264,6 +271,7 @@ function FixtureInspector({ fixture }: { fixture: Fixture }): React.JSX.Element 
       {!isPyro(fixture.typeId) && (
         <>
           <h3 className="pn-heading">Orientation</h3>
+          <FollowBox fixtures={[fixture]} />
           <NumberField
             label="Rotation (°)"
             value={fixture.aim.pan}
@@ -679,7 +687,16 @@ function ClipsInspector({
           )
         }
         const text = typeof value === 'string' ? value : def
-        const en = ENUMS[key]
+        const en =
+          key === 'membre'
+            ? {
+                label: 'Musicien',
+                options: [
+                  ['', 'Le chant'],
+                  ...project.members.map((m) => [m.id, m.name])
+                ] as [string, string][]
+              }
+            : ENUMS[key]
         if (en)
           return (
             <SelectField
@@ -714,8 +731,11 @@ function SectionInspector({
   members: Member[]
 }): React.JSX.Element {
   const st = (): ReturnType<typeof projectStore.getState> => projectStore.getState()
-  /** « Type de partie » changed since this section was selected and its lights not regenerated. */
-  const [kindChanged, setKindChanged] = useState(false)
+  /** What changed since this section was selected and its lights not regenerated. */
+  const [changed, setChanged] = useState<
+    'Type modifié' | 'Ambiance modifiée' | 'Spots modifiés' | 'Déplacement modifié' | null
+  >(null)
+  const auto = autoSpot(section, members)
   const at = Math.max(0, Math.round(section.start))
   const beats = beatsPerBarAt(song.grid, at)
   const meter = song.grid.meters.filter((m) => m.atBeat <= at).pop() ?? song.grid.meters[0]
@@ -746,23 +766,70 @@ function SectionInspector({
         onChange={(kind) => {
           if (kind === section.kind) return
           st().setSectionKind(section.id, kind)
-          setKindChanged(true)
+          setChanged('Type modifié')
         }}
       />
-      {kindChanged && (
-        <p className="pn-hint">Type modifié : régénérer l&apos;éclairage de cette section ?</p>
+      <SelectField<MoodId | 'auto'>
+        label="Ambiance"
+        value={section.mood ?? 'auto'}
+        options={[
+          ['auto', `Automatique (${MOODS[autoMoods(song)[section.id]].label})`],
+          ...Object.values(MOODS).map((m) => [m.id, m.label] as [MoodId, string])
+        ]}
+        onChange={(v) => {
+          st().setSectionMood(section.id, v === 'auto' ? null : v)
+          setChanged('Ambiance modifiée')
+        }}
+      />
+      {members.length > 0 && (
+        <SelectField
+          label={section.kind === 'solo' ? 'Qui fait le solo ?' : 'Spots sur'}
+          value={
+            section.spot === NOBODY || members.some((m) => m.id === section.spot)
+              ? section.spot!
+              : 'auto'
+          }
+          options={[
+            ['auto', `Automatique (${auto?.name ?? 'personne'})`],
+            ...members.map((m): [string, string] => [m.id, m.name]),
+            [NOBODY, 'Personne']
+          ]}
+          onChange={(v) => {
+            st().setSectionSpot(section.id, v === 'auto' ? null : v)
+            setChanged('Spots modifiés')
+          }}
+        />
+      )}
+      {sectionSpot(section, members) && (
+        <SpotLookFields
+          section={section}
+          song={song}
+          onChange={() => setChanged('Spots modifiés')}
+        />
+      )}
+      {changed && (
+        <p className="pn-hint">
+          {changed} : régénérer l&apos;éclairage de cette section ?
+        </p>
       )}
       <button
         type="button"
         className="pn-button"
         onClick={() => {
           st().regenerateSection(section.id)
-          setKindChanged(false)
+          setChanged(null)
         }}
       >
         Régénérer cette section
       </button>
+      <SectionColor section={section} sections={song.sections} />
       <SectionCrowdRow section={section} song={song} />
+      <SectionMoves
+        section={section}
+        song={song}
+        members={members}
+        onLightsChange={() => setChanged('Déplacement modifié')}
+      />
       <SectionPlaysRows section={section} members={members} />
       {!section.free && <SectionTempoRow section={section} song={song} />}
       <h3 className="pn-heading">Métrique</h3>
@@ -926,14 +993,13 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
         allowEmpty
         onCommit={(artist) => st().updateSong({ artist: artist === '' ? null : artist })}
       />
-      <SelectField<MoodId>
-        label="Ambiance"
-        value={song.mood}
-        options={Object.values(MOODS).map((m) => [m.id, m.label] as [MoodId, string])}
-        onChange={(mood) => st().updateSong({ mood })}
+      <MoodPicker
+        moods={songMoods(song)}
+        onChange={(moods) => st().setMoods(moods)}
+        colorOf={(m) => moodColor(song, m)}
       />
       <p className="pn-hint">
-        L&apos;ambiance choisit les couleurs quand on régénère l&apos;éclairage.
+        L&apos;ambiance choisit les couleurs et les effets quand on régénère l&apos;éclairage.
       </p>
       <SelectField<GenreId>
         label="Genre"
@@ -964,7 +1030,7 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
       {confirming !== null && (
         <ConfirmDialog
           message={
-            soloFixtures(st().project.program).size > 0
+            soloFixtures(st().project).size > 0
               ? 'Remplacer toute la programmation actuelle ? Les projecteurs en solo gardent la leur.'
               : 'Remplacer toute la programmation actuelle ?'
           }

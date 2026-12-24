@@ -95,12 +95,9 @@ function addCopies(
     for (const { target, param, clip } of clips) {
       const id = newId()
       added.push({ kind: 'clip', id })
-      laneOf(target, param).clips.push({
-        ...clip,
-        id,
-        start: clip.start + shift,
-        params: copiedParams(clip)
-      })
+      const copy = { ...clip, id, start: clip.start + shift }
+      copy.params = copiedParams(copy, project.getState().project)
+      laneOf(target, param).clips.push(copy)
     }
     const byLane = new Map<Track['lanes'][number], typeof keyframes>()
     for (const k of keyframes) {

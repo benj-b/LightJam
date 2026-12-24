@@ -131,6 +131,99 @@ describe('« Programmer » a single light', () => {
     expect(screen.getByRole('button', { name: 'Régénérer cette ligne' })).toBeTruthy()
   })
 
+  it('several lights: Ctrl+click, then a right-click on one of them', () => {
+    render(<><PlanView /><Timeline /></>)
+    const click = (id: string, ctrlKey = false): void => {
+      fireEvent.pointerDown(dot(id), { clientX: 9, clientY: 9, button: 0, ctrlKey })
+      fireEvent.pointerUp(dot(id), { clientX: 9, clientY: 9 })
+    }
+    click('F3')
+    click('F1', true)
+    fireEvent.contextMenu(dot('F1'))
+    fireEvent.click(item('Programmer ces 2 lumières ensemble'))
+    const { groups, program: { tracks } } = projectStore.getState().project
+    // From left to right, whatever the order they were chosen in: the way of the chases.
+    expect(groups[1]).toMatchObject({ name: 'Groupe 2', fixtureIds: ['F1', 'F3'] })
+    expect(tracks).toHaveLength(2)
+    expect(trackOf(groups[1].id)).toMatchObject({ expanded: true, lanes: [] })
+    expect(uiStore.getState().selection).toEqual([{ kind: 'group', id: groups[1].id }])
+    expect(document.querySelectorAll('.pn-plan-fixture .pn-plan-ring')).toHaveLength(2)
+    // Solo or not, like a single light.
+    fireEvent.click(within(head(groups[1].id)).getByRole('button', { name: 'Groupe' }))
+    expect(trackOf(groups[1].id)!.solo).toBe(true)
+    // The same lights again: the same line.
+    click('F1')
+    click('F3', true)
+    fireEvent.click(screen.getByRole('button', { name: 'Programmer ensemble' }))
+    expect(projectStore.getState().project.groups).toHaveLength(2)
+    expect(projectStore.getState().project.program.tracks).toHaveLength(2)
+    // The group and its line came in one step.
+    act(() => projectStore.getState().undo())
+    act(() => projectStore.getState().undo())
+    expect(projectStore.getState().project.groups).toHaveLength(1)
+    expect(projectStore.getState().project.program.tracks).toHaveLength(1)
+  })
+
+  it('a right-click on another light, or « seulement celle-ci », programs it alone', () => {
+    render(<><PlanView /><Timeline /></>)
+    act(() => uiStore.getState().select([{ kind: 'fixture', id: 'F1' }, { kind: 'fixture', id: 'F2' }]))
+    fireEvent.contextMenu(dot('F1'))
+    fireEvent.click(item('Programmer seulement celle-ci'))
+    expect(trackOf('F1')).toBeTruthy()
+    act(() => uiStore.getState().select([{ kind: 'fixture', id: 'F1' }, { kind: 'fixture', id: 'F2' }]))
+    program('F3')
+    expect(trackOf('F3')).toBeTruthy()
+    expect(uiStore.getState().selection).toEqual([{ kind: 'fixture', id: 'F3' }])
+    expect(projectStore.getState().project.groups).toHaveLength(1)
+  })
+
+  it('lights of other groups have no automatic line of their own to offer', () => {
+    render(<><PlanView /><Timeline /><Inspector /></>)
+    let id = ''
+    act(() => {
+      id = projectStore.getState().createGroup('Une', ['F1'])
+      uiStore.getState().select([{ kind: 'group', id }])
+    })
+    expect(screen.queryByRole('button', { name: 'Ajouter sa ligne éclairée' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter une ligne vide' }))
+    expect(screen.queryByRole('button', { name: 'Régénérer cette ligne' })).toBeNull()
+    fireEvent.contextMenu(head(id))
+    expect(screen.queryByRole('menuitem', { name: 'Régénérer cette ligne' })).toBeNull()
+    fireEvent.click(item('Retirer la ligne'))
+    expect(trackOf(id)).toBeUndefined()
+  })
+
+  it('a rectangle on the plan takes the lights it touches; with Maj, it adds them', () => {
+    render(<PlanView />)
+    const svg = document.querySelector('.pn-plan-svg')!
+    const { width, depth } = projectStore.getState().project.stage
+    // As big as the drawing: 40 px per metre.
+    const size = { w: (width + 3) * 40, h: (depth + 3.6) * 40 }
+    svg.getBoundingClientRect = () => new DOMRect(0, 0, size.w, size.h)
+    const px = (x: number, z: number): { clientX: number; clientY: number } => ({
+      clientX: (x + width / 2 + 1.5) * 40,
+      clientY: (z + depth + 1) * 40
+    })
+    const draw = (from: [number, number], to: [number, number], shiftKey = false): void => {
+      fireEvent.pointerDown(svg, { ...px(...from), button: 0, shiftKey })
+      fireEvent.pointerMove(window, px(...to))
+      expect(document.querySelector('.pn-plan-marquee')).toBeTruthy()
+      fireEvent.pointerUp(window, px(...to))
+      expect(document.querySelector('.pn-plan-marquee')).toBeNull()
+    }
+    const chosen = (): string[] => uiStore.getState().selection.map((s) => s.id)
+    draw([2.5, -1], [1.5, -3])
+    expect(chosen()).toEqual(['F2'])
+    draw([-1, -3], [1, -1], true)
+    expect(chosen()).toEqual(['F2', 'F1'])
+    draw([-1, -3], [5, -1])
+    expect(chosen()).toEqual(['F1', 'F2', 'F3'])
+    // A click in empty space.
+    fireEvent.pointerDown(svg, { ...px(1, -4), button: 0 })
+    fireEvent.pointerUp(window, px(1, -4))
+    expect(chosen()).toEqual([])
+  })
+
   it('without a song there is no timeline to add it to', () => {
     projectStore.getState().loadFrom({ ...project(), song: null }, null, null)
     render(<PlanView />)

@@ -1,5 +1,5 @@
 import { zipSync, unzipSync, strToU8, strFromU8, type Zippable } from 'fflate'
-import type { GenreId, MoodId, Project, Quality, RGB, TabId, SectionShot } from '../model/types'
+import type { GenreId, MoodId, Project, Quality, RGB, SectionPlace, TabId, SectionShot } from '../model/types'
 import { sanitizeShot } from '../camera/pose'
 import { newId } from '../model/ids'
 import type { AudioTrim } from '../analysis/trim'
@@ -8,6 +8,8 @@ import { isSectionKind, kindFromName } from '../model/sectionKinds'
 import { isAutoEffectId } from '../autoprog/allowed'
 import { isGenreId, suggestedMainColor } from '../autoprog/genres'
 import { MOODS } from '../analysis/mood'
+import { MAX_MOODS } from '../autoprog/moods'
+import { isSpotColorId, isSpotEffect } from '../autoprog/spotLook'
 import { isPyro } from '../effects/pyro'
 import { isCrowdMode } from '../anim/crowdScenes'
 import { lookFromId, sanitizeLook, sanitizeSecond } from '../model/memberLook'
@@ -177,6 +179,19 @@ function shotOf(raw: unknown): { shot?: SectionShot } {
   return shot ? { shot } : {}
 }
 
+/** Where the musicians go in a section; an unknown place = automatic. */
+function readMoves(raw: unknown): { moves?: Record<string, SectionPlace> } {
+  if (!isRecord(raw)) return {}
+  const moves: Record<string, SectionPlace> = {}
+  for (const [id, v] of Object.entries(raw)) {
+    if (id === '__proto__') continue
+    if (v === 'place' || v === 'devant' || v === 'dehors') moves[id] = v
+    else if (isRecord(v) && Number.isFinite(v.x) && Number.isFinite(v.z))
+      moves[id] = { x: Number(v.x), z: Number(v.z) }
+  }
+  return Object.keys(moves).length > 0 ? { moves } : {}
+}
+
 function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown> | null {
   if (raw === undefined || raw === null) return null
   if (!isRecord(raw) || !isRecord(raw.grid) || !Array.isArray(raw.grid.beatTimes)) return corrupt()
@@ -194,17 +209,26 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
   const beats = Math.max(1, beatTimes.length)
   const sections = records(raw.sections, [
     { id: newId(), name: 'Partie 1', kind: 'autre', start: 0, end: beats, free: false }
-  ]).map(({ crowd, shot, ...sec }) => ({
+  ]).map(({ crowd, shot, color, mood, spot, spotColor, spotEffect, moves, ...sec }) => ({
     ...sec,
     kind: isSectionKind(sec.kind) ? sec.kind : kindFromName(typeof sec.name === 'string' ? sec.name : ''),
     // Absent = automatic; an unknown choice falls back to it.
     ...(isCrowdMode(crowd) ? { crowd } : {}),
+    ...(isRgb(color) ? { color } : {}),
+    ...(isMood(mood) ? { mood } : {}),
+    ...(typeof spot === 'string' && spot ? { spot } : {}),
+    ...(isSpotColorId(spotColor) || isRgb(spotColor) ? { spotColor } : {}),
+    ...(isSpotEffect(spotEffect) ? { spotEffect } : {}),
+    ...readMoves(moves),
     ...shotOf(shot)
   }))
   const genre = isGenreId(raw.genre) ? raw.genre : DEFAULT_GENRE
   const mood = isMood(raw.mood) ? raw.mood : DEFAULT_MOOD
   const validColor = isRgb(raw.mainColor)
-  const { autoExcluded, ...rest } = raw
+  const { autoExcluded, moreMoods, ...rest } = raw
+  const more = Array.isArray(moreMoods)
+    ? [...new Set(moreMoods.filter(isMood))].filter((m) => m !== mood).slice(0, MAX_MOODS - 1)
+    : []
   const excluded = Array.isArray(autoExcluded) ? [...new Set(autoExcluded.filter(isAutoEffectId))] : []
   const seed = raw.programSeed
   const bpm = raw.baseBpm
@@ -212,6 +236,8 @@ function normalizeSong(raw: unknown, projectId: unknown): Record<string, unknown
     ...rest,
     // Absent = every effect allowed.
     ...(excluded.length > 0 ? { autoExcluded: excluded } : {}),
+    // Absent = a single mood.
+    ...(more.length > 0 ? { moreMoods: more } : {}),
     genre,
     mainColor: validColor ? raw.mainColor : suggestedMainColor(genre, mood),
     mainColorCustom: validColor && raw.mainColorCustom === true,
@@ -234,7 +260,7 @@ function normalizeTrack({ solo, ...t }: Record<string, unknown>): Record<string,
   }
   return {
     ...t,
-    ...(solo === true && target.kind === 'fixture' ? { solo } : {}),
+    ...(solo === true ? { solo } : {}),
     expanded: typeof t.expanded === 'boolean' ? t.expanded : false,
     lanes: records(t.lanes).map((lane) => ({
       ...lane,

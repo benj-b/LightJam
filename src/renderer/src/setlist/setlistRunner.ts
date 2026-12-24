@@ -1,9 +1,19 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Project } from '@core/model/types'
-import { ARRIVE_SEC, DIP_SEC, dipFrom, OUT_SEC, type Interlude } from '@core/setlist/interlude'
+import {
+  ARRIVE_SEC,
+  CLOSING_SEC,
+  COME_BACK_SEC,
+  DIP_SEC,
+  dipFrom,
+  goneBy,
+  OPENING_SEC,
+  OUT_SEC,
+  type Interlude
+} from '@core/setlist/interlude'
 import { sceneChanges } from '@core/setlist/sceneChange'
 import type { SetlistSong, TransitionKind } from '@core/setlist/setlist'
-import { firstBeat, lastBeat, planWalks } from '@core/setlist/walk'
+import { firstBeat, lastBeat, planEntering, planLeaving, planWalks } from '@core/setlist/walk'
 import { getTransport, type Transport } from '../audio/transport'
 import { projectStore, type ProjectState, type ProjectStore } from '../store/projectStore'
 import { setlistStore, type SetlistStore } from '../store/setlistStore'
@@ -66,14 +76,23 @@ export function createSetlistRunner({
 
   /** The stage as the last song played left it. */
   let left: { project: Project; beat: number } | null = null
+  /** When the musicians are all off the stage, on the clock of the interlude; null when they stay. */
+  let gone: number | null = null
 
   const change = (patch: Partial<Interlude>): void => {
     const current = stageInterlude()
     if (current) setInterlude({ ...current, ...patch })
   }
 
-  /** The song on stage is over: the light and the musicians wait for the next one. */
-  const breakOff = (kind: TransitionKind, next: SetlistSong | undefined): void => {
+  /**
+   * The song on stage is over: the light and the musicians wait for the next one. `leaveBy`: they
+   * walk off the stage until then.
+   */
+  const breakOff = (
+    kind: TransitionKind,
+    next: SetlistSong | undefined,
+    leaveBy: number | null = null
+  ): void => {
     const current = stageInterlude()
     // Skipping a song before it starts: the same wait goes on.
     if (current && current.start === null) return
@@ -82,6 +101,7 @@ export function createSetlistRunner({
     const beat = shown.song ? Math.min(playheadBeat, lastBeat(shown.song)) : playheadBeat
     if (beat !== playheadBeat) setPlayhead(beat)
     left = { project: shown, beat }
+    gone = leaveBy
     const info = next && setlist.getState().infos[next.id]
     const zero = performance.now()
     setInterlude(
@@ -91,38 +111,56 @@ export function createSetlistRunner({
         darkFrom: kind === 'noir' ? 0 : null,
         changed: null,
         start: null,
-        walks: new Map(),
+        walks: leaveBy === null ? new Map() : planLeaving(left, ARRIVE_SEC, leaveBy),
         left
       },
       () => (performance.now() - zero) / 1000
     )
   }
 
-  /** Puts a song on stage: in the dark if that shows. False when another turn began meanwhile. */
+  /**
+   * Puts a song on stage: in the dark if that shows. Gives when it can start, null when another
+   * turn began meanwhile.
+   */
   const enter = async (
     next: Project,
-    startSec: number,
+    wantedSec: number,
     dropped: () => boolean,
     swap: () => void
-  ): Promise<boolean> => {
-    const plan = (at: number): ReturnType<typeof planWalks> =>
-      left ? planWalks(left, next, at, startSec - ARRIVE_SEC) : { walks: new Map(), jumps: false }
+  ): Promise<number | null> => {
+    // They need time to come back, however long the song was to load.
+    const startsAt = (at: number): number =>
+      gone === null || next.members.length === 0
+        ? wantedSec
+        : Math.max(wantedSec, at + (left ? COME_BACK_SEC : OPENING_SEC - OUT_SEC))
+    const plan = (at: number): ReturnType<typeof planWalks> => {
+      const startSec = startsAt(at)
+      if (gone !== null) return planEntering(next, at, startSec - ARRIVE_SEC)
+      return left
+        ? planWalks(left, next, at, startSec - ARRIVE_SEC)
+        : { walks: new Map(), jumps: false }
+    }
     const noir = stageInterlude()?.kind === 'noir'
-    let ready = OUT_SEC
+    const out = Math.max(OUT_SEC, gone ?? 0)
+    let ready = out
     if (!noir) {
       const now = interludeNow()
       // A black already there (the song before was passed over) is not cut short.
       const { dark } = stageLight()
       const shows =
         dark > 0 ||
+        !left ||
+        // Passed over while they were coming in: they start again from the sides.
+        (gone !== null && stageInterlude()?.changed !== null) ||
         sceneChanges(project.getState().project, next) ||
-        plan(Math.max(OUT_SEC, now)).jumps
-      const from = dipFrom(now, dark)
+        plan(Math.max(out, now)).jumps
+      // Once they are off, when they leave.
+      const from = gone === null ? dipFrom(now, dark) : Math.max(dipFrom(now, dark), out - DIP_SEC)
       change({ darkFrom: shows ? from : null, changed: null })
       if (shows) ready = Math.max(ready, from + DIP_SEC)
     }
     await until(performance.now() + (ready - interludeNow()) * 1000)
-    if (dropped()) return false
+    if (dropped()) return null
     swap()
     if (next.song) ui.getState().setPlayhead(firstBeat(next.song))
     const changed = interludeNow()
@@ -133,7 +171,7 @@ export function createSetlistRunner({
       color: next.song?.mainColor ?? null,
       walks: noir ? new Map() : plan(changed).walks
     })
-    return true
+    return noir ? wantedSec : startsAt(changed)
   }
 
   const until = (ms: number): Promise<void> =>
@@ -169,6 +207,7 @@ export function createSetlistRunner({
     ui.getState().setSetlist(false)
     setInterlude(null)
     left = null
+    gone = null
   }
 
   /** Plays the first song from `index` that can be, not before `startMs`. */
@@ -191,14 +230,15 @@ export function createSetlistRunner({
       const next = { ...file.project, ui: { ...file.project.ui, quality } }
       const swap = (): void =>
         project.setState({ project: next, audio: file.audio, past: [], future: [] })
-      if (!(await enter(next, startSec, dropped, swap))) return
+      const at = await enter(next, startSec, dropped, swap)
+      if (at === null) return
       const ready = await soundReady()
       if (dropped()) return
       if (!ready) {
         pass(song, SKIP_REASONS.muet)
         continue
       }
-      await until(startMs)
+      await until(performance.now() + (at - interludeNow()) * 1000)
       if (dropped()) return
       transport.play()
       change({ start: interludeNow() })
@@ -207,6 +247,9 @@ export function createSetlistRunner({
     }
     view.setState({ phase: 'fin', index: songs.length - 1 })
     const lit = stageInterlude()?.kind !== 'noir'
+    // The musicians walk off first.
+    if (lit && gone !== null) await until(performance.now() + (gone - interludeNow()) * 1000)
+    if (dropped()) return
     if (lit) change({ darkFrom: dipFrom(interludeNow(), stageLight().dark), changed: null })
     await until(performance.now() + (lit ? OUT_SEC : OUT_SEC - interludeNow()) * 1000)
     if (!dropped()) stop()
@@ -215,8 +258,11 @@ export function createSetlistRunner({
   /** The song at `index` is over, or cut short: the next one after the time set. */
   const goOn = (index: number): void => {
     const next = songs[index + 1]
-    const { kind, sec } = songs[index].transition
-    breakOff(next ? kind : 'noir', next)
+    const { kind, sec, leave } = songs[index].transition
+    if (next) breakOff(kind, next, leave && kind !== 'noir' ? goneBy(sec) : null)
+    else if (setlist.getState().exit && project.getState().project.members.length > 0)
+      breakOff('tamisee', next, CLOSING_SEC)
+    else breakOff('noir', next)
     void playFrom(index + 1, performance.now() + sec * 1000)
   }
 
@@ -241,8 +287,19 @@ export function createSetlistRunner({
       u.setSetlist(true)
       view.setState({ skipped: [] })
       setInterlude(null)
-      breakOff('noir', songs[index])
-      void playFrom(index, performance.now() + OUT_SEC * 1000)
+      const info = setlist.getState().infos[songs[index].id]
+      const walkOn =
+        index === 0 &&
+        setlist.getState().entrance &&
+        info?.status === 'ok' &&
+        info.members.length > 0
+      breakOff(walkOn ? 'tamisee' : 'noir', songs[index])
+      if (walkOn) {
+        // Nobody on stage: the band of the open project has nothing to do with the concert.
+        left = null
+        gone = 0
+      }
+      void playFrom(index, performance.now() + (walkOn ? OPENING_SEC : OUT_SEC) * 1000)
     },
     togglePause() {
       const { phase } = view.getState()

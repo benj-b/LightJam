@@ -382,11 +382,13 @@ function App(): React.JSX.Element {
       if (answering.current !== pending) return
       setUsedFallback(analysis.usedFallback)
     }
+    const [mood, ...moreMoods] = answers.moods
     const built: Song = {
       kind: answers.kind,
       title: answers.title,
       artist: answers.artist,
-      mood: answers.mood,
+      mood,
+      ...(moreMoods.length > 0 ? { moreMoods } : {}),
       audioFileName: audio.name,
       durationSec: analysis.durationSec,
       grid: analysis.grid,
@@ -395,7 +397,7 @@ function App(): React.JSX.Element {
       kicks: analysis.kicks,
       mode: analysis.mode,
       genre: answers.genre,
-      mainColor: answers.mainColor ?? suggestedMainColor(answers.genre, answers.mood),
+      mainColor: answers.mainColor ?? suggestedMainColor(answers.genre, mood),
       mainColorCustom: answers.mainColor !== null,
       programSeed: Math.floor(Math.random() * 2 ** 31),
       baseBpm: analysis.baseBpm

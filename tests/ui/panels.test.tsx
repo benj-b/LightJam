@@ -188,9 +188,9 @@ describe('PlanView', () => {
     expect(patch.position!.y).toBe(6)
   })
 
-  it('« Grouper la sélection » needs two fixtures and creates « Groupe n »', () => {
+  it('« Grouper » needs two fixtures and creates « Groupe n »', () => {
     render(<PlanView />)
-    const button = screen.getByRole('button', { name: 'Grouper la sélection' }) as HTMLButtonElement
+    const button = screen.getByRole('button', { name: 'Grouper' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     act(() => uiStore.getState().select([{ kind: 'fixture', id: 'F1' }, { kind: 'fixture', id: 'F2' }]))
     expect(button.disabled).toBe(false)
@@ -629,8 +629,8 @@ describe('Fields follow the store (fix round 1)', () => {
   it('Delete or Backspace typed in an Inspector field does not delete the selection', () => {
     const p = fullProject()
     p.song!.sections = [
-      { id: 'S1', name: 'Intro', start: 0, end: 16, free: false },
-      { id: 'S2', name: 'Couplet', start: 16, end: 32, free: false }
+      { id: 'S1', name: 'Intro', kind: 'intro', start: 0, end: 16, free: false },
+      { id: 'S2', name: 'Couplet', kind: 'couplet', start: 16, end: 32, free: false }
     ]
     projectStore.getState().loadFrom(p, null, null)
     uiStore.getState().select([{ kind: 'section', id: 'S1' }])

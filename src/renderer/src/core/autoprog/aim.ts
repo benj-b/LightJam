@@ -1,11 +1,27 @@
-import type { Fixture, FixtureTypeId, PanTilt, Vec3 } from '../model/types'
+import type { Fixture, FixtureTypeId, Member, PanTilt, Vec3 } from '../model/types'
 
-/** Height aimed at for a douche on a singer: about head height, in metres above the stage. */
+/** Height aimed at on a singer: about head height, in metres above the stage. */
 export const DOUCHE_AIM_HEIGHT = 1.7
-/** Same, for a seated singer (a drummer who sings): about seated head height. */
+/** Same, for a seated musician (a drummer): about seated head height. */
 export const SEATED_AIM_HEIGHT = 1.15
 /** Height aimed at for a spot on a guitarist: about the guitar body. */
 export const SOLO_AIM_HEIGHT = 1.3
+
+/**
+ * Where a light aims at a musician: the face, or the instrument of who only plays it. `at`: where
+ * they stand when not at their own place.
+ */
+export function memberTarget({ position, instrument, sings }: Member, at?: Vec3): Vec3 {
+  const strings = instrument === 'guitare' || instrument === 'basse'
+  const height =
+    instrument === 'batterie' && !at
+      ? SEATED_AIM_HEIGHT
+      : strings && !sings
+        ? SOLO_AIM_HEIGHT
+        : DOUCHE_AIM_HEIGHT
+  const { x, y, z } = at ?? position
+  return { x, y: y + height, z }
+}
 
 /**
  * Height of the tilt axis above the floor for a floor-mounted fixture: the 3D model raises its

@@ -3,7 +3,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { clickTrackWav, launchApp } from './helpers'
+import { clickTrackWav, drawn, launchApp } from './helpers'
 
 let app: ElectronApplication
 let page: Page
@@ -99,6 +99,7 @@ test('program a single light: from the plan or the 3D, with its group or in solo
   await expect.poll(() => glow(light)).toBe(before)
 
   // The same from the 3D; moving the camera with the right button opens no menu.
+  await drawn(page)
   const at = (await page.evaluate(
     (id) =>
       (window as unknown as { __lightjamStage: Hook }).__lightjamStage.screenPosition(

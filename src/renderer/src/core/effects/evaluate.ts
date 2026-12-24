@@ -3,6 +3,9 @@ import type {
   Beat, Clip, Fixture, FixtureState, Id, Keyframe, Lane, PanTilt, ParamId, ParamValue, Project, RGB, Track
 } from '../model/types'
 import { beatsPerBarAt, feltBeat } from '../time/beatGrid'
+import { aimAt, memberTarget } from '../autoprog/aim'
+import { moveAt } from '../stage/moves'
+import { leadSinger } from '../model/memberLook'
 import { EFFECTS, type EffectCtx } from './registry'
 
 const NO_KICKS: Beat[] = []
@@ -71,17 +74,34 @@ function clipValue(
   return def.evaluate(ctx)
 }
 
+/** Pan / tilt of a light put on a musician, wherever they go (the singer when none is chosen); undefined without them. */
+function aimedAt(
+  project: Project, { params }: Clip, fixture: Fixture, beat: Beat
+): PanTilt | undefined {
+  const { members } = project
+  const m = params.membre
+    ? members.find((x) => x.id === params.membre)
+    : (leadSinger(members) ?? members[0])
+  return m && aimAt(fixture, memberTarget(m, moveAt(project, m.id, beat) ?? undefined))
+}
+
 /** Value of one lane at `beat`: last covering clip wins, else keyframes; undefined when the lane does not respond. */
 function laneValue(
-  project: Project, lane: Lane, beat: Beat, index: number, count: number, aim: PanTilt | null
+  project: Project, lane: Lane, beat: Beat, index: number, count: number, fixture: Fixture | null
 ): ParamValue | undefined {
   for (let i = lane.clips.length - 1; i >= 0; i--) {
     const c = lane.clips[i]
     if (beat >= c.start && beat < c.start + c.length) {
+      if (c.effectId === 'viser') {
+        const at = fixture && aimedAt(project, c, fixture, beat)
+        if (at) return at
+        continue
+      }
       const v = clipValue(project, c, beat, index, count)
       if (v === undefined) continue
       // Movement clips are offsets from the rest aim; keyframes are absolute.
-      if (aim && isPanTilt(v)) return { pan: aim.pan + v.pan, tilt: aim.tilt + v.tilt }
+      if (fixture && isPanTilt(v))
+        return { pan: fixture.aim.pan + v.pan, tilt: fixture.aim.tilt + v.tilt }
       return v
     }
   }
@@ -91,7 +111,7 @@ function laneValue(
 interface Source { track: Track; index: number; count: number }
 
 function resolve(
-  project: Project, sources: Source[], param: ParamId, beat: Beat, aim: PanTilt | null
+  project: Project, sources: Source[], param: ParamId, beat: Beat, fixture: Fixture | null
 ): ParamValue | undefined {
   // Sources are ordered by priority (ascending); the last one that responds wins.
   for (let s = sources.length - 1; s >= 0; s--) {
@@ -99,7 +119,7 @@ function resolve(
     for (let l = track.lanes.length - 1; l >= 0; l--) {
       const lane = track.lanes[l]
       if (lane.param !== param) continue
-      const v = laneValue(project, lane, beat, index, count, aim)
+      const v = laneValue(project, lane, beat, index, count, fixture)
       if (v !== undefined) return v
     }
   }
@@ -129,6 +149,7 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
   const group: Source[] = []
   const own: Source[] = []
   let solo = false
+  let soloGroup = false
   for (const track of project.program.tracks) {
     if (track.target.kind === 'fixture') {
       if (track.target.id !== fixtureId) continue
@@ -138,11 +159,16 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
       const g = project.groups.find((x) => x.id === track.target.id)
       if (!g) continue
       const index = g.fixtureIds.indexOf(fixtureId)
-      if (index >= 0) group.push({ track, index, count: g.fixtureIds.length })
+      if (index < 0) continue
+      group.push({ track, index, count: g.fixtureIds.length })
+      if (track.solo) soloGroup = true
     }
   }
   if (group.length === 0 && own.length === 0) return state
-  const sources = solo ? own : group.concat(own)
+  // In solo, alone or with others: nothing comes from its other groups.
+  const sources = solo
+    ? own
+    : (soloGroup ? group.filter((s) => s.track.solo) : group).concat(own)
 
   const intensity = resolve(project, sources, 'intensity', beat, null)
   if (typeof intensity === 'number') state.intensity = intensity
@@ -150,7 +176,7 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
   if (color && isRGB(color)) state.color = color
   const temp = resolve(project, sources, 'colorTemp', beat, null)
   if (typeof temp === 'number') state.colorTemp = temp
-  const move = resolve(project, sources, 'movement', beat, aim)
+  const move = resolve(project, sources, 'movement', beat, fixture)
   if (move && isPanTilt(move)) { state.pan = move.pan; state.tilt = move.tilt }
   const zoom = resolve(project, sources, 'zoom', beat, null)
   if (typeof zoom === 'number') state.zoom = zoom

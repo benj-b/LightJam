@@ -8,6 +8,7 @@ import { createUiStore, type UiStore } from '../../src/renderer/src/store/uiStor
 import { createSetlistRunner, type SetlistRunner } from '../../src/renderer/src/setlist/setlistRunner'
 import { interludeNow, stageInterlude, stageLight } from '../../src/renderer/src/setlist/stageInterlude'
 import type { ReadSong } from '../../src/renderer/src/setlist/readSong'
+import type { Walk } from '@core/setlist/walk'
 import { constantGrid } from '@core/time/beatGrid'
 import { showProject } from '../helpers/shows'
 
@@ -371,5 +372,118 @@ describe('a lit transition', () => {
     // 16 s at 120 BPM: the part ends at beat 32.
     expect(ui.getState().playheadBeat).toBeLessThan(32)
     expect(ui.getState().playheadBeat).toBeGreaterThan(31.9)
+  })
+})
+
+describe('walking on and off the stage', () => {
+  const members = [{
+    id: 'lea', name: 'Léa', instrument: 'guitare', sings: false, second: null, rotationY: 0,
+    position: { x: 2, y: 0, z: -3 }, look: {}
+  } as never]
+  const walk = (): Walk | undefined => stageInterlude()?.walks.get('lea')
+  beforeEach(async () => {
+    for (const { read } of Object.values(files))
+      (read as { project: ReturnType<typeof showProject> }).project.members = members
+    const { songs, setInfo, setTransition } = setlist.getState()
+    for (const s of songs) {
+      setInfo(s.id, s.path, { status: 'ok', durationSec: 16, members } as never)
+      setTransition(s.id, { kind: 'tamisee' })
+    }
+  })
+
+  it('the band comes in on the lit stage of the first song, which starts once it is there', async () => {
+    runner.start()
+    await pass(1500)
+    expect(title()).toBe('A')
+    expect(played).toEqual([])
+    expect(stageLight()).toMatchObject({ dark: 0, wait: 1 })
+    expect(walk()).toMatchObject({ enters: true })
+    expect(walk()!.start.x).toBeGreaterThan(5)
+    expect(walk()!.end.x).toBe(2)
+    expect(walk()!.until).toBeLessThan(7)
+    await pass(5600)
+    expect(played).toEqual(['A'])
+  })
+
+  it('not when the user does not want it, nor from another song than the first', async () => {
+    setlist.getState().setWalkOn({ entrance: false })
+    runner.start()
+    await pass(1100)
+    expect(played).toEqual(['A'])
+    runner.stop()
+    setlist.getState().setWalkOn({ entrance: true })
+    runner.start(1)
+    await pass(1100)
+    expect(played).toEqual(['A', 'B'])
+  })
+
+  it('a transition where they leave: off, then back, with time for both', async () => {
+    const [a] = setlist.getState().songs
+    setlist.getState().setTransition(a.id, { leave: true })
+    expect(setlist.getState().songs[0].transition).toEqual({ kind: 'tamisee', sec: 12, leave: true })
+    runner.start()
+    await pass(7200)
+    end()
+    await pass(100)
+    expect(walk()).toMatchObject({ leaves: true })
+    expect(walk()!.end.x).toBeGreaterThan(5)
+    await pass(5000)
+    expect(title()).toBe('A')
+    expect(walk()!.until).toBeLessThan(5.9)
+    await pass(1000)
+    expect(title()).toBe('B')
+    expect(walk()).toMatchObject({ enters: true })
+    expect(stageLight().dark).toBe(0)
+    await pass(6000)
+    expect(played).toEqual(['A', 'B'])
+  })
+
+  it('a long song to load leaves them the time to come back', async () => {
+    song('B', 100)
+    ;(files.B.read as { project: ReturnType<typeof showProject> }).project.members = members
+    const [a] = setlist.getState().songs
+    setlist.getState().setTransition(a.id, { leave: true })
+    runner.start(0)
+    await pass(7200)
+    readMs = 11_500
+    end()
+    await pass(12_500)
+    expect([title(), played]).toEqual(['B', ['A']])
+    expect(walk()).toMatchObject({ enters: true })
+    await pass(3000)
+    expect(played).toEqual(['A', 'B'])
+  })
+
+  it('« suivant » while they come in: they start again from the sides, in the dark', async () => {
+    const [a] = setlist.getState().songs
+    setlist.getState().setTransition(a.id, { leave: true })
+    runner.start()
+    await pass(7200)
+    end()
+    await pass(8000)
+    expect(title()).toBe('B')
+    runner.next()
+    let dark = 0
+    for (let ms = 0; ms < 1000 && title() === 'B'; ms += 10) {
+      await pass(10)
+      dark = stageLight().dark
+    }
+    expect(title()).toBe('C')
+    expect(dark).toBeCloseTo(1)
+    expect(walk()).toMatchObject({ enters: true })
+  })
+
+  it('after the last song they walk off, then the light goes', async () => {
+    runner.start(2)
+    await pass(1100)
+    end()
+    await pass(3000)
+    expect(view().phase).toBe('fin')
+    expect(walk()).toMatchObject({ leaves: true })
+    expect(stageLight()).toMatchObject({ dark: 0, wait: 1 })
+    await pass(3500)
+    expect(stageLight().dark).toBe(1)
+    await pass(700)
+    expect([view().phase, title()]).toEqual(['arret', 'Ouvert'])
   })
 })

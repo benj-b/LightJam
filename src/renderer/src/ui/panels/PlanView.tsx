@@ -7,7 +7,8 @@ import { uiStore, useUiStore, type SelectionItem } from '../../store/uiStore'
 import { startDrag } from '../timeline/context'
 import { LightMenu, type LightMenuAt } from '../timeline/LightMenu'
 import { INSTRUMENT_LABELS, memberTag } from './labels'
-import { keys } from '../platform'
+import { isAdditive, keys } from '../platform'
+import { programTogether, selectedLights, selectForMenu } from '../timeline/programLight'
 import { nextGroupName } from './placement'
 import { clampToStage, snap5cm } from '@core/stage/placement'
 import './panels.css'
@@ -18,6 +19,16 @@ const BACK_MARGIN = 1
 const FRONT_MARGIN = 2.6
 /** Scale assumed when the SVG cannot be measured (jsdom). */
 const FALLBACK_PX_PER_M = 40
+/** Radius of the dot of a light, in metres. */
+const DOT = 0.22
+const CHOOSE_TWO = 'Choisis au moins deux lumières : Maj+clic, ou un rectangle sur le plan'
+
+interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
 /** Fixture colours refresh at most this often while playing. */
 const PLAYING_REFRESH_MS = 100
 
@@ -61,11 +72,13 @@ function useThrottledPlayhead(): Beat {
 /** Top view of the stage to scale: fixtures as dots of their current colour, members as tags. */
 export function PlanView(): React.JSX.Element {
   const project = useProjectStore((s) => s.project)
-  const { stage, fixtures, members } = project
+  const { stage, fixtures, members, groups } = project
   const selection = useUiStore((s) => s.selection)
   const beat = useThrottledPlayhead()
   const svgRef = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<Move[]>([])
+  /** Selection rectangle being drawn, in metres. */
+  const [marquee, setMarquee] = useState<Box | null>(null)
   const [menu, setMenu] = useState<LightMenuAt | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
 
@@ -91,9 +104,11 @@ export function PlanView(): React.JSX.Element {
 
   const isSelected = (kind: SelectionItem['kind'], id: string): boolean =>
     selection.some((s) => s.kind === kind && s.id === id)
-  const selectedFixtures = selection
-    .filter((s) => s.kind === 'fixture' && fixtures.some((f) => f.id === s.id))
-    .map((s) => s.id)
+  const selectedFixtures = selectedLights(project, selection)
+  /** Selected by itself, or with its group. */
+  const isRinged = (id: string): boolean =>
+    isSelected('fixture', id) ||
+    groups.some((g) => isSelected('group', g.id) && g.fixtureIds.includes(id))
 
   const pxPerMetre = (): number => {
     const r = svgRef.current?.getBoundingClientRect()
@@ -110,7 +125,7 @@ export function PlanView(): React.JSX.Element {
     e.stopPropagation()
     e.preventDefault()
     const ui = uiStore.getState()
-    const additive = e.shiftKey
+    const additive = isAdditive(e)
     const entry = { kind, id: item.id }
     const wasSelected = isSelected(kind, item.id)
     if (!wasSelected) ui.select([entry], additive)
@@ -132,6 +147,45 @@ export function PlanView(): React.JSX.Element {
         else if (wasSelected) ui.toggleSelected(entry)
       },
       cancel: () => setDrag([])
+    })
+  }
+
+  /** A press in empty space: a click unselects, a drag draws a rectangle around lights. */
+  const pressEmpty = (e: React.PointerEvent): void => {
+    if (e.button !== 0) return
+    const ui = uiStore.getState()
+    const base = isAdditive(e) ? ui.selection : []
+    if (!isAdditive(e)) ui.clearSelection()
+    const r = e.currentTarget.getBoundingClientRect()
+    const scale = pxPerMetre()
+    // The drawing is centred in the panel.
+    const x0 = (e.clientX - r.left - r.width / 2) / scale + box.x + box.w / 2
+    const z0 = (e.clientY - r.top - r.height / 2) / scale + box.y + box.h / 2
+    startDrag(e, {
+      move: (dx, dy) => {
+        const [x1, z1] = [x0 + dx / scale, z0 + dy / scale]
+        const to = {
+          x: Math.min(x0, x1),
+          y: Math.min(z0, z1),
+          w: Math.abs(x1 - x0),
+          h: Math.abs(z1 - z0)
+        }
+        setMarquee(to)
+        const inside = fixtures.filter(
+          ({ position: { x, z } }) =>
+            x > to.x - DOT && x < to.x + to.w + DOT && z > to.y - DOT && z < to.y + to.h + DOT
+        )
+        ui.select(base)
+        ui.select(
+          inside.map((f) => ({ kind: 'fixture', id: f.id })),
+          true
+        )
+      },
+      end: () => setMarquee(null),
+      cancel: () => {
+        setMarquee(null)
+        ui.select(base)
+      }
     })
   }
 
@@ -159,17 +213,34 @@ export function PlanView(): React.JSX.Element {
         <button
           type="button"
           className="pn-button"
+          disabled={selectedFixtures.length < 2 || !project.song}
+          title={
+            !project.song
+              ? "Importe d'abord un morceau"
+              : selectedFixtures.length < 2
+                ? keys(CHOOSE_TWO)
+                : 'Une seule ligne dans la timeline pour toutes ces lumières'
+          }
+          onClick={() => programTogether(selectedFixtures)}
+        >
+          Programmer ensemble
+        </button>
+        <button
+          type="button"
+          className="pn-button"
           disabled={selectedFixtures.length < 2}
           title={
             selectedFixtures.length < 2
-              ? keys('Sélectionne au moins deux appareils (Maj+clic)')
-              : undefined
+              ? keys(CHOOSE_TWO)
+              : 'Un groupe reçoit le même éclairage automatique'
           }
           onClick={groupSelection}
         >
-          Grouper la sélection
+          Grouper
         </button>
-        <span className="pn-hint">{keys('Clic droit : programmer · Glisser : déplacer · Maj+clic : en choisir plusieurs')}</span>
+        <span className="pn-hint">
+          {keys('Clic droit : programmer · Maj+clic ou un rectangle : en choisir plusieurs')}
+        </span>
       </div>
       <svg
         ref={svgRef}
@@ -178,9 +249,7 @@ export function PlanView(): React.JSX.Element {
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label="Plan de la scène vu de dessus"
-        onPointerDown={(e) => {
-          if (e.button === 0 && !e.shiftKey) uiStore.getState().clearSelection()
-        }}
+        onPointerDown={pressEmpty}
       >
         <rect
           className="pn-plan-stage"
@@ -239,7 +308,7 @@ export function PlanView(): React.JSX.Element {
 
         {fixtures.map((f) => {
           const c = colours.get(f.id)
-          const selected = isSelected('fixture', f.id)
+          const selected = isRinged(f.id)
           return (
             <g
               key={f.id}
@@ -250,17 +319,26 @@ export function PlanView(): React.JSX.Element {
               onPointerDown={(e) => press(e, 'fixture', f)}
               onContextMenu={(e) => {
                 e.preventDefault()
-                uiStore.getState().select([{ kind: 'fixture', id: f.id }])
+                selectForMenu(f.id)
                 setMenu({ id: f.id, x: e.clientX, y: e.clientY })
               }}
             >
               <title>{f.name}</title>
               {selected && <circle className="pn-plan-ring" r={0.36} />}
-              <circle className="pn-plan-dot-bg" r={0.22} />
-              <circle r={0.22} fill={c?.fill} fillOpacity={c?.opacity} />
+              <circle className="pn-plan-dot-bg" r={DOT} />
+              <circle r={DOT} fill={c?.fill} fillOpacity={c?.opacity} />
             </g>
           )
         })}
+        {marquee && (
+          <rect
+            className="pn-plan-marquee"
+            x={marquee.x}
+            y={marquee.y}
+            width={marquee.w}
+            height={marquee.h}
+          />
+        )}
       </svg>
       {menu && <LightMenu at={menu} onClose={closeMenu} />}
     </div>

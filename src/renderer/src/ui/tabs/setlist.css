@@ -96,6 +96,9 @@
 .setlist-warn {
   color: #ffb866;
 }
+.setlist-walk {
+  margin: 6px 0;
+}
 .setlist-gap {
   padding-top: 4px;
   border-top: 1px dashed var(--pn-line);

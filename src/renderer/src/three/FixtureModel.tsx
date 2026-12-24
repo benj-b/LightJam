@@ -8,6 +8,7 @@ import { evaluateFixtureState } from '@core/effects/evaluate'
 import { isPyro, type PyroKind } from '@core/effects/pyro'
 import { projectStore } from '../store/projectStore'
 import { uiStore } from '../store/uiStore'
+import { isAdditive } from '../ui/platform'
 import { stageInterlude, stageLight } from '../setlist/stageInterlude'
 import { beamProps, createBeamProps } from './beamProps'
 import { mixWaiting } from './waitingLight'
@@ -159,7 +160,7 @@ function FixtureModelImpl(props: Props): React.JSX.Element {
   const handlers: Handlers = {
     onClick: (e) => {
       e.stopPropagation()
-      onSelect(fixture.id, e.shiftKey)
+      onSelect(fixture.id, isAdditive(e))
     },
     onContextMenu: onMenu
       ? (e) => {

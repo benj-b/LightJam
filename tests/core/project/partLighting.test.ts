@@ -20,7 +20,7 @@ function show(parts: Part[], o: { genre?: GenreId; kit?: KitLevel; seed?: number
   p.members = [member('guitare', 2), member('chant', 0)]
   const total = parts.reduce((a, [, n]) => a + n, 0)
   let at = 0
-  const sections: Section[] = parts.map(([kind, n], i) => ({ id: `s${i}`, name: kind, kind, start: at, end: (at += n), free: false }))
+  const sections: Section[] = parts.map(([kind, n], i) => ({ id: `s${i}`, name: kind, kind, start: at, end: (at += n), free: false, moves: { guitare: 'place' } }))
   p.song = {
     kind: 'compo', title: 't', artist: null, mood: 'energique', audioFileName: 'a.wav', durationSec: total / 2,
     grid: constantGrid(120, total / 2), sections, energyPerBeat: Array.from({ length: total }, () => 0.6), kicks: [], mode: 'majeur',

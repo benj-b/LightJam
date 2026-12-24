@@ -100,8 +100,11 @@ test('the blanks of a song are cut at import, and stay cut in its file', async (
   await app.evaluate(({ dialog }, open) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [open] })) as never
   }, file)
-  await page.keyboard.press('ControlOrMeta+o')
+  // From an empty project, or « Lecture » would still play the song that is about to be replaced.
   const play = page.locator('.tb-play')
+  await page.keyboard.press('ControlOrMeta+n')
+  await expect(play).toBeDisabled()
+  await page.keyboard.press('ControlOrMeta+o')
   await expect(play).toBeEnabled({ timeout: 15_000 })
   await play.click()
   await expect(play).toHaveAttribute('aria-label', /pause/i)

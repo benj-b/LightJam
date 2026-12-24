@@ -142,6 +142,26 @@ describe('the Setlist tab', () => {
     expect(within(row).getByText('Change de place : Léa (trop court pour les voir marcher)')).toBeTruthy()
   })
 
+  it('the musicians walk on and off: at the ends, and between two songs when asked', async () => {
+    await withSongs('Alpha', 'Beta')
+    fireEvent.click(screen.getByLabelText('Les musiciens entrent en scène au début'))
+    fireEvent.click(screen.getByLabelText('Les musiciens sortent de scène à la fin'))
+    expect(setlistStore.getState()).toMatchObject({ entrance: false, exit: false, dirty: true })
+    const row = within(rows()[0])
+    const leave = (): HTMLElement =>
+      row.getByLabelText('Les musiciens sortent de scène, puis reviennent')
+    fireEvent.click(leave())
+    expect(setlistStore.getState().songs[0].transition).toEqual({ kind: 'noir', sec: 12, leave: true })
+    expect(row.getByText('Dans le noir : on ne les voit pas marcher.')).toBeTruthy()
+    fireEvent.change(row.getByLabelText('Après Alpha'), { target: { value: 'public' } })
+    expect(row.queryByText(/Dans le noir/)).toBeNull()
+    const { id } = setlistStore.getState().songs[0]
+    act(() => setlistStore.getState().setTransition(id, { sec: 5 }))
+    expect(row.getByText('Trop court pour les voir sortir et revenir.')).toBeTruthy()
+    fireEvent.click(leave())
+    expect(setlistStore.getState().songs[0].transition).toEqual({ kind: 'public', sec: 5 })
+  })
+
   it('a .show dropped here joins the list; the open project stays', async () => {
     const dropped = ['Alpha.show', 'Beta.show'].map((n) => new File(['x'], n))
     fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: dropped } })

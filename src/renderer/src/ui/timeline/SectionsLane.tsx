@@ -5,8 +5,16 @@ import { barAt, barStartBeat, beatsPerBarAt } from '@core/time/beatGrid'
 import { beatToX } from './geometry'
 import { copySectionLighting, pasteOnSection } from './clipboard'
 import { startDrag, useTimeline, type NewSectionSpec } from './context'
+import {
+  othersToColor,
+  sameColorLabel,
+  SECTION_SWATCHES,
+  sectionColor,
+  textOn
+} from './sectionColors'
 import { addSectionWithTempo, errorText } from './sectionTempo'
 import { retrackInWorker } from '../../audio/analyzeInWorker'
+import { rgbToHex } from '../panels/format'
 import { projectStore } from '../../store/projectStore'
 import { uiStore, useUiStore } from '../../store/uiStore'
 
@@ -135,6 +143,8 @@ export function SectionsLane({ sections, height }: Props): React.JSX.Element {
     const beat = snap(beatAt(e.clientX))
     const st = projectStore.getState()
     const names = namesFromKinds(sections)
+    const color = sectionColor(s, sections.indexOf(s))
+    const others = othersToColor(sections, s)
     openMenu(e, [
       { label: 'Renommer', onSelect: () => setEditing(s.id) },
       {
@@ -148,6 +158,27 @@ export function SectionsLane({ sections, height }: Props): React.JSX.Element {
         disabled: beat <= s.start || beat >= s.end
       },
       { label: 'Supprimer', onSelect: () => st.removeSection(s.id), disabled: sections.length < 2 },
+      'separator',
+      {
+        label: 'Couleur de la section',
+        swatches: SECTION_SWATCHES,
+        current: color,
+        onPick: (rgb) => st.setSectionColor([s.id], rgb)
+      },
+      {
+        label: sameColorLabel(s),
+        disabled: others.length === 0,
+        onSelect: () =>
+          st.setSectionColor(
+            [s, ...others].map((x) => x.id),
+            color
+          )
+      },
+      {
+        label: 'Couleur automatique',
+        checked: !s.color,
+        onSelect: () => st.setSectionColor([s.id], null)
+      },
       'separator',
       {
         label: "Copier l'éclairage",
@@ -207,14 +238,20 @@ export function SectionsLane({ sections, height }: Props): React.JSX.Element {
             const w = (end - start) * view.zoom
             if (x > width || x + w < 0) return null
             const selected = selection.some((k) => k.kind === 'section' && k.id === s.id)
+            const color = sectionColor(s, i)
             return (
               <div
                 key={s.id}
-                className={`tl-section tl-section-${i % 6}${s.free ? ' tl-section-free' : ''}`}
+                className={`tl-section${s.free ? ' tl-section-free' : ''}`}
                 data-section-id={s.id}
                 data-selected={selected}
                 title={s.free ? `${s.name} (sans tempo)` : s.name}
-                style={{ left: x, width: w }}
+                style={{
+                  left: x,
+                  width: w,
+                  backgroundColor: rgbToHex(color),
+                  color: textOn(color)
+                }}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return
                   uiStore

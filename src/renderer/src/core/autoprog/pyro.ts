@@ -13,6 +13,7 @@ import type {
 } from '../model/types'
 import { barAt, barStartBeat, beatAtFelt, feltBeat } from '../time/beatGrid'
 import { rankedEnergyClasses, type EnergyClass } from './energy'
+import { sectionMoods } from './moods'
 
 // Special effects of the automatic lighting (spec « Éclairage automatique »).
 
@@ -131,7 +132,9 @@ export function pyroClips(
   const runs = runsOf(sections)
   const refrains = runs.filter((r) => r.kind === 'refrain')
   const last = refrains[refrains.length - 1]
-  const calm = CALM_MOODS.has(song.mood)
+  const moods = sectionMoods(song)
+  /** The mood of the part, where it starts. */
+  const lively = (r: Run): boolean => !CALM_MOODS.has(moods[r.sections[0].id])
   const out: PyroClipSpec[] = []
 
   const onBeat = (b: Beat): Beat => beatAtFelt(grid, Math.ceil(feltBeat(grid, b) - EPS))
@@ -167,17 +170,18 @@ export function pyroClips(
   }
 
   // Flames: one beat at the start of each high refrain; alternating over the last refrain's last 2 bars.
-  const flames = calm ? 'jamais' : FLAMES[song.genre]
-  for (const r of flames === 'tout' ? refrains : flames === 'dernier' && last ? [last] : []) {
+  const flames = FLAMES[song.genre]
+  const lit = flames === 'tout' ? refrains : flames === 'dernier' && last ? [last] : []
+  for (const r of lit.filter(lively)) {
     shot('flammes', r, r.start, beatsAfter(onBeat(r.start), 1), { min: 'haute' })
   }
-  if (flames === 'tout' && last) {
+  if (flames === 'tout' && last && lively(last)) {
     const from = Math.max(lastBars(grid, last, 2), beatsAfter(onBeat(last.start), 1))
     shot('flammes', last, from, last.end, { min: 'haute', mode: 'alternance' })
   }
 
   // CO₂: two beats at the start of a refrain right after a breakdown or a pré-refrain.
-  const co2 = calm ? 'jamais' : CO2[song.genre]
+  const co2 = CO2[song.genre]
   const builtUp = refrains.filter((r) => {
     const before = runs[runs.indexOf(r) - 1]
     return (
@@ -186,21 +190,22 @@ export function pyroClips(
       (before.kind === 'breakdown' || before.kind === 'pre-refrain')
     )
   })
-  for (const r of co2 === 'chaque' ? builtUp : co2 === 'dernier' ? builtUp.slice(-1) : []) {
+  const blown = co2 === 'chaque' ? builtUp : co2 === 'dernier' ? builtUp.slice(-1) : []
+  for (const r of blown.filter(lively)) {
     shot('co2', r, r.start, beatsAfter(onBeat(r.start), 2), { min: 'moyenne' })
   }
 
   // Sparks: last 4 bars of a solo, of the last refrain; first 4 bars of a high outro.
-  const allSparks = !calm && !SPARKS_LAST_ONLY.has(song.genre)
+  const allSparks = !SPARKS_LAST_ONLY.has(song.genre)
   if (allSparks) {
-    for (const r of runs.filter((x) => x.kind === 'solo')) {
+    for (const r of runs.filter((x) => x.kind === 'solo' && lively(x))) {
       shot('etincelles', r, lastBars(grid, r, 4), r.end, { min: 'moyenne' })
     }
   }
   if (last) shot('etincelles', last, lastBars(grid, last, 4), last.end, { min: 'moyenne' })
   const outros = runs.filter((x) => x.kind === 'outro')
   if (allSparks) {
-    for (const r of outros)
+    for (const r of outros.filter(lively))
       shot('etincelles', r, r.start, firstBarsEnd(grid, r, 4), { min: 'haute' })
   }
 

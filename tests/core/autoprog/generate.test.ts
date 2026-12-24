@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { moveAt } from '@core/stage/moves'
 import { generateProgram, sectionPhrases } from '@core/autoprog/generate'
 import { sectionEnergyClasses } from '@core/autoprog/energy'
 import { aimAt, SOLO_AIM_HEIGHT, DOUCHE_AIM_HEIGHT } from '@core/autoprog/aim'
@@ -128,6 +129,12 @@ function aimError(pan: number, tilt: number, origin: Vec3, target: Vec3): number
   const n = Math.hypot(v.x, v.y, v.z)
   const cos = (d.x * v.x + d.y * v.y + d.z * v.z) / n
   return Math.acos(Math.min(1, Math.max(-1, cos))) / DEG
+}
+
+/** The light of a role nearest to `x`, from side to side. */
+function nearestOf(p: Project, role: FixtureRole, x: number): Fixture {
+  const far = (f: Fixture): number => Math.abs(f.position.x - x)
+  return p.fixtures.filter((f) => f.role === role).reduce((a, b) => (far(b) < far(a) ? b : a))
 }
 
 function hangingSpot(position: Vec3, aim = { pan: 0, tilt: -45 }): Fixture {
@@ -287,7 +294,7 @@ describe('generateProgram — typed sections', () => {
     const p = withProgram(typedProject(typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal')))
     const on = lit(p, 24)
     expect(on).toHaveLength(1)
-    const spot = p.fixtures.find((f) => f.role === 'mobile-spot')!
+    const spot = nearestOf(p, 'mobile-spot', SINGER.position.x)
     expect(on[0].id).toBe(spot.id)
     const s = evaluateFixtureState(p, spot.id, 24)
     const head = { x: SINGER.position.x, y: DOUCHE_AIM_HEIGHT, z: SINGER.position.z }
@@ -300,7 +307,7 @@ describe('generateProgram — typed sections', () => {
     const p = withProgram(typedProject(typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal'), { members: [GUITARIST, keys] }))
     const on = lit(p, 24)
     expect(on).toHaveLength(1)
-    const spot = p.fixtures.find((f) => f.role === 'mobile-spot')!
+    const spot = nearestOf(p, 'mobile-spot', 1)
     const s = evaluateFixtureState(p, spot.id, 24)
     expect(aimError(s.pan, s.tilt, spot.position, { x: 1, y: DOUCHE_AIM_HEIGHT, z: -3 })).toBeLessThan(2)
   })
@@ -308,7 +315,7 @@ describe('generateProgram — typed sections', () => {
   it('silence: a seated singer (drummer who sings) is lit at seated head height, about 1.15 m', () => {
     const drums = { ...member('Batterie', 'batterie', { x: 1, y: 0, z: -3 }), sings: true }
     const p = withProgram(typedProject(typedSong([['refrain', 4], ['silence', 4], ['refrain', 4]], 'metal'), { members: [GUITARIST, drums] }))
-    const spot = p.fixtures.find((f) => f.role === 'mobile-spot')!
+    const spot = nearestOf(p, 'mobile-spot', 1)
     const s = evaluateFixtureState(p, spot.id, 24)
     expect(aimError(s.pan, s.tilt, spot.position, { x: 1, y: 1.15, z: -3 })).toBeLessThan(2)
   })
@@ -319,19 +326,21 @@ describe('generateProgram — typed sections', () => {
     expect(lit(withProgram(typedProject(song, { kit: 'debutant' })), 24)).toHaveLength(0)
   })
 
-  it('silence falls back to the first mobile-wash when there is no spot', () => {
+  it('silence falls back to the nearest mobile-wash when there is no spot', () => {
     const p = withProgram(typedProject(typedSong([['refrain', 4], ['silence', 4]], 'rock'), { kit: 'intermediaire' }))
     const on = lit(p, 24)
     expect(on).toHaveLength(1)
-    expect(on[0].id).toBe(p.fixtures.find((f) => f.role === 'mobile-wash')!.id)
+    expect(on[0].id).toBe(nearestOf(p, 'mobile-wash', SINGER.position.x).id)
   })
 
   it('solo: every spot moving head points at the guitarist, within 2°', () => {
     const p = withProgram(typedProject(typedSong([['couplet', 4], ['solo', 8]], 'metal')))
-    const target = { x: GUITARIST.position.x, y: SOLO_AIM_HEIGHT, z: GUITARIST.position.z }
     const spots = p.fixtures.filter((f) => f.role === 'mobile-spot')
     expect(spots.length).toBeGreaterThan(0)
     for (const beat of [17, 30, 45]) {
+      // Wherever the solo takes them.
+      const { x, z } = moveAt(p, GUITARIST.id, beat) ?? GUITARIST.position
+      const target = { x, y: SOLO_AIM_HEIGHT, z }
       for (const f of spots) {
         const s = evaluateFixtureState(p, f.id, beat)
         expect(s.intensity).toBeGreaterThan(0)
@@ -346,7 +355,9 @@ describe('generateProgram — typed sections', () => {
   it('solo: a bassist whose second instrument is a guitar is the soloist', () => {
     const bass = { ...member('Basse2', 'basse', { x: 2, y: 0, z: -2.5 }), second: { instrument: 'guitare' as const, side: 'gauche' as const } }
     const p = withProgram(typedProject(typedSong([['couplet', 4], ['solo', 8]], 'metal'), { members: [SINGER, bass] }))
-    const target = { x: 2, y: SOLO_AIM_HEIGHT, z: -2.5 }
+    const { x, z } = moveAt(p, bass.id, 30)!
+    expect(z).toBeGreaterThan(-2.5)
+    const target = { x, y: SOLO_AIM_HEIGHT, z }
     for (const f of p.fixtures.filter((x) => x.role === 'mobile-spot')) {
       const s = evaluateFixtureState(p, f.id, 30)
       expect(s.intensity).toBeGreaterThan(0)
@@ -357,7 +368,10 @@ describe('generateProgram — typed sections', () => {
   it('solo without a guitarist: the spots follow the normal solo rule', () => {
     const p = typedProject(typedSong([['couplet', 4], ['solo', 8]], 'metal'), { members: [SINGER] })
     const prog = generateProgram(p)
-    expect(prog.tracks).toHaveLength(p.groups.length)
+    // Only the spots on the singer in the verse have their own line, silent in the solo.
+    const own = prog.tracks.filter((t) => t.target.kind === 'fixture').flatMap((t) => t.lanes.flatMap((l) => l.clips))
+    expect(own.length).toBeGreaterThan(0)
+    expect(own.filter((c) => c.start >= 16)).toEqual([])
     expect(groupClips(p, prog, 'mobile-spot', 'movement', 16, 48).length).toBeGreaterThan(0)
   })
 

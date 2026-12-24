@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStore } from 'zustand'
 import type { Id } from '@core/model/types'
 import { compareRigs, rigSummary, type RigDiff } from '@core/setlist/compat'
+import { COME_BACK_SEC } from '@core/setlist/interlude'
 import { TRANSITION_SEC, type SetlistSong, type TransitionKind } from '@core/setlist/setlist'
 import { moves } from '@core/setlist/walk'
 import { getTransport } from '../../audio/transport'
@@ -124,7 +125,7 @@ interface PartProps {
 }
 
 function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
-  const { songs, infos, filePath, dirty } = useSetlistStore((s) => s)
+  const { songs, entrance, exit, infos, filePath, dirty } = useSetlistStore((s) => s)
   const openPath = useProjectStore((s) => (s.dirty ? s.filePath : null))
   const [dragged, setDragged] = useState<Id | null>(null)
 
@@ -173,6 +174,17 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
             Ajoute les fichiers .show de tes morceaux, dans l&apos;ordre du concert.
           </p>
         )}
+        {songs.length > 0 && (
+          <label className="pn-check setlist-walk">
+            <input
+              type="checkbox"
+              checked={entrance}
+              disabled={running}
+              onChange={(e) => setlistStore.getState().setWalkOn({ entrance: e.target.checked })}
+            />
+            Les musiciens entrent en scène au début
+          </label>
+        )}
         <ol className="setlist-songs" aria-label="Morceaux de la setlist">
           {songs.map((song, i) => (
             <SongRow
@@ -194,6 +206,17 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
             />
           ))}
         </ol>
+        {songs.length > 0 && (
+          <label className="pn-check setlist-walk">
+            <input
+              type="checkbox"
+              checked={exit}
+              disabled={running}
+              onChange={(e) => setlistStore.getState().setWalkOn({ exit: e.target.checked })}
+            />
+            Les musiciens sortent de scène à la fin
+          </label>
+        )}
         <button
           type="button"
           className="pn-button"
@@ -206,7 +229,7 @@ function SetlistPanel({ view, running }: PartProps): React.JSX.Element {
       {songs.length > 0 && (
         <p className="setlist-total pn-dim">
           {songs.length} morceau{songs.length > 1 ? 'x' : ''},{' '}
-          {formatClock(concertSeconds(songs, infos))} en tout
+          {formatClock(concertSeconds(songs, infos, entrance, exit))} en tout
         </p>
       )}
     </aside>
@@ -330,6 +353,15 @@ function SongRow({
             disabled={running}
             onCommit={(sec) => setTransition(id, { sec })}
           />
+          <label className="pn-check">
+            <input
+              type="checkbox"
+              checked={song.transition.leave === true}
+              disabled={running}
+              onChange={(e) => setTransition(id, { leave: e.target.checked || undefined })}
+            />
+            Les musiciens sortent de scène, puis reviennent
+          </label>
           <Moves song={song} info={info} next={next} />
         </div>
       )}
@@ -351,6 +383,10 @@ function Moves({
         : { names: [], seen: true },
     [info, next, transition]
   )
+  if (transition.leave && transition.kind === 'noir')
+    return <p className="pn-dim">Dans le noir : on ne les voit pas marcher.</p>
+  if (transition.leave && transition.sec < COME_BACK_SEC * 2)
+    return <p className="pn-dim">Trop court pour les voir sortir et revenir.</p>
   if (names.length === 0) return null
   const why = transition.kind === 'noir' ? ' (dans le noir)' : ' (trop court pour les voir marcher)'
   return (

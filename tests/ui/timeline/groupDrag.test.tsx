@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Timeline } from '../../../src/renderer/src/ui/timeline/Timeline'
 import { itemsWithin, type Row } from '../../../src/renderer/src/ui/timeline/marquee'
 import { raisedValues } from '../../../src/renderer/src/ui/timeline/groupDrag'
@@ -85,7 +85,14 @@ const drag = (id: string, beats: number, keys: object = {}, dy = 0): void => {
 
 beforeEach(() => {
   projectStore.getState().loadFrom(project(), null, null)
-  uiStore.setState({ selection: [], snap: 'beat', timelineZoom: BEAT, timelineDrag: null })
+  uiStore.setState({
+    selection: [],
+    snap: 'beat',
+    timelineZoom: BEAT,
+    timelineDrag: null,
+    selectTool: false,
+    timelineClipboard: null
+  })
   render(<Timeline />)
 })
 afterEach(cleanup)
@@ -187,6 +194,57 @@ describe('dragging the selection', () => {
   it('Maj+drag on a block does not move it', () => {
     drag('A', 3, { shiftKey: true })
     expect(starts().A).toBe(4)
+  })
+})
+
+describe('« Sélection » tool', () => {
+  const tool = (): HTMLElement => screen.getByRole('button', { name: 'Sélection' })
+
+  it('a drag from a block draws the rectangle and moves nothing; a click still selects', () => {
+    fireEvent.click(tool())
+    expect(tool().getAttribute('aria-pressed')).toBe('true')
+    press('A')
+    move('A', 3)
+    expect(document.querySelector('.tl-marquee')).not.toBeNull()
+    release('A', 3)
+    expect(document.querySelector('.tl-marquee')).toBeNull()
+    expect(starts()).toMatchObject({ A: 4, B: 8 })
+    drag('B', 0)
+    expect(chosen()).toEqual(['B'])
+  })
+
+  it('from a selected block, the drag moves the selection', () => {
+    fireEvent.click(tool())
+    select(...clips('A', 'B'))
+    drag('A', 3)
+    expect(starts()).toMatchObject({ A: 7, B: 11 })
+  })
+
+  it('without it, the drag moves the block', () => {
+    drag('A', 3)
+    expect(starts().A).toBe(7)
+  })
+})
+
+describe('folded track', () => {
+  const block = (): HTMLElement => document.querySelector('.tl-block')!
+  beforeEach(() => act(() => projectStore.getState().toggleTrackExpanded('T1')))
+
+  it('a drag from one of its blocks draws the rectangle', () => {
+    fireEvent.pointerDown(block(), { clientX: 300, clientY: 10, button: 0, pointerId: 1 })
+    fireEvent.pointerMove(block(), { clientX: 340, clientY: 12, pointerId: 1 })
+    expect(document.querySelector('.tl-marquee')).not.toBeNull()
+    fireEvent.pointerUp(block(), { clientX: 340, clientY: 12, pointerId: 1 })
+  })
+
+  it('right-click: copies or deletes all that is selected', () => {
+    select(...clips('A', 'B', 'C'))
+    fireEvent.contextMenu(block())
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copier' }))
+    expect(uiStore.getState().timelineClipboard).not.toBeNull()
+    fireEvent.contextMenu(block())
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Supprimer' }))
+    expect(lanes().flatMap((l) => l.clips)).toEqual([])
   })
 })
 

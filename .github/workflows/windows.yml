@@ -1,0 +1,45 @@
+# Builds the Windows installer and tries it for real, on a computer of GitHub: choosing the folder,
+# updating, double-click on a .show file, uninstalling. By hand, or when a pull request touches the
+# installer. Publishes nothing.
+name: Installateur Windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - electron-builder.yml
+      - build/installer.nsh
+      - tests/installer/**
+      - .github/workflows/windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  installateur:
+    name: Fabriquer et essayer
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:win
+      - name: Essayer l'installateur
+        shell: pwsh
+        run: |
+          $before = "$env:RUNNER_TEMP\avant.exe"
+          Invoke-WebRequest https://github.com/benj-b/LightJam/releases/download/v1.1.0/lightjam-1.1.0-setup.exe -OutFile $before
+          $setup = (Get-ChildItem dist/*-setup.exe).FullName
+          ./tests/installer/windows.ps1 -Setup $setup -Previous $before -Shots "$PWD/images-installateur"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: images-windows
+          path: |
+            images-installateur
+            test-results
+          if-no-files-found: ignore

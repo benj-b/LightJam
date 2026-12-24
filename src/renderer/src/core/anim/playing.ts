@@ -87,6 +87,8 @@ export interface PlayingInput {
   ctx: Readonly<DanceContext>
   stage: Pick<Stage, 'width' | 'depth'>
   seed: number
+  /** 0 at their own place, 1 elsewhere on the stage (see stage/moves.ts). */
+  away?: number
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -514,12 +516,14 @@ function sing(
  * Adds the glide between the main spot (0, 0) and the second instrument's spot, over the first
  * felt beat of the section. A drummer going back to the kit leaves earlier, over the last felt
  * beat of the section before: he is seated at the kit for the crash that opens the next one.
+ * `near`: 0 for someone who stands elsewhere, the instrument in hand.
  */
 function secondGlide(
   m: PlayingInput['member'],
   c: Readonly<DanceContext>,
   u: number,
   uEnd: number,
+  near: number,
   out: PlayingPose
 ): void {
   const second = m.second
@@ -535,8 +539,8 @@ function secondGlide(
   out.atSecond = k
   const p = SECOND_SPOTS[second.side][m.instrument === 'batterie' ? 1 : 0]
   const reach = second.instrument === 'clavier' ? SECOND_KEYBOARD_REACH : SECOND_STAND_REACH
-  out.offset.x += p.x * k
-  out.offset.z += (p.z - reach) * k
+  out.offset.x += p.x * k * near
+  out.offset.z += (p.z - reach) * k * near
 }
 
 /** Turns a hand by `rotationY` (three.js, about +y) around the keyboard centre. */
@@ -599,6 +603,7 @@ function lastDrumStroke(m: PlayingInput['member'], c: Readonly<DanceContext>): V
 export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
   const m = i.member
   const c = i.ctx
+  const away = i.away ?? 0
   out.footDown = 0
   out.micInHand = false
   out.rightArmUp = 0
@@ -635,7 +640,7 @@ export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
         u,
         uEnd,
         bpb,
-        roamShape(m, c.sectionId, c.energy, c.free, c.sectionKind) !== null,
+        away > 0 || roamShape(m, c.sectionId, c.energy, c.free, c.sectionKind) !== null,
         out
       )
       break
@@ -649,7 +654,7 @@ export function playingPose(i: PlayingInput, out: PlayingPose): PlayingPose {
     const to = roamShape(m, c.nextSectionId, c.nextEnergy, c.nextFree, c.nextSectionKind)
     roam(c, u, uEnd, bpb, i.seed, shape, from === shape, to === shape, out)
   }
-  secondGlide(m, c, u, uEnd, out)
+  secondGlide(m, c, u, uEnd, 1 - away, out)
   clampOffset(m, i.stage, out.offset)
   return out
 }

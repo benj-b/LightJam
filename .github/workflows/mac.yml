@@ -7,6 +7,11 @@ on:
   push:
     tags: ['mac-*']
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Mac qui fabrique (un autre quand GitHub n'en a plus de libre)
+        type: choice
+        options: [macos-latest, macos-15]
 
 permissions:
   contents: read
@@ -17,7 +22,7 @@ env:
 jobs:
   installateur:
     name: Fabriquer (puce Apple)
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -40,6 +45,8 @@ jobs:
           sudo installer -pkg dist/*.pkg -target /
           codesign --verify --deep --strict --verbose=2 /Applications/LightJam.app
           lipo -archs "$LIGHTJAM_APP"
+          # The double-click on a .show file.
+          plutil -extract CFBundleDocumentTypes xml1 -o - /Applications/LightJam.app/Contents/Info.plist | grep "<string>show</string>"
           du -sh dist/*.pkg /Applications/LightJam.app
       - name: Tests de l'appli installée
         # One line per test, with its time.

@@ -87,7 +87,8 @@ interface Preview {
 /**
  * A clip: drag to move (with the rest of the selection when it is part of it), Alt+drag to move
  * a copy, drag an edge to resize (snapped), click to select. Maj+drag draws the selection
- * rectangle (see `useMarquee`). Right-click: copy, paste (right after the clip), duplicate, copy / paste its
+ * rectangle, and so does a drag from an unselected clip with the « Sélection » tool (see
+ * `useMarquee`). Right-click: copy, paste (right after the clip), duplicate, copy / paste its
  * colours, delete (the whole selection when the clip is part of it).
  */
 export function ClipView({
@@ -121,14 +122,18 @@ export function ClipView({
   const onPointerDown = (e: React.PointerEvent, mode: ClipDragMode): void => {
     if (e.button !== 0) return
     const item = { kind: 'clip' as const, id: clip.id }
-    if (e.shiftKey && !e.altKey) {
-      // A click adds the clip or takes it out; a drag is the rectangle's, drawn by the tracks.
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey
+    if (!e.altKey && (e.shiftKey || (uiStore.getState().selectTool && !selected))) {
+      // A click selects (Maj: adds the clip or takes it out); a drag is the rectangle's, drawn by
+      // the tracks.
       startDrag(
         e,
         {
           move: () => {},
           end: (_dx, _dy, moved) => {
-            if (!moved) uiStore.getState().toggleSelected(item)
+            if (moved) return
+            if (additive) uiStore.getState().toggleSelected(item)
+            else uiStore.getState().select([item])
           },
           cancel: () => {}
         },
@@ -138,7 +143,6 @@ export function ClipView({
     }
     e.stopPropagation()
     e.preventDefault()
-    const additive = e.ctrlKey || e.metaKey
     // Only a move duplicates: Alt on a resize handle is a plain resize.
     const copy = mode === 'move' && e.altKey
     const at = (dx: number): { start: number; length: number } =>

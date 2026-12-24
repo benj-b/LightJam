@@ -32,9 +32,9 @@ afterEach(cleanup)
 describe('SongQuestions', () => {
   it('preselects the suggested mood and marks it', () => {
     render(<SongQuestions {...SONG} bpm={120} tempos={[120]} suggestedMood="sombre" defaultTitle="t" onDone={() => {}} onCancel={() => {}} />)
-    expect((screen.getByRole('radio', { name: /Sombre/ }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: /Sombre/ }) as HTMLInputElement).checked).toBe(true)
     expect(screen.getByText('suggérée')).toBeTruthy()
-    expect(screen.getAllByRole('radio', { name: /Énergique|Sombre|Mélancolique|Joyeux|Planant|Agressif|Romantique/ })).toHaveLength(7)
+    expect(screen.getAllByRole('checkbox', { name: /Énergique|Sombre|Mélancolique|Joyeux|Planant|Agressif|Romantique/ })).toHaveLength(7)
   })
 
   it('hides the original artist for a compo', async () => {
@@ -53,9 +53,10 @@ describe('SongQuestions', () => {
     await user.clear(title)
     await user.type(title, 'Ma chanson')
     await user.type(screen.getByLabelText('Artiste original'), 'Groupe')
-    await user.click(screen.getByRole('radio', { name: /Joyeux/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Joyeux/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Sombre/ }))
     await user.click(screen.getByRole('button', { name: "Générer l'éclairage" }))
-    expect(onDone).toHaveBeenCalledWith({ kind: 'reprise', title: 'Ma chanson', artist: 'Groupe', mood: 'joyeux', genre: 'autre', mainColor: null, bpm: 120, trim: null })
+    expect(onDone).toHaveBeenCalledWith({ kind: 'reprise', title: 'Ma chanson', artist: 'Groupe', moods: ['joyeux'], genre: 'autre', mainColor: null, bpm: 120, trim: null })
   })
 
   it('reports a null artist for a compo', async () => {
@@ -64,7 +65,7 @@ describe('SongQuestions', () => {
     render(<SongQuestions {...SONG} bpm={120} tempos={[120]} suggestedMood="planant" defaultTitle="a" onDone={onDone} onCancel={() => {}} />)
     await user.click(screen.getByRole('radio', { name: 'Compo' }))
     await user.click(screen.getByRole('button', { name: "Générer l'éclairage" }))
-    expect(onDone).toHaveBeenCalledWith({ kind: 'compo', title: 'a', artist: null, mood: 'planant', genre: 'autre', mainColor: null, bpm: 120, trim: null })
+    expect(onDone).toHaveBeenCalledWith({ kind: 'compo', title: 'a', artist: null, moods: ['planant'], genre: 'autre', mainColor: null, bpm: 120, trim: null })
   })
 
   it('« Annuler » cancels without reporting answers (final review C1)', async () => {
@@ -101,9 +102,31 @@ describe('SongQuestions', () => {
   it('follows the mood too while the colour is untouched', async () => {
     const user = userEvent.setup()
     render(<SongQuestions {...SONG} bpm={120} tempos={[120]} suggestedMood="sombre" defaultTitle="a" onDone={() => {}} onCancel={() => {}} />)
-    await user.click(screen.getByRole('radio', { name: /Joyeux/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Joyeux/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Sombre/ }))
     expect((screen.getByLabelText('Couleur principale') as HTMLInputElement).value).toBe(
       rgbToHex(suggestedMainColor('autre', 'joyeux'))
+    )
+  })
+
+  it('mixes up to three moods, the first one giving the main colour; one at least', async () => {
+    const user = userEvent.setup()
+    const onDone = vi.fn()
+    render(<SongQuestions {...SONG} bpm={120} tempos={[120]} suggestedMood="agressif" defaultTitle="a" onDone={onDone} onCancel={() => {}} />)
+    const box = (name: RegExp): HTMLInputElement => screen.getByRole('checkbox', { name })
+    expect(box(/Agressif/).disabled).toBe(true)
+    await user.click(box(/Mélancolique/))
+    expect(box(/Agressif/).disabled).toBe(false)
+    screen.getByText("Couplets : Mélancolique. Refrains et breakdowns : Agressif. Le reste : selon l'énergie.")
+    await user.click(box(/Sombre/))
+    screen.getByText('Couplets : Mélancolique. Pré-refrains, ponts et solos : Sombre. Refrains et breakdowns : Agressif.')
+    expect(box(/Joyeux/).disabled).toBe(true)
+    expect((screen.getByLabelText('Couleur principale') as HTMLInputElement).value).toBe(
+      rgbToHex(suggestedMainColor('autre', 'agressif'))
+    )
+    await user.click(screen.getByRole('button', { name: "Générer l'éclairage" }))
+    expect(onDone).toHaveBeenCalledWith(
+      expect.objectContaining({ moods: ['agressif', 'melancolique', 'sombre'] })
     )
   })
 

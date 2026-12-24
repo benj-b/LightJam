@@ -256,6 +256,7 @@ interface ColorFieldProps {
   param?: string
   /** Colours offered under the field, « Couleurs du morceau » (none: no row). */
   swatches?: RGB[]
+  swatchesLabel?: string
   /** Several items with different colours: the first one's is shown. */
   mixed?: boolean
 }
@@ -266,6 +267,7 @@ export function ColorField({
   onCommit,
   param,
   swatches,
+  swatchesLabel = 'Couleurs du morceau',
   mixed = false
 }: ColorFieldProps): React.JSX.Element {
   const current = rgbToHex(value)
@@ -304,8 +306,8 @@ export function ColorField({
         />
       </label>
       {swatches && swatches.length > 0 && (
-        <div className="pn-color-row" role="group" aria-label="Couleurs du morceau">
-          <span className="pn-caption">Couleurs du morceau</span>
+        <div className="pn-color-row" role="group" aria-label={swatchesLabel}>
+          <span className="pn-caption">{swatchesLabel}</span>
           <div className="pn-swatches">
             {swatches.map((c, i) => {
               const hex = rgbToHex(c)

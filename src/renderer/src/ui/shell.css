@@ -229,6 +229,36 @@
   color: var(--sh-text);
 }
 
+/*
+ * Screens narrower than the usual smallest window (a Mac set to « Texte plus grand »): everything
+ * that can be clicked stays within the bar.
+ */
+@media (max-width: 1279px) {
+  .tb {
+    gap: 6px;
+  }
+  .tb-logo {
+    display: none;
+  }
+  .tb-tab {
+    padding: 5px 7px;
+  }
+  /* Its list says what it is; the name stays for screen readers. */
+  .tb-quality {
+    font-size: 0;
+    gap: 0;
+  }
+  .tb-quality select {
+    font-size: 13px;
+  }
+}
+@media (max-width: 1099px) {
+  /* Also in the timeline. */
+  .tb-lcd:not(.tb-lcd-position) {
+    display: none;
+  }
+}
+
 /* Notices (analysis, errors) */
 .app-status {
   flex: none;
@@ -505,6 +535,31 @@
   background: var(--sh-bg);
   color: var(--sh-text);
 }
+.mood-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mood-picker label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mood-picker p {
+  width: 100%;
+  margin: 0;
+  color: #9aa3b2;
+}
+.mood-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
 .app-modal .dialog-tempo p {
   width: 100%;
   color: var(--sh-text-dim);
@@ -596,7 +651,7 @@
   align-items: center;
   gap: 6px;
 }
-.app-modal input:not([type='radio']) {
+.app-modal input:not([type='radio'], [type='checkbox']) {
   flex: 1;
   padding: 3px 6px;
   border: 1px solid var(--sh-line);

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Beat, BeatGrid, Id, SectionKind } from '@core/model/types'
+import type { Beat, BeatGrid, Id, RGB, SectionKind } from '@core/model/types'
 import type { TimelineView } from './geometry'
 
 export interface MenuItem {
@@ -9,7 +9,14 @@ export interface MenuItem {
   checked?: boolean
   disabled?: boolean
 }
-export type MenuEntry = MenuItem | 'separator'
+/** A row of colours. */
+export interface MenuSwatches {
+  label: string
+  swatches: RGB[]
+  current: RGB
+  onPick(color: RGB): void
+}
+export type MenuEntry = MenuItem | MenuSwatches | 'separator'
 
 /** What the « Nouvelle section » dialog asks for, before the section is placed. */
 export interface NewSectionSpec {

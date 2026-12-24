@@ -112,8 +112,9 @@ describe('a light programmed by itself', () => {
   it('the automatic lighting leaves the solo lights alone, and picks another for a silence', () => {
     const { st, washes } = lit('couplet', 'silence', 'refrain')
     const lights = (): Id[] => washes.filter((id) => at(st.getState().project, id, 40) > 0)
-    expect(lights()).toEqual([washes[0]])
-    const track = st.getState().addTrackFor({ kind: 'fixture', id: washes[0] })
+    const [first, ...more] = lights()
+    expect(more).toEqual([])
+    const track = st.getState().addTrackFor({ kind: 'fixture', id: first })
     st.getState().setTrackSolo(track, true)
     st.getState().addClip(track, 'intensity', level('mine', 70, 4, 0.7))
     const mine = (): unknown => st.getState().project.program.tracks.find((t) => t.id === track)
@@ -123,17 +124,90 @@ describe('a light programmed by itself', () => {
     expect(mine()).toEqual(before)
     st.getState().regenerateProgram()
     expect(mine()).toEqual(before)
-    expect(lights()).toContain(washes[1])
-    expect(st.getState().project.program.tracks.filter((t) => t.target.id === washes[0])).toHaveLength(1)
+    expect(lights().filter((id) => id !== first)).toHaveLength(1)
+    expect(st.getState().project.program.tracks.filter((t) => t.target.id === first)).toHaveLength(1)
   })
 
-  it('the mode is saved, for a single light only', () => {
-    const { st, group, washes } = lit('refrain')
+  it('the mode is saved', () => {
+    const { st, washes } = lit('refrain')
     st.getState().setTrackSolo(st.getState().addTrackFor({ kind: 'fixture', id: washes[1] }), true)
     const raw = JSON.parse(JSON.stringify(st.getState().project))
-    raw.program.tracks.find((t: { target: { id: Id } }) => t.target.id === group).solo = true
+    raw.program.tracks[0].solo = 'yes'
     const read = migrate(raw).program.tracks
     expect(read.find((t) => t.target.id === washes[1])?.solo).toBe(true)
     expect(read.filter((t) => t.solo)).toHaveLength(1)
+  })
+})
+
+describe('lights programmed together', () => {
+  /** Two washes and a light of another group, on a line of their own. */
+  function together(...kinds: SectionKind[]): ReturnType<typeof lit> & { mine: Id[]; track: Id; id: Id } {
+    const all = lit(...kinds)
+    const { st, washes, group } = all
+    const { groups, fixtures } = st.getState().project
+    const other = groups.find(
+      (g) =>
+        g.id !== group && fixtures.find((f) => f.id === g.fixtureIds[0])!.role === 'contre-jour'
+    )!
+    const mine = [washes[1], washes[2], other.fixtureIds[0]]
+    const id = st.getState().createGroup('Mes lumières', mine)
+    return { ...all, mine, id, track: st.getState().addTrackFor({ kind: 'group', id }) }
+  }
+
+  it('follow their groups where their line is empty, and the line elsewhere', () => {
+    const { st, mine, track, washes } = together('refrain')
+    const states = (beat: number): unknown =>
+      mine.map((id) => evaluateFixtureState(st.getState().project, id, beat))
+    const before = states(9)
+    st.getState().addClip(track, 'intensity', level('c', 0, 8, 0.123))
+    expect(states(9)).toEqual(before)
+    for (const id of mine) expect(at(st.getState().project, id, 4)).toBeCloseTo(0.123)
+    expect(at(st.getState().project, washes[0], 4)).not.toBeCloseTo(0.123)
+  })
+
+  it('in solo, are out where it is empty; a light with its own line follows that first', () => {
+    const { st, mine, track, washes } = together('refrain')
+    st.getState().setTrackSolo(track, true)
+    st.getState().addClip(track, 'intensity', level('c', 0, 8, 0.5))
+    const own = st.getState().addTrackFor({ kind: 'fixture', id: mine[0] })
+    st.getState().addClip(own, 'intensity', level('d', 0, 2, 0.9))
+    const p = st.getState().project
+    expect(at(p, mine[0], 1)).toBeCloseTo(0.9)
+    expect(at(p, mine[0], 4)).toBeCloseTo(0.5)
+    expect(mine.map((id) => at(p, id, 9))).toEqual([0, 0, 0])
+    expect(at(p, washes[0], 9)).toBeGreaterThan(0)
+  })
+
+  it('in solo, the automatic lighting leaves their line alone, and gives the others the same', () => {
+    const { st, track, washes, id } = together('couplet', 'silence', 'refrain')
+    st.getState().setTrackSolo(track, true)
+    st.getState().addClip(track, 'intensity', level('mine', 70, 4, 0.7))
+    const mine = (): unknown => st.getState().project.program.tracks.find((t) => t.id === track)
+    const before = mine()
+    const other = at(st.getState().project, washes[0], 9)
+    st.getState().regenerateSection('s1')
+    st.getState().regenerateLine({ kind: 'group', id })
+    st.getState().regenerateProgram()
+    expect(mine()).toEqual(before)
+    expect(at(st.getState().project, washes[0], 9)).toBe(other)
+    const read = migrate(JSON.parse(JSON.stringify(st.getState().project))).program.tracks
+    expect(read.find((t) => t.id === track)?.solo).toBe(true)
+  })
+
+  it('in solo, a special effect does not fire with its group', () => {
+    const p = project('refrain')
+    const st = createProjectStore(p)
+    const cannons = p.groups.find((g) => p.fixtures.find((f) => f.id === g.fixtureIds[0])!.typeId === 'etincelles')!
+    const group = st.getState().addTrackFor({ kind: 'group', id: cannons.id })
+    st.getState().addClip(group, 'tir', { id: 'x', effectId: 'tir', start: 4, length: 4, params: {} })
+    const id = st.getState().createGroup('Deux', cannons.fixtureIds.slice(0, 2))
+    const track = st.getState().addTrackFor({ kind: 'group', id })
+    const shots = (beat: number): number =>
+      pyroShotsAt(st.getState().project, cannons.fixtureIds[0], beat, []).length
+    expect(shots(5)).toBe(1)
+    st.getState().setTrackSolo(track, true)
+    expect(shots(5)).toBe(0)
+    st.getState().addClip(track, 'tir', { id: 'y', effectId: 'tir', start: 12, length: 4, params: {} })
+    expect(shots(13)).toBe(1)
   })
 })

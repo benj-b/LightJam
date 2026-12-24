@@ -1,8 +1,16 @@
 import type { Project, Song } from '@core/model/types'
-import { ARRIVE_SEC, DIP_SEC, OUT_SEC, type Interlude } from '@core/setlist/interlude'
+import {
+  ARRIVE_SEC,
+  CLOSING_SEC,
+  DIP_SEC,
+  goneBy,
+  OPENING_SEC,
+  OUT_SEC,
+  type Interlude
+} from '@core/setlist/interlude'
 import { sceneChanges } from '@core/setlist/sceneChange'
 import type { SetlistSong } from '@core/setlist/setlist'
-import { lastBeat, planWalks } from '@core/setlist/walk'
+import { lastBeat, planEntering, planLeaving, planWalks } from '@core/setlist/walk'
 import { beatToSeconds } from '@core/time/beatGrid'
 import { publishSong, readSong, SKIP_REASONS, type ReadSong } from '../setlist/readSong'
 import { setInterlude } from '../setlist/stageInterlude'
@@ -25,6 +33,9 @@ import { cameraAt, exportShots, type ExportCamera, type Shot } from './shots'
 export interface RenderConcertOptions extends FilmOptions {
   songs: SetlistSong[]
   camera: ExportCamera
+  /** The musicians walk on before the first song, and off after the last one. */
+  entrance?: boolean
+  exit?: boolean
 }
 
 export interface RenderConcertDeps extends RenderVideoDeps {
@@ -74,23 +85,30 @@ export async function renderConcert(
   const breakAfter = (index: number): number => framesOf(songs[index].transition.sec)
   /** The last frame is all black: some players keep it on screen. */
   const lastFrames = framesOf(OUT_SEC) + 1
+  const closing = opts.exit ? framesOf(CLOSING_SEC) : 0
+  const opening = opts.entrance ? framesOf(OPENING_SEC - OUT_SEC) : 0
 
   let pose: CameraPreset
   /** Frames in all: those planned, and what the list says of the songs still to come. */
   let known = 0
 
-  /** Frames from the end of song `index` to the end of the video, from what was read of the list. */
-  const estimate = (index: number): number => {
+  /**
+   * Frames from the end of song `index` (with this many musicians) to the end of the video, from
+   * what was read of the list.
+   */
+  const estimate = (index: number, projectMembers: number): number => {
     const { infos } = setlistStore.getState()
     let sum = 0
     let before = index
+    let last = projectMembers
     for (let i = index + 1; i < songs.length; i++) {
       const info = infos[songs[i].id]
       if (info?.status !== 'ok') continue
       sum += breakAfter(before) + framesOf(info.durationSec)
       before = i
+      last = info.members.length
     }
-    return sum + lastFrames
+    return sum + lastFrames + (last > 0 ? closing : 0)
   }
 
   /** The first song from `index` that can be played. */
@@ -131,6 +149,29 @@ export async function renderConcert(
     let song: Ready | null = first
     /** Frame about to be drawn. */
     let now = 0
+    if (opening > 0 && first.project.members.length > 0) {
+      // The empty stage comes out of the dark, and they walk on.
+      const clock = (): number => OUT_SEC + now / fps
+      const start = clock() + opening / fps
+      const { walks } = planEntering(first.project, OUT_SEC, start - ARRIVE_SEC)
+      const base: Interlude = {
+        kind: 'tamisee',
+        color: first.project.song.mainColor,
+        darkFrom: OUT_SEC - DIP_SEC,
+        changed: OUT_SEC,
+        start: null,
+        walks,
+        left: null
+      }
+      setInterlude(base, clock)
+      if (wide) pose = cameraPresets(first.project.stage).face
+      for (let i = 0; i < opening; i++) {
+        stage.api.renderAt(0, now / fps)
+        now++
+        yield
+      }
+      setInterlude({ ...base, start }, clock)
+    }
     while (song) {
       const { project, shots } = song
       for (let i = 0; i < song.frames; i++) {
@@ -141,31 +182,39 @@ export async function renderConcert(
       }
       const next = await nextReady(song.index + 1)
       if (signal.aborted) return
-      const count = next ? breakAfter(song.index) : lastFrames
+      const off = !next && closing > 0 && project.members.length > 0
+      const count = next ? breakAfter(song.index) : lastFrames + (off ? closing : 0)
       const zero = now
       const end = zero + count + (next?.frames ?? 0)
-      known = end + (next ? estimate(next.index) : 0)
+      known = end + (next ? estimate(next.index, next.project.members.length) : 0)
       sound.extend(audioFrame(zero + count))
       if (next) {
         put(next, zero + count)
       }
 
       // Between the two: the same steps as in the app (setlistRunner), at set times.
-      const { kind } = next ? songs[song.index].transition : { kind: 'noir' as const }
+      const { kind, leave } = next
+        ? songs[song.index].transition
+        : { kind: off ? ('tamisee' as const) : ('noir' as const), leave: undefined }
       const noir = kind === 'noir'
+      /** When the musicians are all off the stage; null when they stay. */
+      const gone = off ? closing / fps : leave && !noir ? goneBy(count / fps) : null
+      const change = Math.max(OUT_SEC, gone ?? 0)
       const beat = lastBeat(project.song)
       const held = Math.max(0, beatToSeconds(project.song.grid, beat))
       const arrive = count / fps - ARRIVE_SEC
       const plan = (from: number): ReturnType<typeof planWalks> =>
-        planWalks({ project, beat }, next!.project, from, arrive)
-      const shows = next !== null && (sceneChanges(project, next.project) || plan(OUT_SEC).jumps)
+        gone === null
+          ? planWalks({ project, beat }, next!.project, from, arrive)
+          : planEntering(next!.project, from, arrive)
+      const shows = next !== null && (sceneChanges(project, next.project) || plan(change).jumps)
       let interlude: Interlude = {
         kind,
         color: next?.project.song.mainColor ?? null,
-        darkFrom: noir ? 0 : shows ? OUT_SEC - DIP_SEC : null,
+        darkFrom: noir ? 0 : off ? gone : shows ? change - DIP_SEC : null,
         changed: null,
         start: null,
-        walks: new Map(),
+        walks: gone === null ? new Map() : planLeaving({ project, beat }, ARRIVE_SEC, gone),
         left: { project, beat }
       }
       const show = (patch: Partial<Interlude>): void => {
@@ -175,7 +224,7 @@ export async function renderConcert(
       show({})
       if (wide && !noir) pose = cameraPresets(project.stage).face
       for (let i = 0; i < count; i++) {
-        if (next && interlude.changed === null && i / fps >= OUT_SEC) {
+        if (next && interlude.changed === null && i / fps >= change) {
           projectStore.setState({ project: next.project })
           await stage.api.settled(next.project)
           show({
@@ -203,8 +252,11 @@ export async function renderConcert(
         if (!signal.aborted) throw new Error('Aucun morceau de la setlist ne peut être lu')
         return { audio: null, camera: () => pose, total: () => 0, draw: () => false }
       }
-      known = first.frames + estimate(first.index)
-      put(first, 0)
+      const { members } = first.project
+      const start = members.length > 0 ? opening : 0
+      known = start + first.frames + estimate(first.index, members.length)
+      sound.extend(audioFrame(start))
+      put(first, start)
       setInterlude(null)
       projectStore.setState({ project: first.project })
       pose = cameraAt(first.shots, 0)

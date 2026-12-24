@@ -1,6 +1,7 @@
 import type { CrowdMode, GenreId, Id, Section, Song } from '../model/types'
 import { CALM_MOODS } from '../analysis/mood'
 import { sectionEnergyClasses } from '../autoprog/energy'
+import { sectionMoods } from '../autoprog/moods'
 import { beatToSeconds, feelMarkers, feltBeatWith } from '../time/beatGrid'
 
 /** What the crowd and the band do in each section, from the genre, the mood and the section. */
@@ -56,6 +57,7 @@ const headbangs = (genre: GenreId): genre is 'metal' | 'rock' => genre === 'meta
 /** One scene per section, by section id. */
 export function sectionScenes(song: Song): Record<Id, SectionScene> {
   const energy = sectionEnergyClasses(song)
+  const moods = sectionMoods(song)
   const feel = feelMarkers(song.grid)
   const felt = (beat: number): number => feltBeatWith(feel, beat)
   const usable = song.grid.beatTimes.length >= 2
@@ -90,7 +92,7 @@ export function sectionScenes(song: Song): Record<Id, SectionScene> {
         scene.slams = true
       }
     }
-    if (scene.auto === 'danse' && scene.band === 0 && !loud && CALM_MOODS.has(song.mood)) {
+    if (scene.auto === 'danse' && scene.band === 0 && !loud && CALM_MOODS.has(moods[s.id])) {
       scene.auto = 'lumieres'
     }
     // Nobody to run at the other side without a few beats to split.

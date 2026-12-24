@@ -66,6 +66,8 @@ export interface UiState {
   volume: number
   /** A tick on each beat while the song plays. */
   metronome: boolean
+  /** « Sélection » in the timeline: a drag draws the rectangle even from a block. */
+  selectTool: boolean
   timelineDrawer: TimelineDrawer
   /** Share of the Studio tab height given to the timeline (0..1). */
   studioTimelineShare: number
@@ -106,6 +108,7 @@ export interface UiState {
   setAudioStatus(status: AudioStatus): void
   setVolume(volume: number): void
   setMetronome(metronome: boolean): void
+  setSelectTool(selectTool: boolean): void
   setTimelineDrawer(patch: Partial<TimelineDrawer>): void
   setStudioTimelineShare(share: number): void
   setProgrammingTimelineShare(share: number): void
@@ -136,6 +139,7 @@ export function createUiStore(): UiStore {
     audioStatus: 'none',
     volume: 1,
     metronome: false,
+    selectTool: false,
     timelineDrawer: { open: true, height: 240 },
     studioTimelineShare: 0.4,
     programmingTimelineShare: 0.62,
@@ -174,6 +178,7 @@ export function createUiStore(): UiStore {
     setAudioStatus: (audioStatus) => set({ audioStatus }),
     setVolume: (volume) => set({ volume }),
     setMetronome: (metronome) => set({ metronome }),
+    setSelectTool: (selectTool) => set({ selectTool }),
     setTimelineDrawer: (patch) => set((s) => ({ timelineDrawer: { ...s.timelineDrawer, ...patch } })),
     setStudioTimelineShare: (studioTimelineShare) => set({ studioTimelineShare }),
     setProgrammingTimelineShare: (programmingTimelineShare) => set({ programmingTimelineShare }),
