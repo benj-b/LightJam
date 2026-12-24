@@ -964,7 +964,7 @@ function SongInspector({ song }: { song: Song | null }): React.JSX.Element {
       {confirming !== null && (
         <ConfirmDialog
           message={
-            soloFixtures(st().project.program).size > 0
+            soloFixtures(st().project).size > 0
               ? 'Remplacer toute la programmation actuelle ? Les projecteurs en solo gardent la leur.'
               : 'Remplacer toute la programmation actuelle ?'
           }

@@ -1,3 +1,7 @@
+/** Whether a click adds to the selection, or takes out of it: with Maj, or Ctrl (Cmd on a Mac). */
+export const isAdditive = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean =>
+  e.shiftKey || e.ctrlKey || e.metaKey
+
 /** What differs from a system to the other in the interface; the rest of the code ignores it. */
 export function isMac(): boolean {
   return navigator.platform.startsWith('Mac')

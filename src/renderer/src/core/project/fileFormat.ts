@@ -234,7 +234,7 @@ function normalizeTrack({ solo, ...t }: Record<string, unknown>): Record<string,
   }
   return {
     ...t,
-    ...(solo === true && target.kind === 'fixture' ? { solo } : {}),
+    ...(solo === true ? { solo } : {}),
     expanded: typeof t.expanded === 'boolean' ? t.expanded : false,
     lanes: records(t.lanes).map((lane) => ({
       ...lane,

@@ -1,4 +1,4 @@
-import { soloFixtures, withTrack } from '../project/soloTracks'
+import { soloFixtures, soloGroups, withTrack } from '../project/soloTracks'
 import { isPyro, type PyroKind } from '../effects/pyro'
 import { EFFECTS } from '../effects/registry'
 import { FIXTURE_TYPES } from '../fixtures/library'
@@ -344,7 +344,8 @@ export function generateProgram(project: Project): Program {
 
   const singer = leadSinger(project.members)
   const guitarist = leadGuitarist(project.members)
-  const solo = soloFixtures(project.program)
+  const solo = soloFixtures(project)
+  const together = soloGroups(project)
   const free = project.fixtures.filter((f) => !solo.has(f.id))
   const douche =
     singer && sections.some((s) => s.kind === 'silence')
@@ -362,6 +363,7 @@ export function generateProgram(project: Project): Program {
   const grouped = new Set<string>()
   const plans: Plan[] = []
   for (const group of project.groups) {
+    if (together.has(group.id)) continue
     const members = group.fixtureIds
       .filter((id) => !grouped.has(id))
       .map((id) => byId.get(id))

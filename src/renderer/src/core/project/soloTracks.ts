@@ -1,8 +1,41 @@
-import type { FixtureGroup, Id, Program, Track } from '../model/types'
+import type { FixtureGroup, Id, Project, Track } from '../model/types'
 
-/** The lights in solo: they follow only their own track, and the automatic lighting skips them. */
-export function soloFixtures({ tracks }: Program): Set<Id> {
-  return new Set(tracks.filter((t) => t.solo).map((t) => t.target.id))
+/** The groups whose track is in solo: their lights follow it, and none of their other groups. */
+export function soloGroups({ program }: Pick<Project, 'program'>): Set<Id> {
+  return new Set(
+    program.tracks.filter((t) => t.solo && t.target.kind === 'group').map((t) => t.target.id)
+  )
+}
+
+/** The lights in solo, alone or together: the automatic lighting skips them. */
+export function soloFixtures(project: Pick<Project, 'program' | 'groups'>): Set<Id> {
+  const groups = soloGroups(project)
+  return new Set([
+    ...project.program.tracks
+      .filter((t) => t.solo && t.target.kind === 'fixture')
+      .map((t) => t.target.id),
+    ...project.groups.filter((g) => groups.has(g.id)).flatMap((g) => g.fixtureIds)
+  ])
+}
+
+/** The lights of a group that a group before it has too. */
+function sharedLights(groups: FixtureGroup[], groupId: Id): { shared: number; all: number } {
+  const at = groups.findIndex((g) => g.id === groupId)
+  if (at < 0) return { shared: 0, all: 0 }
+  const before = new Set(groups.slice(0, at).flatMap((g) => g.fixtureIds))
+  const { fixtureIds } = groups[at]
+  return { shared: fixtureIds.filter((id) => before.has(id)).length, all: fixtureIds.length }
+}
+
+/** Whether lights of this group also belong to one before it: lights programmed together. */
+export function isTogether(groups: FixtureGroup[], groupId: Id): boolean {
+  return sharedLights(groups, groupId).shared > 0
+}
+
+/** Whether the automatic lighting has a line for this group: not when others have all its lights. */
+export function hasAutoLine(groups: FixtureGroup[], groupId: Id): boolean {
+  const { shared, all } = sharedLights(groups, groupId)
+  return shared < all
 }
 
 /** `tracks` with `track` added: a single light goes under its group and the lights already there. */

@@ -129,6 +129,7 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
   const group: Source[] = []
   const own: Source[] = []
   let solo = false
+  let soloGroup = false
   for (const track of project.program.tracks) {
     if (track.target.kind === 'fixture') {
       if (track.target.id !== fixtureId) continue
@@ -138,11 +139,16 @@ export function evaluateFixtureState(project: Project, fixtureId: Id, beat: Beat
       const g = project.groups.find((x) => x.id === track.target.id)
       if (!g) continue
       const index = g.fixtureIds.indexOf(fixtureId)
-      if (index >= 0) group.push({ track, index, count: g.fixtureIds.length })
+      if (index < 0) continue
+      group.push({ track, index, count: g.fixtureIds.length })
+      if (track.solo) soloGroup = true
     }
   }
   if (group.length === 0 && own.length === 0) return state
-  const sources = solo ? own : group.concat(own)
+  // In solo, alone or with others: nothing comes from its other groups.
+  const sources = solo
+    ? own
+    : (soloGroup ? group.filter((s) => s.track.solo) : group).concat(own)
 
   const intensity = resolve(project, sources, 'intensity', beat, null)
   if (typeof intensity === 'number') state.intensity = intensity

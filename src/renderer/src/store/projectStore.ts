@@ -165,7 +165,10 @@ export interface ProjectState {
   /** Display setting: neither dirty nor in the undo history (folding a track is not an edit). */
   toggleTrackExpanded(trackId: Id): void
   addTrackFor(target: Track['target']): Id
-  /** Whether a single light follows only its own track, or its groups where the track says nothing. */
+  /**
+   * Whether a single light, or lights programmed together, follow only that track, or their
+   * groups where it says nothing.
+   */
   setTrackSolo(trackId: Id, solo: boolean): void
   removeTrack(trackId: Id): void
   /** Display setting: marks the project dirty but is not part of the undo history. */
@@ -1010,7 +1013,7 @@ export function createProjectStore(initial?: Project): ProjectStore {
       setTrackSolo: (trackId, solo) => {
         mutate((p) => {
           const t = p.program.tracks.find((x) => x.id === trackId)
-          if (!t || t.target.kind !== 'fixture' || (t.solo === true) === solo) return cancel()
+          if (!t || (t.solo === true) === solo) return cancel()
           if (solo) t.solo = true
           else delete t.solo
         })

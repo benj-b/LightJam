@@ -269,9 +269,16 @@ export function pyroShotsAt(
   c.out = out
   c.pool = pool
 
+  // In solo, alone or with others: nothing comes from its other groups.
   let solo = false
-  for (const t of project.program.tracks)
-    if (t.solo && t.target.kind === 'fixture' && t.target.id === fixtureId) solo = true
+  let soloGroup = false
+  for (const t of project.program.tracks) {
+    if (!t.solo) continue
+    if (t.target.kind === 'fixture') solo ||= t.target.id === fixtureId
+    else
+      for (const g of project.groups)
+        if (g.id === t.target.id && g.fixtureIds.includes(fixtureId)) soloGroup = true
+  }
 
   for (const track of project.program.tracks) {
     let index = 0
@@ -279,7 +286,7 @@ export function pyroShotsAt(
     if (track.target.kind === 'fixture') {
       if (track.target.id !== fixtureId) continue
     } else {
-      if (solo) continue
+      if (solo || (soloGroup && !track.solo)) continue
       index = -1
       for (const g of project.groups) {
         if (g.id !== track.target.id) continue

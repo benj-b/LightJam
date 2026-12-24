@@ -91,9 +91,13 @@ function TrackRows({
               className="tl-mode"
               data-solo={track.solo === true}
               title={
-                track.solo
-                  ? 'Solo : éteint quand sa ligne est vide. Clique pour suivre le groupe.'
-                  : 'Groupe : suit le groupe quand sa ligne est vide. Clique pour passer en solo.'
+                track.target.kind === 'group'
+                  ? track.solo
+                    ? 'Solo : éteintes quand leur ligne est vide. Clique pour suivre leurs groupes.'
+                    : 'Groupe : elles suivent leurs groupes quand leur ligne est vide. Clique pour passer en solo.'
+                  : track.solo
+                    ? 'Solo : éteint quand sa ligne est vide. Clique pour suivre le groupe.'
+                    : 'Groupe : suit le groupe quand sa ligne est vide. Clique pour passer en solo.'
               }
               onClick={(e) => {
                 e.stopPropagation()

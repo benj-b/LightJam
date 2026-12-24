@@ -442,6 +442,12 @@
 .pn-plan-fixture[data-mount='pont'] .pn-plan-dot-bg {
   stroke-dasharray: 0.08 0.05;
 }
+.pn-plan-marquee {
+  fill: rgba(76, 201, 255, 0.14);
+  stroke: var(--pn-select);
+  stroke-width: 0.03;
+  pointer-events: none;
+}
 .pn-plan-ring {
   fill: none;
   stroke: var(--pn-select);

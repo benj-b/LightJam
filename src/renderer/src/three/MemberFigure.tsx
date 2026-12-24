@@ -25,6 +25,7 @@ import { projectStore } from '../store/projectStore'
 import { walkAt } from '@core/setlist/walk'
 import { interludeNow, stageInterlude, stageLight } from '../setlist/stageInterlude'
 import { uiStore } from '../store/uiStore'
+import { isAdditive } from '../ui/platform'
 import { SELECTION_COLOR } from './FixtureModel'
 import { sameMemberLook } from './sceneEquality'
 import { isRotationKnob, memberBodyName, stageObjectName } from './stageDrag'
@@ -488,7 +489,7 @@ function MemberFigureImpl({
 
   const handleClick = (e: ThreeEvent<MouseEvent>): void => {
     e.stopPropagation()
-    onSelect(member.id, e.shiftKey)
+    onSelect(member.id, isAdditive(e))
   }
   const handlePress = (e: ThreeEvent<PointerEvent>): void => {
     if (e.button !== 0) return
